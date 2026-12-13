@@ -58,9 +58,32 @@ void depthPackBytes(const unsigned char* guideRgba, const float* norm, const flo
 void lowPass(const float* src, float* dst, float* scratch, float* colSums, int w, int h,
              int rx, int ry);
 
-// Whether a depth map of w by h fits: 64 up to DEPTH_TEX_W_MAX by
-// DEPTH_TEX_H_MAX, both sides multiples of 8
+// Whether a depth map of w by h fits: DEPTH_SHORT_MIN up to DEPTH_TEX_W_MAX
+// by DEPTH_TEX_H_MAX and DEPTH_PIXELS_MAX texels, both sides multiples of 8
 int depthSizeOk(int w, int h);
+
+// A size that keeps the picture's shape, for its height over width: the
+// short side as given, clamped to DEPTH_SHORT_MIN..DEPTH_SHORT_MAX and
+// rounded to DEPTH_SHORT_STEP, the long one following the picture rounded to
+// the same step and capped at DEPTH_ASPECT_MAX times the short one and
+// DEPTH_LONG_MAX. Returns the number of mip levels of that size. The same
+// rule as DepthInput on the Java side, which the depth model's input follows.
+int depthShapedSize(int shortSide, float heightOverWidth, int* outW, int* outH);
+
+// The GPU storage a session's depth staging starts at, one side of it (0
+// across, 1 down): the reserved size itself when it is small, else 512x288
+// turned the way the reserved size is, which the first maps grow from
+int depthInitialEdge(int w, int h, int down);
+
+// iw3's edge dilation (iw3/dilation.py dilate_edge, MIT), on a w by h map in
+// place, n passes over both axes. Each pass weights every texel by how far
+// its 3x3 neighbourhood's range stands out from the map's mean range
+// (standardised, clamped to +-3, then scaled to 0..1 over the map) and moves
+// it that far towards the 3x3 maximum of the map's 3x3 gaussian, so the near
+// (larger) side of every depth edge grows over it and the warp's gap opens in
+// the background rather than tearing the near object. a, b and c are scratch
+// maps of w by h.
+void depthEdgeDilate(float* d, float* a, float* b, float* c, int w, int h, int n);
 
 // Both averages below step over real time rather than once per map, so they
 // settle in the same time whatever rate the model manages. The time since the

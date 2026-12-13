@@ -44,6 +44,9 @@ public final class DepthSelfTest {
                 for (MidasDepthSource.Spec spec : MidasDepthSource.offeredSpecs(gen1)) {
                     runOne(app, spec, spec.route(gen1));
                 }
+                if (!gen1) {
+                    runResizes(app);
+                }
             }
         };
         thread.setName("Depth self test");
@@ -95,6 +98,61 @@ public final class DepthSelfTest {
                             +"inference avg %.1f ms min %.1f max %.1f, output %.3g to %.3g",
                     spec.key, size, source.runtimeLabel(), source.getLoadMs(),
                     total / TIMED_RUNS, min, max, lo, hi));
+        } finally {
+            source.release();
+        }
+    }
+
+    // The resizable ZipDepth moved through input sizes on one source, the way
+    // a session moves it: what each move takes, kernel compile or cache read
+    // and one warmup run included, and what a map then takes
+    static final DepthSize[] RESIZES = {
+        new DepthSize(512, 288), new DepthSize(672, 384), new DepthSize(512, 384),
+        new DepthSize(384, 384), new DepthSize(896, 384), new DepthSize(800, 448),
+        new DepthSize(896, 512), new DepthSize(672, 384),
+    };
+
+    private static void runResizes(Context context) {
+        DepthSize largest = RESIZES[0];
+        for (DepthSize s : RESIZES) {
+            if (s.pixels() > largest.pixels()) {
+                largest = s;
+            }
+        }
+        ByteBuffer input = ByteBuffer.allocateDirect(largest.pixels() * 3 * 4)
+                .order(ByteOrder.nativeOrder());
+        ByteBuffer output = ByteBuffer.allocateDirect(largest.pixels() * 4)
+                .order(ByteOrder.nativeOrder());
+        MidasDepthSource source = new MidasDepthSource(MidasDepthSource.detailRoute(RESIZES[0]));
+        try {
+            fillScene(input.asFloatBuffer(), RESIZES[0]);
+            if (!source.initialize(context, new ByteBuffer[] { input },
+                    new ByteBuffer[] { output })) {
+                FileLog.event("depth selftest: resizable failed to load at " + RESIZES[0]);
+                return;
+            }
+            FileLog.event(String.format(Locale.US, "depth selftest: resizable at %s %s, load %d ms",
+                    RESIZES[0], source.runtimeLabel(), source.getLoadMs()));
+            for (int i = 1; i < RESIZES.length; i++) {
+                DepthSize size = RESIZES[i];
+                fillScene(input.asFloatBuffer(), size);
+                if (!source.switchTo(MidasDepthSource.detailRoute(size), 0)) {
+                    FileLog.event("depth selftest: resizable would not move to " + size);
+                    continue;
+                }
+                float total = 0.0f;
+                for (int r = 0; r < TIMED_RUNS / 3; r++) {
+                    if (!source.estimate(0)) {
+                        FileLog.event("depth selftest: resizable inference failed at " + size);
+                        break;
+                    }
+                    total += source.getLastInferenceMs();
+                }
+                FileLog.event(String.format(Locale.US,
+                        "depth selftest: resizable moved to %s in %d ms on %s, inference avg %.1f ms",
+                        size, source.getSwitchMs(), source.runtimeLabel(),
+                        total / (TIMED_RUNS / 3)));
+            }
         } finally {
             source.release();
         }

@@ -128,18 +128,37 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
     // pair is handed on under the lock like the rest
     private final DepthSize[] pairSize = new DepthSize[DEPTH_PAIRS];
 
-    // ZipDepth's detail. The choice is Auto or a step, from the settings or
-    // the 3D tab; the step running is what captures are taken at, which the
-    // depth thread follows by moving the model to that step's export. Auto
-    // is the governor's to move, judged every DETAIL_WINDOW_NS on the maps
-    // the stage thread counts. Only a session whose model has steps
+    // ZipDepth's detail, as the short side of its input. The choice is Auto
+    // or a short side, from the settings or the 3D tab; the side running is
+    // what captures are taken at, in the picture's own shape (DepthInput),
+    // which the depth thread follows by resizing the model. Auto is the
+    // governor's to move between its steps, judged every DETAIL_WINDOW_NS on
+    // the maps the stage thread counts. Only a session whose model resizes
     // (ZipDepth on a Gen 2 headset) has any of this; the rest stay on their
     // route's one size.
     private static final long DETAIL_WINDOW_NS = 2000000000L;
     private boolean detailSteps;
     private volatile int detailChoice = DepthDetail.AUTO;
-    private volatile int detailRunning = DepthDetail.AUTO_START;
+    private volatile int detailRunning = DepthDetail.side(DepthDetail.AUTO_START);
     private DepthDetailGovernor detailGovernor;
+    // The input captures were last taken at, frame loop only, which the
+    // next keeps when the picture's shape has only moved a little
+    private DepthSize captureSize;
+    // What the model runs at now and what moving there took, for the overlay,
+    // and what to warn about the side running, null for nothing
+    private volatile DepthSize modelSize;
+    private volatile String modelRuntime;
+    private volatile long modelSwitchMs = -1;
+    private volatile String sideWarning;
+    // The largest short side that has made its proving maps here
+    private volatile int stableSide;
+    // The edge work's settings this session: hole fill, merge, dilation and
+    // the inpaint layer's short side and rate
+    private volatile int holeFill;
+    private boolean holeMerge;
+    private int edgeDilation;
+    private int inpaintShort;
+    private int inpaintRate;
     // The rate row: Auto hands the rate to its governor, judged on windows
     // of its own
     private volatile boolean rateAuto;
@@ -147,16 +166,16 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
     private long rateWindowNs;
     private long rateMapsSeen;
     private long rateInferenceSeen;
-    // Steps the detail guard keeps out, and the step on trial on the depth
-    // thread, with its maps so far; see DepthDetailGuard
+    // Short sides that ended the app before, and the side on trial on the
+    // depth thread, with its maps so far; see DepthDetailGuard
     private final java.util.Set<Integer> detailBroken =
             java.util.Collections.synchronizedSet(new java.util.TreeSet<Integer>());
     private final java.util.Set<Integer> detailProven = new java.util.HashSet<>();
-    private int trialStep = -1;
+    private int trialSide = -1;
     private int trialMaps;
     private volatile Context guardContext;
-    // A step the model would not load, for the frame loop to take out of the
-    // governor's range, -1 for none
+    // A short side the model would not load, for the frame loop to take out
+    // of the governor's range, -1 for none
     private volatile int detailDropped = -1;
     private long detailWindowNs;
     private long detailMapsSeen;
@@ -662,6 +681,15 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
     // Every rate the display offers, empty where the runtime does not say
     private native float[] nativeGetOfferedRates(long ctx);
     private native void nativeDestroy(long ctx);
+    // The edge work: hole fill, merge, iw3's edge dilation, the inpaint
+    // layer's short side and rate, and what they cost
+    private native void nativeSetHoles(long ctx, int fill, boolean merge, int dilation,
+                                       int inpaintShort, int inpaintRate);
+    private native float nativeGetDilateMs(long ctx);
+    private native int nativeGetInpaintSize(long ctx);
+    // What the app is in the middle of, written to the log by a fatal signal
+    // handler should the process die in native code; null for nothing
+    static native void nativeSetLastWords(String words);
 
     public boolean start(final Activity activity, final int videoWidth, final int videoHeight,
                          final PreferenceConfiguration prefs) {
@@ -698,20 +726,31 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                 MidasDepthSource.Route depthRoute =
                         depthSpec.route(PreferenceConfiguration.isXr2Gen1Headset());
                 DepthSize mapSize = depthRoute.size;
-                // ZipDepth on a Gen 2 headset can move between its detail
-                // steps mid session, so its staging is made for the largest
-                // and the model starts on the step chosen, Auto on Medium
+                // ZipDepth on a Gen 2 headset resizes mid session to any
+                // input, so its staging is reserved for the largest and the
+                // model starts on the short side chosen, Auto on Medium, at
+                // the stream's shape until the crop says otherwise
                 detailSteps = MidasDepthSource.hasDetailSteps(depthRoute);
                 if (detailSteps) {
-                    detailChoice = prefs.vrDepthDetail;
+                    detailChoice = DepthDetail.clampChoice(prefs.vrDepthDetail);
                     guardContext = activity.getApplicationContext();
                     readDetailGuard(guardContext);
-                    detailRunning = DepthDetailGuard.startStep(detailChoice, detailBroken);
-                    detailGovernor = new DepthDetailGovernor(detailRunning);
+                    detailRunning = DepthDetailGuard.startSide(detailChoice, detailBroken);
+                    int startStep = DepthDetail.isAuto(detailChoice)
+                            ? DepthDetail.nearestStep(detailRunning) : DepthDetail.AUTO_START;
+                    detailGovernor = new DepthDetailGovernor(startStep);
                     detailGovernor.capAt(DepthDetailGuard.highestAllowed(detailBroken), 0);
-                    depthRoute = MidasDepthSource.detailRoute(detailRunning);
-                    mapSize = DepthDetail.largest();
+                    float streamAspect = videoHeight > 0 ? videoWidth / (float)videoHeight
+                            : DepthInput.WIDE;
+                    depthRoute = MidasDepthSource.detailRoute(
+                            DepthInput.forPicture(detailRunning, streamAspect));
+                    mapSize = DepthInput.reserve();
                 }
+                holeFill = prefs.vrHoleFill;
+                holeMerge = prefs.vrHoleMerge;
+                edgeDilation = prefs.vrEdgeDilation;
+                inpaintShort = prefs.vrInpaintShort;
+                inpaintRate = prefs.vrInpaintRate;
                 nativeCtx = nativeInit(activity, videoWidth, videoHeight, prefs.fps,
                         prefs.vrDepthMode, mapSize.width, mapSize.height,
                         prefs.vrDepthDebug, prefs.vrConvergence, prefs.vrDepthScale,
@@ -759,8 +798,14 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                 cropCustom = prefs.vrCropCustom;
                 barDetector = new BlackBarDetector(BARS_W, BARS_H);
                 applyCrop("session start");
-                nativeSetDetailAndCrop(nativeCtx, detailSteps ? detailChoice : -1, detailSteps,
-                        cropMode);
+                nativeSetDetailAndCrop(nativeCtx, detailSteps ? DepthDetail.cellFor(detailChoice)
+                        : -1, detailSteps, cropMode);
+                nativeSetHoles(nativeCtx, holeFill, holeMerge, edgeDilation, inpaintShort,
+                        inpaintRate);
+                FileLog.event("depth edges: dilation " + edgeDilation + ", holes "
+                        + HoleFill.name(holeFill) + (holeMerge ? " merged" : "")
+                        + ", inpaint short " + inpaintShort + " at "
+                        + HoleFill.rateName(inpaintRate));
                 restoreScreenPose();
                 restoreKbPlace();
                 startEnvironment(prefs);
@@ -787,7 +832,8 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                     FileLog.event("depth model "+depthSpec.name+", "+depthRoute.label()
                             +", map "+depthRoute.size
                             +(detailSteps ? ", detail "+DepthDetail.name(detailChoice)
-                                    +", staging for "+mapSize : ""));
+                                    +", short side "+detailRunning+", staging reserved for "
+                                    +mapSize : ""));
                     startDepthThread(activity, depthSpec, depthRoute);
                 }
 
@@ -919,7 +965,7 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                     MidasDepthSource model = new MidasDepthSource(route);
                     source = model;
                     if (detailSteps) {
-                        markDetailTrial(DepthDetail.stepFor(route.size));
+                        sayBeforeFirstMaps(route.size, "the session's first maps");
                     }
                     if (!source.initialize(activity, inputs, outputs)) {
                         // The depth texture keeps the flat map it was
@@ -933,6 +979,8 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                     // it moves; a model with one size keeps it here
                     depthLabel = spec.name+(detailSteps ? "" : " "+route.size)+" "
                             +model.runtimeLabel();
+                    modelSize = model.size();
+                    modelRuntime = model.runtimeLabel();
 
                     startDepthStage(source);
                     depthReady = true;
@@ -1030,24 +1078,31 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                 }
             }
 
-            // A capture at another detail step moves the model to it first.
-            // One that will not load leaves the capture without a map and
-            // the step out of reach for the rest of the session.
+            // A capture at another size resizes the model to it first. One
+            // that will not load leaves the capture without a map and its
+            // short side out of Auto's reach for the rest of the session.
             boolean ok = true;
             DepthSize wanted = pairSize[pair];
             if (detailSteps && wanted != null && !wanted.equals(source.size())) {
-                int step = DepthDetail.stepFor(wanted);
-                if (step >= 0) {
-                    markDetailTrial(step);
-                }
-                if (step < 0 || !source.switchTo(MidasDepthSource.detailRoute(step), pair)) {
-                    detailDropped = step;
+                sayBeforeFirstMaps(wanted, "moving from " + source.size());
+                if (!source.switchTo(MidasDepthSource.detailRoute(wanted), pair)) {
+                    detailDropped = DepthInput.shortSide(wanted);
                     ok = false;
                 }
+                modelSize = source.size();
+                modelRuntime = source.runtimeLabel();
+                modelSwitchMs = source.getSwitchMs();
             }
-            ok = ok && source.estimate(pair);
+            boolean ran = ok && source.estimate(pair);
+            if (ok && !ran && detailSteps && source.fallBackToCpu(pair)) {
+                // A size the GPU built but would not run goes on the CPU
+                // instead of being refused, and the overlay says so
+                modelRuntime = source.runtimeLabel();
+                ran = source.estimate(pair);
+            }
+            ok = ran;
             if (ok && detailSteps) {
-                detailTrialMap(DepthDetail.stepFor(source.size()));
+                detailTrialMap(DepthInput.shortSide(source.size()));
             }
             long inferenceNs = (long)(source.getLastInferenceMs() * 1000000.0f);
             if (ok) {
@@ -2535,6 +2590,19 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
         else if (setting == SETTING_DEPTH_RATE) {
             setRateChoice(value);
         }
+        else if (setting == SETTING_HOLE_FILL) {
+            // Already in force natively; stored here for the next session
+            int fill = value >= 0 && value < HOLE_FILL_COUNT ? value : HOLE_FILL_OFF;
+            holeFill = fill;
+            if (prefConfig != null) {
+                prefConfig.vrHoleFill = fill;
+            }
+            PreferenceManager.getDefaultSharedPreferences(prefsContext).edit()
+                    .putString(PreferenceConfiguration.VR_HOLE_FILL_PREF_STRING,
+                            HoleFill.value(fill))
+                    .apply();
+            FileLog.event("hole fill " + HoleFill.name(fill) + " saved");
+        }
         else if (setting == SETTING_CROP_MODE) {
             int mode = value >= 0 && value < CROP_MODE_COUNT ? value : XrCrop.OFF;
             cropMode = mode;
@@ -2717,43 +2785,50 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
     }
 
     /**
-     * A detail picked on the 3D tab: a step runs from the next capture on,
-     * Auto hands the step running to a fresh governor. Stored for the next
-     * session too. Frame loop only.
+     * A detail picked on the 3D tab: Auto, a preset short side, or a step of
+     * 32 down or up from the side running. A side runs from the next capture
+     * on, never refused, with a notice when it ended the app before or is
+     * above what has run here; Auto hands the side running to a fresh
+     * governor. Stored for the next session too: a preset or Auto in the
+     * list, any other side in the number field. Frame loop only.
      */
-    private void setDetailChoice(int choice) {
-        if (choice < 0 || choice >= DEPTH_DETAIL_COUNT) {
+    private void setDetailChoice(int cell) {
+        int choice = DepthDetail.choiceForCell(cell, detailRunning);
+        if (choice < 0) {
             return;
         }
         detailChoice = choice;
         if (prefConfig != null) {
             prefConfig.vrDepthDetail = choice;
         }
+        boolean listed = DepthDetail.cellFor(choice) >= 0;
         PreferenceManager.getDefaultSharedPreferences(prefsContext).edit()
                 .putString(PreferenceConfiguration.VR_DEPTH_DETAIL_PREF_STRING,
-                        DepthDetail.value(choice))
+                        listed ? DepthDetail.value(choice) : DepthDetail.value(DepthDetail.AUTO))
+                .putString(PreferenceConfiguration.VR_DEPTH_SHORT_PREF_STRING,
+                        listed ? "" : Integer.toString(choice))
                 .apply();
+        nativeSetDetailAndCrop(nativeCtx, DepthDetail.cellFor(choice), detailSteps, cropMode);
         if (!detailSteps) {
             return;
         }
-        if (DepthDetail.isStep(choice)) {
-            // Picked by hand, so a step the guard kept out gets another go
-            if (detailBroken.remove(choice)) {
-                writeDetailBroken();
-                FileLog.event("depth detail " + DepthDetail.name(choice)
-                        + " picked by hand, trying it again after it ended a session");
-            }
+        if (!DepthDetail.isAuto(choice)) {
             detailRunning = choice;
         }
         else {
-            detailGovernor = new DepthDetailGovernor(detailRunning);
+            detailGovernor = new DepthDetailGovernor(DepthDetail.nearestStep(detailRunning));
             detailGovernor.capAt(DepthDetailGuard.highestAllowed(detailBroken),
                     System.nanoTime() / 1000000L);
-            detailRunning = detailGovernor.detail();
+            detailRunning = DepthDetail.side(detailGovernor.detail());
             detailWindowNs = 0;
         }
-        FileLog.event("depth detail " + DepthDetail.name(choice) + " saved, running "
-                + DepthDetail.size(detailRunning));
+        DepthSize next = DepthInput.next(captureSize, detailRunning, shownAspect());
+        String warning = DepthDetailGuard.warning(detailRunning, detailBroken, stableSide);
+        sideWarning = warning;
+        showNotice("Depth input " + next + (DepthDetail.isAuto(choice) ? " (auto)" : ""),
+                warning != null ? warning + ", running it anyway" : null);
+        FileLog.event("depth detail " + DepthDetail.name(choice) + " saved, running short side "
+                + detailRunning + " at " + next + (warning != null ? ", " + warning : ""));
     }
 
     // What the rate is capped at now: Auto's choice or the fixed setting
@@ -2845,8 +2920,9 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
     }
 
     /**
-     * Reads the detail guard at the start of a session: a step still on trial
-     * is one the app died running last time, and goes on the broken list.
+     * Reads the detail guard at the start of a session: a short side still
+     * on trial is one the app died running last time, and goes on the broken
+     * list, which Auto keeps under and a choice by hand is warned about.
      */
     private void readDetailGuard(Context context) {
         SharedPreferences sp = PreferenceManager.getDefaultSharedPreferences(context);
@@ -2855,50 +2931,93 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                 DepthDetailGuard.parse(sp.getString(DepthDetailGuard.BROKEN_PREF, null)), trial);
         detailBroken.clear();
         detailBroken.addAll(broken);
-        if (DepthDetail.isStep(trial)) {
+        stableSide = sp.getInt(DepthDetailGuard.STABLE_PREF, 0);
+        if (DepthDetailGuard.isSide(trial)) {
             sp.edit().remove(DepthDetailGuard.TRIAL_PREF)
                     .putString(DepthDetailGuard.BROKEN_PREF, DepthDetailGuard.format(broken))
                     .commit();
-            LimeLog.warning("Depth detail " + DepthDetail.name(trial) + " ("
-                    + DepthDetail.size(trial) + ") was still on trial when the app last ended,"
-                    + " so it is kept out until it is picked by hand on the 3D tab");
+            LimeLog.warning("Depth short side " + trial + " was still on trial when the app last"
+                    + " ended, so Auto keeps under it and picking it by hand warns");
         }
         if (!broken.isEmpty()) {
-            FileLog.event("depth detail guard keeps out " + DepthDetailGuard.format(broken));
+            FileLog.event("depth guard: short sides that ended the app "
+                    + DepthDetailGuard.format(broken) + ", largest that ran " + stableSide);
         }
     }
 
-    // Before a step's first maps, written at once, since what it guards
+    /**
+     * Before a size's first maps: its short side goes on trial, written at
+     * once, and the size and what led to it go to the log, synchronously, and
+     * to the native last words, so a crash inside the GPU delegate on it
+     * leaves both behind (moonlight.log, and the exit reason the next start
+     * reads). Depth thread.
+     */
+    private void sayBeforeFirstMaps(DepthSize size, String why) {
+        int side = DepthInput.shortSide(size);
+        String words = String.format(Locale.US,
+                "depth model first maps at %s (short %d, choice %s, %s), %s",
+                size, side, DepthDetail.name(detailChoice), modelRuntimeOr("gpu"), why);
+        markDetailTrial(side, words);
+        FileLog.eventSync(words);
+        nativeSetLastWords(words);
+    }
+
+    private String modelRuntimeOr(String fallback) {
+        String runtime = modelRuntime;
+        return runtime != null ? runtime : fallback;
+    }
+
+    // Before a side's first maps, written at once, since what it guards
     // against ends the process. Depth thread.
-    private void markDetailTrial(int step) {
+    private void markDetailTrial(int side, String words) {
         Context context = guardContext;
-        if (!DepthDetail.isStep(step) || detailProven.contains(step) || step == trialStep
+        if (!DepthDetailGuard.isSide(side) || detailProven.contains(side) || side == trialSide
                 || context == null) {
             return;
         }
-        trialStep = step;
+        trialSide = side;
         trialMaps = 0;
         PreferenceManager.getDefaultSharedPreferences(context).edit()
-                .putInt(DepthDetailGuard.TRIAL_PREF, step).commit();
+                .putInt(DepthDetailGuard.TRIAL_PREF, side)
+                .putString(ExitReasons.LAST_WORDS_PREF, words).commit();
     }
 
-    // A map made on a step; enough of them and it is off trial. Depth thread.
-    private void detailTrialMap(int step) {
-        if (step != trialStep || ++trialMaps < DepthDetailGuard.PROVEN_MAPS) {
+    // A map made at a side; enough of them and it is off trial and counts as
+    // one that runs here. Depth thread.
+    private void detailTrialMap(int side) {
+        if (side != trialSide || ++trialMaps < DepthDetailGuard.PROVEN_MAPS) {
             return;
         }
-        detailProven.add(step);
+        detailProven.add(side);
+        int stable = DepthDetailGuard.proven(stableSide, side);
+        Context context = guardContext;
+        if (stable != stableSide && context != null) {
+            stableSide = stable;
+            PreferenceManager.getDefaultSharedPreferences(context).edit()
+                    .putInt(DepthDetailGuard.STABLE_PREF, stable).apply();
+        }
+        if (detailBroken.remove(side)) {
+            writeDetailBroken();
+            FileLog.event("depth short side " + side + " ran " + DepthDetailGuard.PROVEN_MAPS
+                    + " maps, off the broken list");
+        }
+        if (sideWarning != null
+                && DepthDetailGuard.warning(side, detailBroken, stableSide) == null) {
+            sideWarning = null;
+        }
+        nativeSetLastWords(null);
         clearDetailTrial();
     }
 
     private void clearDetailTrial() {
         Context context = guardContext;
-        if (trialStep < 0 || context == null) {
+        if (trialSide < 0 || context == null) {
             return;
         }
-        trialStep = -1;
+        trialSide = -1;
         PreferenceManager.getDefaultSharedPreferences(context).edit()
-                .remove(DepthDetailGuard.TRIAL_PREF).commit();
+                .remove(DepthDetailGuard.TRIAL_PREF)
+                .remove(ExitReasons.LAST_WORDS_PREF).commit();
     }
 
     private void writeDetailBroken() {
@@ -2923,14 +3042,21 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
         int dropped = detailDropped;
         if (dropped >= 0) {
             detailDropped = -1;
-            detailGovernor.dropStep(dropped, now / 1000000L);
-            if (detailRunning == dropped) {
-                detailRunning = detailGovernor.detail();
+            int step = DepthDetail.stepFor(dropped);
+            if (step >= 0) {
+                detailGovernor.dropStep(step, now / 1000000L);
             }
-            LimeLog.warning("Depth detail " + DepthDetail.name(dropped)
-                    + " would not load, running " + DepthDetail.size(detailRunning));
+            if (detailRunning == dropped) {
+                // Not even the CPU would build it, so the session goes back to
+                // Auto's step rather than making no maps at all
+                detailRunning = DepthDetail.side(detailGovernor.detail());
+            }
+            LimeLog.warning("Depth short side " + dropped
+                    + " would not load, running short side " + detailRunning);
+            showNotice("Depth input short " + dropped + " would not load",
+                    "running " + detailRunning + " instead");
         }
-        if (detailChoice != DepthDetail.AUTO) {
+        if (!DepthDetail.isAuto(detailChoice)) {
             return;
         }
         if (detailWindowNs == 0) {
@@ -2957,15 +3083,15 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
         if (move == DepthDetailGovernor.HOLD) {
             return;
         }
-        detailRunning = detailGovernor.detail();
+        detailRunning = DepthDetail.side(detailGovernor.detail());
         boolean forRate = move == DepthDetailGovernor.DOWN && detailGovernor.lastDownForRate();
         if (forRate) {
             nativeRestoreDepthRate(nativeCtx);
         }
         FileLog.event(String.format(Locale.US,
                 "depth detail %s from %s to %s: %d maps, inference %.1f ms, rate %d of %d%s",
-                move == DepthDetailGovernor.UP ? "up" : "down", DepthDetail.size(before),
-                DepthDetail.size(detailRunning), maps, inferenceMs, target, cap,
+                move == DepthDetailGovernor.UP ? "up" : "down", DepthDetail.side(before),
+                detailRunning, maps, inferenceMs, target, cap,
                 forRate ? ", rate given back" : ""));
     }
 
@@ -2988,7 +3114,12 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
 
         // Still free as far as the lock knows, but only this thread hands out
         // free pairs, so it is this capture's until it is marked below
-        DepthSize size = detailSteps ? DepthDetail.size(detailRunning) : null;
+        // In the picture's own shape at the short side running
+        DepthSize size = null;
+        if (detailSteps) {
+            size = DepthInput.next(captureSize, detailRunning, shownAspect());
+            captureSize = size;
+        }
         pairSize[pair] = size;
         pairCaptureNs[pair] = nativeCaptureDepthInput(nativeCtx, texMatrix, pair,
                 size != null ? size.width : 0, size != null ? size.height : 0);
@@ -3063,8 +3194,8 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
     }
 
     private String rendererStats() {
-        float warpMs, displayHz, askedHz;
-        int depthTarget;
+        float warpMs, displayHz, askedHz, dilateMs;
+        int depthTarget, inpaintSize;
         synchronized (nativeLock) {
             if (nativeCtx == 0) {
                 return "";
@@ -3073,6 +3204,8 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
             displayHz = nativeGetDisplayRate(nativeCtx);
             askedHz = nativeGetAskedRate(nativeCtx);
             depthTarget = nativeGetDepthTarget(nativeCtx);
+            dilateMs = nativeGetDilateMs(nativeCtx);
+            inpaintSize = nativeGetInpaintSize(nativeCtx);
         }
         StringBuilder sb = new StringBuilder();
         if (displayHz > 0.0f) {
@@ -3090,10 +3223,21 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                 && prefConfig.vrDepthMode != DEPTH_MODE_OFF;
         if (depthReady) {
             sb.append('\n').append("Depth model: ").append(depthLabel);
-            if (detailSteps) {
-                sb.append('\n').append(DepthDetail.overlayLine(detailChoice, detailRunning,
-                        shownAspect()));
+            DepthSize running = modelSize;
+            if (detailSteps && running != null) {
+                sb.append('\n').append(DepthDetail.overlayLine(detailChoice, running,
+                        modelRuntime));
+                long switchMs = modelSwitchMs;
+                if (switchMs >= 0) {
+                    sb.append(String.format(Locale.US, ", resized in %d ms", switchMs));
+                }
+                String warning = sideWarning;
+                if (warning != null) {
+                    sb.append('\n').append("Warning: ").append(warning);
+                }
             }
+            sb.append('\n').append(HoleFill.overlayLine(holeFill, holeMerge, edgeDilation,
+                    dilateMs, inpaintSize, inpaintRate));
         }
         float[] crop = cropNow;
         if (!XrCrop.isNone(crop)) {

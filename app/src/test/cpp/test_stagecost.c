@@ -97,7 +97,11 @@ static void timeStep(Step s) {
 
     const int runs = 40;
     double tUnpack = 0, tThumb = 0, tTau = 0, tRange = 0, tNorm = 0, tPack = 0, tLow = 0;
-    double tKeep = 0, tPackBytes = 0;
+    double tKeep = 0, tPackBytes = 0, tDilate = 0;
+    float* dil = malloc((size_t)count * sizeof(float));
+    float* dilA = malloc((size_t)count * sizeof(float));
+    float* dilB = malloc((size_t)count * sizeof(float));
+    float* dilC = malloc((size_t)count * sizeof(float));
     unsigned char* kept = malloc((size_t)count * 4);
     DepthThumb thumb;
     float lo = 0, hi = 1;
@@ -124,6 +128,11 @@ static void timeStep(Step s) {
         double t8 = nowMs();
         depthPackBytes(kept, norm, NULL, upload, w, h, 0.5f, 1.0f, 1.0f);
         double t9 = nowMs();
+        // iw3's edge dilation at its default two passes
+        memcpy(dil, norm, (size_t)count * sizeof(float));
+        double t10 = nowMs();
+        depthEdgeDilate(dil, dilA, dilB, dilC, w, h, EDGE_DILATION_DEFAULT);
+        tDilate += nowMs() - t10;
         tKeep += t8 - t7;
         tPackBytes += t9 - t8;
         tUnpack += t1 - t0;
@@ -139,10 +148,16 @@ static void timeStep(Step s) {
     printf("  %-6s %4dx%-4d unpack %.2f thumb %.2f tau %.2f range %.2f norm %.2f pack %.2f "
            "= %.2f ms a map (low pass, remap only, %.2f)\n", s.name, w, h, tUnpack * per,
            tThumb * per, tTau * per, tRange * per, tNorm * per, tPack * per, total, tLow * per);
+    printf("  %-6s           edge dilation x%d %.2f ms\n", s.name, EDGE_DILATION_DEFAULT,
+           tDilate * per);
     printf("  %-6s           pack from the readback's bytes %.2f + keeping them %.2f, "
            "against %.2f\n", s.name, tPackBytes * per, tKeep * per, tPack * per);
     CHECK(hi > lo);
     free(kept);
+    free(dil);
+    free(dilA);
+    free(dilB);
+    free(dilC);
     free(rgba);
     free(input);
     free(output);
@@ -160,8 +175,9 @@ int main(void) {
     printf("stage thread CPU per map, this machine:\n");
     Step steps[] = {
         { 384, 224, "low" }, { 512, 288, "medium" }, { 640, 352, "high" }, { 672, 384, "native" },
+        { 512, 384, "4:3" }, { 800, 448, "448" }, { 896, 512, "512" }, { 2560, 1440, "1440" },
     };
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 8; i++) {
         timeStep(steps[i]);
     }
     return checksDone("stage cost");

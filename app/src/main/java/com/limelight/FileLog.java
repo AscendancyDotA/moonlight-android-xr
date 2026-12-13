@@ -177,6 +177,18 @@ public class FileLog {
         }
     }
 
+    /**
+     * The same, on disk before this returns, for a line the process may not
+     * live past: what the depth model is about to try. Costs a sync, so only
+     * for the rare line.
+     */
+    public static void eventSync(String message) {
+        Log.i(TAG, message);
+        if (level != OFF) {
+            writeSync(message);
+        }
+    }
+
     /** The file to point a bug reporter at, or null when logging is off. */
     public static String getLogPath() {
         return logPath;

@@ -2,22 +2,20 @@ package com.limelight.binding.video;
 
 import static com.limelight.binding.video.XrShared.*;
 
+import java.util.Locale;
+
 /**
- * ZipDepth's detail on a Gen 2 headset: which of its four exports the model
- * runs, Low to Native, or Auto, which steps between them to hold the depth
- * rate the settings ask for (see DepthDetailGovernor). Every export has the
- * same weights; only the input size differs, a multiple of 32 on both sides
- * and as near 16:9 as that allows. Native is 384 on the short side, the input
- * ZipDepth itself is published at. Measured on a desktop CPU the model's time
- * follows the pixels: Low 0.6, Medium 1, High 1.33, Native 1.6 times Medium's.
+ * ZipDepth's detail on a Gen 2 headset, as the short side of the model's
+ * input (see DepthInput): Auto, which steps between AUTO_SIDES to hold the
+ * depth rate the settings ask for (see DepthDetailGovernor), or any short side
+ * from 32 to 1440 chosen by hand, from the 3D tab's cells, its step cells or
+ * the 2d settings' number field. A choice is 0 for Auto, else the short side.
  *
- * There was a 768x448 Ultra step above Native. It closed the app on a Quest 3
- * (High ran at full rate), with nothing on our side sized short of it: the
- * staging, the warp and the upsample all take 768x448 and run it on a
- * desktop. What is left is the GPU delegate's own native code on its largest
- * graph, which no Java catch can stop, so the step is gone and every step a
- * session has not yet seen through its first maps is guarded by
- * DepthDetailGuard instead.
+ * Auto's steps are the four of round 2 by their short sides, Low 224 to
+ * Native 384, so the governor still works on steps. Above 384 nothing ran on
+ * a headset before: the 768x448 Ultra of round 1 closed the app on a Quest 3
+ * inside the GPU delegate. Those sides are experimental, guarded by
+ * DepthDetailGuard and never reached by Auto.
  */
 public final class DepthDetail {
 
@@ -27,109 +25,158 @@ public final class DepthDetail {
     public static final int HIGH = DEPTH_DETAIL_HIGH;
     public static final int NATIVE = DEPTH_DETAIL_NATIVE;
 
-    /** Where Auto starts, the export every session ran before there was a choice. */
+    /** Where Auto starts, the short side every session ran before there was a choice. */
     public static final int AUTO_START = MEDIUM;
 
-    // The preference's values, in DEPTH_DETAIL_ order
-    private static final String[] VALUES = { "auto", "low", "medium", "high", "native" };
-    private static final String[] NAMES = { "Auto", "Low", "Medium", "High", "Native" };
-    // What the top step was stored as while it was Ultra, read as Native
-    private static final String OLD_ULTRA = "ultra";
-    private static final DepthSize[] SIZES = {
-        null,
-        new DepthSize(384, 224),
-        new DepthSize(512, 288),
-        new DepthSize(640, 352),
-        new DepthSize(672, 384),
-    };
+    // Auto's steps by their short sides, in DEPTH_DETAIL_ order
+    private static final int[] AUTO_SIDES = { 0, 224, 288, 352, 384 };
+    // What the 3D tab's cells pick, in DETAIL_CELL_ order; the last two step
+    private static final int[] CELL_SIDES = { AUTO, 288, 384, 512 };
+    // What the steps were stored as before short sides, Ultra read as Native
+    private static final String[] OLD_VALUES = { "low", "medium", "high", "native", "ultra" };
+    private static final int[] OLD_SIDES = { 224, 288, 352, 384, 384 };
+    private static final String AUTO_VALUE = "auto";
 
     private DepthDetail() {
     }
 
-    /** The largest map any step makes, which the staging is allocated for. */
-    public static DepthSize largest() {
-        return SIZES[NATIVE];
-    }
-
-    /** A step's map size; Auto has none of its own and reads as where it starts. */
-    public static DepthSize size(int detail) {
-        return SIZES[isStep(detail) ? detail : AUTO_START];
-    }
-
-    /** The asset a step runs. */
-    public static String asset(int detail) {
-        DepthSize size = size(detail);
-        return "zipdepth_"+size.width+"x"+size.height+"_fp16.tflite";
-    }
-
-    /** Low to Native, not Auto and nothing out of range. */
+    /** Low to Native, Auto's steps, not Auto and nothing out of range. */
     public static boolean isStep(int detail) {
         return detail >= LOW && detail <= NATIVE;
     }
 
-    /** The step a map size is, or -1 for a size none of them makes. */
-    public static int stepFor(DepthSize size) {
+    /** One of Auto's steps as its short side; anything else reads as where Auto starts. */
+    public static int side(int step) {
+        return AUTO_SIDES[isStep(step) ? step : AUTO_START];
+    }
+
+    /** Auto's step with this short side, or -1. */
+    public static int stepFor(int shortSide) {
         for (int d = LOW; d <= NATIVE; d++) {
-            if (SIZES[d].equals(size)) {
+            if (AUTO_SIDES[d] == shortSide) {
                 return d;
             }
         }
         return -1;
     }
 
-    /** The preference's value read back, Auto for anything it does not know. */
-    public static int parse(String value) {
-        if (OLD_ULTRA.equals(value)) {
-            return NATIVE;
-        }
-        for (int d = 0; d < VALUES.length; d++) {
-            if (VALUES[d].equals(value)) {
-                return d;
+    /** Auto's step nearest a short side, for Auto taking over from a choice by hand. */
+    public static int nearestStep(int shortSide) {
+        int best = LOW;
+        for (int d = LOW; d <= NATIVE; d++) {
+            if (Math.abs(AUTO_SIDES[d] - shortSide) < Math.abs(AUTO_SIDES[best] - shortSide)) {
+                best = d;
             }
         }
-        return AUTO;
+        return best;
     }
 
-    public static String value(int detail) {
-        return detail >= 0 && detail < VALUES.length ? VALUES[detail] : VALUES[AUTO];
+    /** How many times the pixels one step has over another's, at the same shape. */
+    public static float pixelRatio(int fromStep, int toStep) {
+        float r = side(toStep) / (float)side(fromStep);
+        return r * r;
     }
 
-    public static String name(int detail) {
-        return detail >= 0 && detail < NAMES.length ? NAMES[detail] : NAMES[AUTO];
+    /** Whether a choice is Auto. */
+    public static boolean isAuto(int choice) {
+        return choice == AUTO;
     }
 
-    /** The overlay's line: the map running now, and the choice behind it. */
-    public static String overlayLine(int choice, int running) {
-        String line = "Depth detail: "+size(running)+" "+name(running);
-        return choice == AUTO ? line+" (auto)" : line;
+    /** A choice as it can run: Auto, or a short side clamped and rounded. */
+    public static int clampChoice(int choice) {
+        return choice == AUTO ? AUTO : DepthInput.clampShort(choice);
     }
 
     /**
-     * The same with what the model input does to the picture's shape. Every
-     * export is 16:9, so a picture the crop leaves at another shape is
-     * stretched into it and its map stretched back over it. That was
-     * measured against ZipDepth run at the picture's own shape, on 4:3 and
-     * 2.39:1 photos (tools/aspect_check.py): stretching scores within 0.004
-     * correlation of an export at the picture's shape at every step, and
-     * padding the picture in shape into the 16:9 input scores worst at every
-     * step, so stretching stays and no exports per shape are shipped.
+     * The preference's value read back: "auto", a short side, or a step's
+     * name from before short sides. Auto for anything it does not know.
      */
-    public static String overlayLine(int choice, int running, float pictureAspect) {
-        return overlayLine(choice, running)+aspectNote(size(running), pictureAspect);
+    public static int parse(String value) {
+        if (value == null) {
+            return AUTO;
+        }
+        String v = value.trim().toLowerCase(Locale.US);
+        for (int i = 0; i < OLD_VALUES.length; i++) {
+            if (OLD_VALUES[i].equals(v)) {
+                return OLD_SIDES[i];
+            }
+        }
+        try {
+            int side = Integer.parseInt(v);
+            return side > 0 ? DepthInput.clampShort(side) : AUTO;
+        } catch (NumberFormatException e) {
+            return AUTO;
+        }
     }
 
-    /** How the picture's width over height fits the input's: empty when it is the same shape. */
-    static String aspectNote(DepthSize input, float pictureAspect) {
-        if (!(pictureAspect > 0.0f)) {
-            return "";
+    public static String value(int choice) {
+        return choice == AUTO ? AUTO_VALUE : Integer.toString(DepthInput.clampShort(choice));
+    }
+
+    /** Auto, or the short side, the way the overlay and the log name it. */
+    public static String name(int choice) {
+        return choice == AUTO ? "Auto" : Integer.toString(choice);
+    }
+
+    /** The 3D tab's cell that rings for a choice, or -1 for a side no cell names. */
+    public static int cellFor(int choice) {
+        for (int c = 0; c < CELL_SIDES.length; c++) {
+            if (CELL_SIDES[c] == choice) {
+                return c;
+            }
         }
-        float ratio = (input.width / (float)input.height) / pictureAspect;
-        if (Math.abs(ratio - 1.0f) < 0.03f) {
-            return "";
+        return -1;
+    }
+
+    /**
+     * What a press on one of the 3D tab's cells chooses: Auto, a preset, or
+     * for the step cells the short side running now a step of 32 down or up.
+     * -1 for no cell.
+     */
+    public static int choiceForCell(int cell, int runningSide) {
+        if (cell >= 0 && cell < CELL_SIDES.length) {
+            return CELL_SIDES[cell];
         }
-        return String.format(java.util.Locale.US, ", picture %s stretched %.2fx %s",
-                aspectName(pictureAspect), Math.max(ratio, 1.0f / ratio),
-                ratio > 1.0f ? "wide" : "tall");
+        if (cell == DETAIL_CELL_DOWN) {
+            return DepthInput.clampShort(runningSide - DepthInput.STEP);
+        }
+        if (cell == DETAIL_CELL_UP) {
+            return DepthInput.clampShort(runningSide + DepthInput.STEP);
+        }
+        return -1;
+    }
+
+    /** The 3D tab's words for its cells, in DETAIL_CELL_ order. */
+    public static String[] cellWords(String auto) {
+        String[] words = new String[DETAIL_CELLS];
+        words[DETAIL_CELL_AUTO] = auto;
+        for (int c = 1; c < CELL_SIDES.length; c++) {
+            words[c] = CELL_SIDES[c] + (DepthInput.experimental(CELL_SIDES[c]) ? "*" : "");
+        }
+        words[DETAIL_CELL_DOWN] = "\u2212" + DepthInput.STEP;
+        words[DETAIL_CELL_UP] = "+" + DepthInput.STEP;
+        return words;
+    }
+
+    /**
+     * The overlay's line: the input running now and its short side, the
+     * choice behind it, and what the runtime is, with a note where the input
+     * is experimental.
+     */
+    public static String overlayLine(int choice, DepthSize running, String runtime) {
+        int side = DepthInput.shortSide(running);
+        StringBuilder sb = new StringBuilder("Depth input: ").append(running)
+                .append(" short ").append(side);
+        if (choice == AUTO) {
+            sb.append(" (auto)");
+        }
+        if (runtime != null) {
+            sb.append(' ').append(runtime);
+        }
+        if (DepthInput.experimental(side)) {
+            sb.append(", experimental");
+        }
+        return sb.toString();
     }
 
     /** A width over height as the shape it is known by, or as N.NN:1. */
@@ -141,6 +188,6 @@ public final class DepthDetail {
                 return names[i];
             }
         }
-        return String.format(java.util.Locale.US, "%.2f:1", aspect);
+        return String.format(Locale.US, "%.2f:1", aspect);
     }
 }

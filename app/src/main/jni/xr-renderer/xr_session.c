@@ -800,6 +800,7 @@ static void destroyCtx(JNIEnv* env, XrCtx* ctx) {
     free(ctx->depthLow);
     free(ctx->depthScratch);
     free(ctx->depthColSums);
+    free(ctx->depthDilate);
 
     // Destroying the context below would take these anyway. Said explicitly so
     // the glow's resources go together with the swapchain it draws into.

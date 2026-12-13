@@ -6,109 +6,97 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
-/** ZipDepth's detail steps: their sizes, assets, stored values and the routes they make. */
+/** ZipDepth's detail as a short side: Auto's steps, the cells, the stored values. */
 public class DepthDetailTest {
 
     @Test
-    public void stepsAreMultiplesOf32NearSixteenByNine() {
+    public void autosStepsAreRound2sShortSides() {
+        assertEquals(224, DepthDetail.side(DepthDetail.LOW));
+        assertEquals(288, DepthDetail.side(DepthDetail.MEDIUM));
+        assertEquals(352, DepthDetail.side(DepthDetail.HIGH));
+        assertEquals(384, DepthDetail.side(DepthDetail.NATIVE));
+        // Auto and junk read as where Auto starts
+        assertEquals(288, DepthDetail.side(DepthDetail.AUTO));
+        assertEquals(288, DepthDetail.side(42));
         for (int d = DepthDetail.LOW; d <= DepthDetail.NATIVE; d++) {
-            DepthSize s = DepthDetail.size(d);
-            assertEquals(0, s.width % 32);
-            assertEquals(0, s.height % 32);
-            assertEquals(16.0f / 9.0f, s.width / (float)s.height, 0.1f);
-            if (d > DepthDetail.LOW) {
-                assertTrue(s.pixels() > DepthDetail.size(d - 1).pixels());
-            }
+            assertEquals(d, DepthDetail.stepFor(DepthDetail.side(d)));
         }
-        assertEquals(new DepthSize(512, 288), DepthDetail.size(DepthDetail.MEDIUM));
-        assertEquals(new DepthSize(672, 384), DepthDetail.largest());
-        // ZipDepth's own input, 384 on the short side
-        assertEquals(384, DepthDetail.size(DepthDetail.NATIVE).height);
-        // The largest fits the native staging's limits
-        assertTrue(DepthDetail.largest().width <= XrShared.DEPTH_TEX_W_MAX);
-        assertTrue(DepthDetail.largest().height <= XrShared.DEPTH_TEX_H_MAX);
+        assertEquals(-1, DepthDetail.stepFor(448));
+        // Nothing Auto reaches is experimental
+        assertFalse(DepthInput.experimental(DepthDetail.side(DepthDetail.NATIVE)));
     }
 
     @Test
-    public void autoReadsAsWhereItStarts() {
-        assertEquals(DepthDetail.size(DepthDetail.MEDIUM), DepthDetail.size(DepthDetail.AUTO));
-        assertFalse(DepthDetail.isStep(DepthDetail.AUTO));
-        assertTrue(DepthDetail.isStep(DepthDetail.NATIVE));
+    public void theNearestStepAndThePixelRatio() {
+        assertEquals(DepthDetail.NATIVE, DepthDetail.nearestStep(512));
+        assertEquals(DepthDetail.LOW, DepthDetail.nearestStep(32));
+        assertEquals(DepthDetail.HIGH, DepthDetail.nearestStep(352));
+        assertEquals((384f / 352f) * (384f / 352f),
+                DepthDetail.pixelRatio(DepthDetail.HIGH, DepthDetail.NATIVE), 1e-6f);
     }
 
     @Test
-    public void assetsAreTheShippedExports() {
-        assertEquals("zipdepth_512x288_fp16.tflite", DepthDetail.asset(DepthDetail.MEDIUM));
-        assertEquals("zipdepth_384x224_fp16.tflite", DepthDetail.asset(DepthDetail.LOW));
-        assertEquals("zipdepth_672x384_fp16.tflite", DepthDetail.asset(DepthDetail.NATIVE));
-        // Medium is the export every Gen 2 session ran before
-        assertEquals(MidasDepthSource.ZIPDEPTH.route(false).asset,
-                DepthDetail.asset(DepthDetail.MEDIUM));
-    }
-
-    @Test
-    public void stepForASize() {
-        for (int d = DepthDetail.LOW; d <= DepthDetail.NATIVE; d++) {
-            assertEquals(d, DepthDetail.stepFor(DepthDetail.size(d)));
-        }
-        assertEquals(-1, DepthDetail.stepFor(DepthSize.square(256)));
-    }
-
-    @Test
-    public void valuesRoundTripAndAnythingElseIsAuto() {
-        for (int d = 0; d < XrShared.DEPTH_DETAIL_COUNT; d++) {
-            assertEquals(d, DepthDetail.parse(DepthDetail.value(d)));
-        }
+    public void storedValuesOldAndNewReadBack() {
+        assertEquals(DepthDetail.AUTO, DepthDetail.parse("auto"));
         assertEquals(DepthDetail.AUTO, DepthDetail.parse(null));
-        assertEquals(DepthDetail.AUTO, DepthDetail.parse("insane"));
-        // Stored while the top step was the 768x448 Ultra
-        assertEquals(DepthDetail.NATIVE, DepthDetail.parse("ultra"));
-    }
-
-    @Test
-    public void onlyZipDepthOnGen2HasSteps() {
-        assertTrue(MidasDepthSource.hasDetailSteps(MidasDepthSource.ZIPDEPTH.route(false)));
-        assertFalse(MidasDepthSource.hasDetailSteps(MidasDepthSource.ZIPDEPTH.route(true)));
-        assertFalse(MidasDepthSource.hasDetailSteps(MidasDepthSource.MIDAS.route(false)));
-        for (int d = DepthDetail.LOW; d <= DepthDetail.NATIVE; d++) {
-            MidasDepthSource.Route r = MidasDepthSource.detailRoute(d);
-            assertTrue(r.gpu);
-            assertEquals(DepthDetail.size(d), r.size);
-            assertTrue(MidasDepthSource.hasDetailSteps(r));
+        assertEquals(DepthDetail.AUTO, DepthDetail.parse("nonsense"));
+        assertEquals(DepthDetail.AUTO, DepthDetail.parse("0"));
+        // Round 2's step names
+        assertEquals(224, DepthDetail.parse("low"));
+        assertEquals(288, DepthDetail.parse("medium"));
+        assertEquals(352, DepthDetail.parse("high"));
+        assertEquals(384, DepthDetail.parse("native"));
+        assertEquals(384, DepthDetail.parse("ultra"));
+        // Any side, rounded and clamped
+        assertEquals(448, DepthDetail.parse("448"));
+        assertEquals(416, DepthDetail.parse(" 400 "));
+        assertEquals(1440, DepthDetail.parse("9999"));
+        assertEquals(32, DepthDetail.parse("1"));
+        for (int side : new int[] { 32, 288, 384, 512, 1440 }) {
+            assertEquals(side, DepthDetail.parse(DepthDetail.value(side)));
         }
+        assertEquals("auto", DepthDetail.value(DepthDetail.AUTO));
+        assertEquals(DepthDetail.AUTO, DepthDetail.parse(DepthDetail.value(DepthDetail.AUTO)));
     }
 
     @Test
-    public void aSmallerMapRunsOnTheFrontOfTheStaging() {
-        DepthSize big = DepthDetail.largest();
-        DepthSize small = DepthDetail.size(DepthDetail.LOW);
-        assertTrue(MidasDepthSource.stagingFits(big.pixels() * 12, big.pixels() * 4, small));
-        assertFalse(MidasDepthSource.stagingFits(small.pixels() * 12, small.pixels() * 4, big));
-        java.nio.ByteBuffer staging = java.nio.ByteBuffer.allocateDirect(big.pixels() * 4);
-        java.nio.ByteBuffer front = MidasDepthSource.front(staging, small.pixels() * 4);
-        assertEquals(small.pixels() * 4, front.capacity());
-        assertTrue(front.isDirect());
+    public void theCellsPickAutoPresetsAndSteps() {
+        assertEquals(XrShared.DETAIL_CELLS, DepthDetail.cellWords("Auto").length);
+        assertEquals("Auto", DepthDetail.cellWords("Auto")[XrShared.DETAIL_CELL_AUTO]);
+        assertEquals("512*", DepthDetail.cellWords("Auto")[3]);
+        assertEquals(DepthDetail.AUTO, DepthDetail.choiceForCell(XrShared.DETAIL_CELL_AUTO, 384));
+        assertEquals(288, DepthDetail.choiceForCell(1, 384));
+        assertEquals(384, DepthDetail.choiceForCell(2, 288));
+        assertEquals(512, DepthDetail.choiceForCell(3, 288));
+        assertEquals(352, DepthDetail.choiceForCell(XrShared.DETAIL_CELL_DOWN, 384));
+        assertEquals(416, DepthDetail.choiceForCell(XrShared.DETAIL_CELL_UP, 384));
+        // The ends hold
+        assertEquals(32, DepthDetail.choiceForCell(XrShared.DETAIL_CELL_DOWN, 32));
+        assertEquals(1440, DepthDetail.choiceForCell(XrShared.DETAIL_CELL_UP, 1440));
+        assertEquals(-1, DepthDetail.choiceForCell(9, 384));
+        // A preset rings its cell, a free side none
+        assertEquals(0, DepthDetail.cellFor(DepthDetail.AUTO));
+        assertEquals(2, DepthDetail.cellFor(384));
+        assertEquals(-1, DepthDetail.cellFor(416));
+        assertEquals(-1, DepthDetail.cellFor(224));
     }
 
     @Test
-    public void theOverlaySaysWhenThePictureIsStretched() {
-        // A 4:3 crop into the 16:9 Medium export: 1.33 times as wide
-        assertEquals("Depth detail: 512x288 Medium, picture 4:3 stretched 1.33x wide",
-                DepthDetail.overlayLine(DepthDetail.MEDIUM, DepthDetail.MEDIUM, 4.0f / 3.0f));
-        // A scope film squeezed the other way
-        assertEquals("Depth detail: 672x384 Native (auto), picture 2.39:1 stretched 1.37x tall",
-                DepthDetail.overlayLine(DepthDetail.AUTO, DepthDetail.NATIVE, 2.39f));
-        // 16:9 into a 16:9 export says nothing more
-        assertEquals("Depth detail: 640x352 High",
-                DepthDetail.overlayLine(DepthDetail.HIGH, DepthDetail.HIGH, 16.0f / 9.0f));
+    public void theOverlaySaysTheInputItsSideAndTheRuntime() {
+        assertEquals("Depth input: 512x384 short 384 (auto) gpu",
+                DepthDetail.overlayLine(DepthDetail.AUTO, new DepthSize(512, 384), "gpu"));
+        assertEquals("Depth input: 800x448 short 448 gpu, experimental",
+                DepthDetail.overlayLine(448, new DepthSize(800, 448), "gpu"));
+        assertEquals("Depth input: 384x672 short 384 cpu (2 threads)",
+                DepthDetail.overlayLine(384, new DepthSize(384, 672), "cpu (2 threads)"));
+        assertTrue(DepthDetail.overlayLine(288, new DepthSize(512, 288), null)
+                .endsWith("short 288"));
+    }
+
+    @Test
+    public void aspectNames() {
+        assertEquals("4:3", DepthDetail.aspectName(4.0f / 3.0f));
+        assertEquals("16:9", DepthDetail.aspectName(16.0f / 9.0f));
         assertEquals("1.90:1", DepthDetail.aspectName(1.9f));
-    }
-
-    @Test
-    public void theOverlaySaysWhatRunsAndWhy() {
-        assertEquals("Depth detail: 640x352 High (auto)",
-                DepthDetail.overlayLine(DepthDetail.AUTO, DepthDetail.HIGH));
-        assertEquals("Depth detail: 384x224 Low",
-                DepthDetail.overlayLine(DepthDetail.LOW, DepthDetail.LOW));
     }
 }

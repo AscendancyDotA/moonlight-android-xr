@@ -82,7 +82,9 @@ SHAPE = "%d" % WIDTH if SQUARE else "%dx%d" % (WIDTH, HEIGHT)
 # ZipDepth is published at. A 768x448 Ultra closed the app on a Quest 3.
 # Same weights in each, only the shapes differ, which onnx2tf bakes into the graph: LiteRT cannot resize the input
 # of one export, its reshapes are static.
-SHIPPED = ("384x224", "512x288", "640x352", "672x384")
+# Since round 3 the app ships none of these: convert_zipdepth_resizable.py
+# writes one export it resizes at run time to any multiple of 32.
+SHIPPED = ()
 HEAD = ARGS.head
 VARIANT = "base"
 GLOBAL_MODE = "balanced"

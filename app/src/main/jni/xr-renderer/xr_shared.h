@@ -42,25 +42,62 @@
 // Real depth from a model, ZipDepth or MiDaS, run in Java on LiteRT
 #define DEPTH_MODE_MODEL 6
 
-// The depth map is the size of the model input it is made from, which Java
-// picks per session from the model and the headset and hands to nativeInit:
-// 512x288 for ZipDepth on a Gen 2 headset, 256 square for MiDaS and for the
-// Gen 1 ZipDepth. The default is what a size out of range falls back to, and
-// the maxima are the largest map any route runs at.
+// The depth map is the size of the model input it is made from. MiDaS and
+// the Gen 1 ZipDepth run one square size; ZipDepth on a Gen 2 headset runs
+// one export resized at run time, so its input keeps the cropped picture's
+// shape the way iw3 feeds its depth models: the short side is chosen, Auto's
+// steps, a preset or any multiple of DEPTH_SHORT_STEP from DEPTH_SHORT_MIN to
+// DEPTH_SHORT_MAX, and the long side follows the picture rounded to the same
+// step, at most DEPTH_ASPECT_MAX times the short side and DEPTH_LONG_MAX. The
+// staging is reserved for DEPTH_PIXELS_MAX and only touched as far as a map
+// reaches. The default is what a size out of range falls back to.
 #define DEPTH_TEX_SIZE_DEFAULT 256
-#define DEPTH_TEX_W_MAX 672
-#define DEPTH_TEX_H_MAX 384
+#define DEPTH_SHORT_MIN 32
+#define DEPTH_SHORT_MAX 1440
+#define DEPTH_SHORT_STEP 32
+#define DEPTH_SHORT_DEFAULT 384
+#define DEPTH_LONG_MAX 3840
+#define DEPTH_ASPECT_MAX 4
+#define DEPTH_TEX_W_MAX DEPTH_LONG_MAX
+#define DEPTH_TEX_H_MAX DEPTH_LONG_MAX
+#define DEPTH_PIXELS_MAX (DEPTH_LONG_MAX * DEPTH_SHORT_MAX)
+// Short sides from here up ran no session on a headset before round 3 (the
+// 768x448 step ended one on a Quest 3), so the 3D tab marks them experimental
+#define DEPTH_SHORT_EXPERIMENTAL 448
 
-// ZipDepth's detail on a Gen 2 headset: which of its exports the model runs,
-// chosen on the 3D tab or in the settings. Auto starts on Medium and steps
-// between them to hold the depth rate the settings ask for. The order is the
-// cells' and the preference's.
+// What fills the gaps the warp opens beside a near edge: nothing, the
+// background's last row of pixels carried across like iw3's forward fill,
+// or the background layer the inpaint pass diffuses in under the edges
+#define HOLE_FILL_OFF 0
+#define HOLE_FILL_FILL 1
+#define HOLE_FILL_INPAINT 2
+#define HOLE_FILL_COUNT 3
+// The inpaint layer's short side, any multiple of DEPTH_SHORT_STEP from
+// DEPTH_SHORT_MIN to DEPTH_SHORT_MAX, and its rate in layers a second, 0 for
+// one with every depth map
+#define INPAINT_SHORT_DEFAULT 256
+#define INPAINT_RATE_DEPTH 0
+#define INPAINT_RATE_MAX 90
+// iw3's edge dilation of the depth map, iterations
+#define EDGE_DILATION_MAX 4
+#define EDGE_DILATION_DEFAULT 2
+
+// ZipDepth's detail on a Gen 2 headset: Auto's steps, short sides of 224,
+// 288, 352 and 384. Auto starts on Medium and steps between them to hold the
+// depth rate the settings ask for; any other short side is a choice of its
+// own, from a preset cell, the cells that step it or the 2d settings.
 #define DEPTH_DETAIL_AUTO   0
 #define DEPTH_DETAIL_LOW    1
 #define DEPTH_DETAIL_MEDIUM 2
 #define DEPTH_DETAIL_HIGH   3
 #define DEPTH_DETAIL_NATIVE 4
 #define DEPTH_DETAIL_COUNT  5
+// The 3D tab's detail cells: Auto, three short sides and a step down and up
+// by DEPTH_SHORT_STEP from whatever runs. The step cells never ring.
+#define DETAIL_CELL_AUTO 0
+#define DETAIL_CELL_DOWN 4
+#define DETAIL_CELL_UP 5
+#define DETAIL_CELLS 6
 
 // What of the stream is picture: all of it, what the black bar detector finds,
 // a 4:3 picture pillarboxed in the frame, a cinema picture letterboxed in it,
@@ -312,6 +349,8 @@
 #define SETTING_CROP_MODE 25
 // The 3D tab's depth rate cell, by DEPTH_RATE_CELL_ index
 #define SETTING_DEPTH_RATE 26
+// The hole fill row's cell, HOLE_FILL_ order
+#define SETTING_HOLE_FILL 27
 
 // The lanes the Room tab's rows move along, in the units the preferences
 // hold. Brightness is the room's own in hundredths of the room as baked, from
@@ -528,14 +567,16 @@
 #define COG_ROW3D_CROP 5
 // The depth model's rate, Auto or a fixed number of maps a second, live
 #define COG_ROW3D_RATE 6
-#define COG_ROW3D_COUNT 7
-// Seven rows over the reset button, so they sit closer than the other tabs'
+// What fills the gaps beside near edges, HOLE_FILL_ order, live
+#define COG_ROW3D_HOLES 7
+#define COG_ROW3D_COUNT 8
+// Eight rows over the reset button, so they sit closer than the other tabs'
 // with shallower cells, like the screen tab's. The last row's band ends at
-// 0.821, clear of the reset button and the hint above it.
-#define COG_3D_ROW_V0 0.225f
-#define COG_3D_ROW_STEP 0.092f
-#define COG_3D_ROW_HALF 0.044f
-#define COG_3D_CELL_HALF 0.037f
+// 0.8295, clear of the reset button and the hint above it.
+#define COG_3D_ROW_V0 0.205f
+#define COG_3D_ROW_STEP 0.0835f
+#define COG_3D_ROW_HALF 0.04f
+#define COG_3D_CELL_HALF 0.034f
 // The rate row's cells: Auto, then DEPTH_RATE_CELL0 maps a second and up by
 // DEPTH_RATE_CELL_STEP a cell
 #define DEPTH_RATE_CELLS 6

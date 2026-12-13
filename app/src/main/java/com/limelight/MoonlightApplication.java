@@ -5,6 +5,7 @@ import android.preference.PreferenceManager;
 
 import com.limelight.binding.audio.AudioSelfTest;
 import com.limelight.binding.video.DepthSelfTest;
+import com.limelight.binding.video.ExitReasonLog;
 import com.limelight.preferences.PreferenceConfiguration;
 
 /**
@@ -22,6 +23,9 @@ public class MoonlightApplication extends Application {
                 .getString(PreferenceConfiguration.FILE_LOG_PREF_STRING,
                            PreferenceConfiguration.DEFAULT_FILE_LOG);
         FileLog.init(this, FileLog.levelFromName(setting));
+        // How the last runs ended, a native crash with its signal and the
+        // depth size it was on included, before anything else is logged
+        ExitReasonLog.logPrevious(this);
 
         // Has to happen before any activity applies the xml defaults, and the
         // cadence move before the Gen 1 seed, which writes a rate to its key

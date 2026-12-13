@@ -19,7 +19,13 @@ int initDepthModel(XrCtx* ctx) {
     }
     const int w = ctx->depthTexW;
     const int h = ctx->depthTexH;
+    // Every map the session can ask for fits in this many texels, whichever
+    // way round the picture is. The CPU staging is reserved for all of it and
+    // only the part a map reaches is ever touched, so the pages behind the
+    // rest are never committed; GPU storage grows with the maps instead.
     const size_t count = (size_t)w * h;
+    const int first = depthInitialEdge(w, h, 0);
+    const int firstH = depthInitialEdge(w, h, 1);
 
     if (!linkProgram(&ctx->downscaleProgram, DOWNSCALE_FRAGMENT_SRC, "downscale")) {
         return 0;
@@ -31,7 +37,9 @@ int initDepthModel(XrCtx* ctx) {
 
     glGenTextures(1, &ctx->downscaleTexture);
     glBindTexture(GL_TEXTURE_2D, ctx->downscaleTexture);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, first, firstH, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    ctx->downscaleAllocW = first;
+    ctx->downscaleAllocH = firstH;
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 
@@ -87,7 +95,9 @@ int initDepthModel(XrCtx* ctx) {
     glGenBuffers(DEPTH_PAIRS, ctx->depthPbos);
     for (int i = 0; i < DEPTH_PAIRS; i++) {
         glBindBuffer(GL_PIXEL_PACK_BUFFER, ctx->depthPbos[i]);
-        glBufferData(GL_PIXEL_PACK_BUFFER, (GLsizeiptr)(count * 4), NULL, GL_STREAM_READ);
+        ctx->depthPboBytes[i] = (size_t)first * firstH * 4;
+        glBufferData(GL_PIXEL_PACK_BUFFER, (GLsizeiptr)ctx->depthPboBytes[i], NULL,
+                     GL_STREAM_READ);
     }
     glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
 
@@ -104,15 +114,18 @@ int initDepthModel(XrCtx* ctx) {
     ctx->depthTau = malloc(count * sizeof(float));
     ctx->depthLow = malloc(count * sizeof(float));
     ctx->depthScratch = malloc(count * sizeof(float));
-    ctx->depthColSums = malloc((size_t)w * sizeof(float));
+    ctx->depthColSums = malloc((size_t)(w > h ? w : h) * sizeof(float));
+    ctx->depthDilate = malloc(count * sizeof(float));
     if (!pairsOk || ctx->depthUploadBuf == NULL || ctx->depthNorm == NULL ||
             ctx->depthTau == NULL || ctx->depthLow == NULL ||
-            ctx->depthScratch == NULL || ctx->depthColSums == NULL) {
+            ctx->depthScratch == NULL || ctx->depthColSums == NULL
+            || ctx->depthDilate == NULL) {
         LOGE("depth staging buffer allocation failed");
         return 0;
     }
 
-    LOGI("depth model staging ready at %dx%d", w, h);
+    LOGI("depth model staging reserved for %zu texels (%dx%d), GPU storage from %dx%d",
+         count, w, h, first, firstH);
     return 1;
 }
 
@@ -131,9 +144,47 @@ Java_com_limelight_binding_video_XrRenderer_nativeSetDetailAndCrop(JNIEnv* env, 
     if (ctx == NULL) {
         return;
     }
-    ctx->depthDetailCell = detail >= 0 && detail < DEPTH_DETAIL_COUNT ? detail : -1;
+    ctx->depthDetailCell = detail >= 0 && detail < DETAIL_CELLS ? detail : -1;
     ctx->depthDetailLive = detailLive ? 1 : 0;
     ctx->cropModeCell = cropMode >= 0 && cropMode < CROP_MODE_COUNT ? cropMode : 0;
+}
+
+// The edge work around the warp: what fills the gaps beside near edges and
+// whether it is merged in softly, iw3's edge dilation of the map, and the
+// inpaint layer's short side and rate (INPAINT_RATE_DEPTH for one with every
+// map). Frame loop; the dilation is read by the stage thread per map.
+JNIEXPORT void JNICALL
+Java_com_limelight_binding_video_XrRenderer_nativeSetHoles(JNIEnv* env, jobject thiz,
+                                                           jlong handle, jint fill,
+                                                           jboolean merge, jint dilation,
+                                                           jint inpaintShort, jint inpaintRate) {
+    XrCtx* ctx = (XrCtx*)(intptr_t)handle;
+    if (ctx == NULL) {
+        return;
+    }
+    ctx->holeFill = fill >= 0 && fill < HOLE_FILL_COUNT ? fill : HOLE_FILL_OFF;
+    ctx->holeMerge = merge ? 1 : 0;
+    ctx->edgeDilation = dilation < 0 ? 0 : (dilation > EDGE_DILATION_MAX ? EDGE_DILATION_MAX
+                                                                         : dilation);
+    ctx->inpaintShort = inpaintShort;
+    ctx->inpaintRate = inpaintRate < 0 ? INPAINT_RATE_DEPTH
+                       : (inpaintRate > INPAINT_RATE_MAX ? INPAINT_RATE_MAX : inpaintRate);
+}
+
+// What the dilation took on the last map, ms
+JNIEXPORT jfloat JNICALL
+Java_com_limelight_binding_video_XrRenderer_nativeGetDilateMs(JNIEnv* env, jobject thiz,
+                                                              jlong handle) {
+    XrCtx* ctx = (XrCtx*)(intptr_t)handle;
+    return ctx != NULL ? ctx->depthDilateMs : 0.0f;
+}
+
+// The inpaint layer's size now, w and h packed as w * 65536 + h, 0 for none
+JNIEXPORT jint JNICALL
+Java_com_limelight_binding_video_XrRenderer_nativeGetInpaintSize(JNIEnv* env, jobject thiz,
+                                                                 jlong handle) {
+    XrCtx* ctx = (XrCtx*)(intptr_t)handle;
+    return ctx != NULL && ctx->inpaintW > 0 ? ctx->inpaintW * 65536 + ctx->inpaintH : 0;
 }
 
 // Which cell of the 3D tab's rate row rings, -1 for a rate none of them is
@@ -186,12 +237,35 @@ Java_com_limelight_binding_video_XrRenderer_nativeCaptureDepthInput(JNIEnv* env,
         return 0;
     }
     // Any size the staging holds; anything else is the session's own
-    if (!depthSizeOk(mapW, mapH) || mapW > ctx->depthTexW || mapH > ctx->depthTexH) {
-        mapW = ctx->depthTexW;
-        mapH = ctx->depthTexH;
+    if (!depthSizeOk(mapW, mapH)
+            || (size_t)mapW * mapH > (size_t)ctx->depthTexW * ctx->depthTexH) {
+        mapW = ctx->depthPairW[pair];
+        mapH = ctx->depthPairH[pair];
+        if (!depthSizeOk(mapW, mapH)) {
+            return 0;
+        }
     }
     const int w = mapW;
     const int h = mapH;
+    // A map larger than any before it grows the GPU storage first. Both are
+    // this thread's: the target is drawn here, and a pair's buffer is only
+    // mapped by the stage thread after the capture below is fenced.
+    if (w > ctx->downscaleAllocW || h > ctx->downscaleAllocH) {
+        int aw = w > ctx->downscaleAllocW ? w : ctx->downscaleAllocW;
+        int ah = h > ctx->downscaleAllocH ? h : ctx->downscaleAllocH;
+        glBindTexture(GL_TEXTURE_2D, ctx->downscaleTexture);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, aw, ah, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        ctx->downscaleAllocW = aw;
+        ctx->downscaleAllocH = ah;
+        LOGEV("depth downscale target grown to %dx%d", aw, ah);
+    }
+    if ((size_t)w * h * 4 > ctx->depthPboBytes[pair]) {
+        ctx->depthPboBytes[pair] = (size_t)w * h * 4;
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, ctx->depthPbos[pair]);
+        glBufferData(GL_PIXEL_PACK_BUFFER, (GLsizeiptr)ctx->depthPboBytes[pair], NULL,
+                     GL_STREAM_READ);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+    }
     ctx->depthPairW[pair] = w;
     ctx->depthPairH[pair] = h;
     int64_t startNs = nowNs();
@@ -528,6 +602,19 @@ Java_com_limelight_binding_video_XrRenderer_nativeUploadDepth(JNIEnv* env, jobje
     const float scale = depthRangeScale(&ctx->depthRange);
 
     depthNormalize(raw, ctx->depthNorm, w, h, lo, rangeLo, scale);
+
+    // iw3's edge dilation, on the normalised map so its weights see the
+    // same edges whatever scale the model put out
+    int dilation = ctx->edgeDilation;
+    if (dilation > 0) {
+        int64_t dilateNs = nowNs();
+        depthEdgeDilate(ctx->depthNorm, ctx->depthLow, ctx->depthScratch, ctx->depthDilate,
+                        w, h, dilation > EDGE_DILATION_MAX ? EDGE_DILATION_MAX : dilation);
+        ctx->depthDilateMs = (float)(nowNs() - dilateNs) / 1e6f;
+    }
+    else {
+        ctx->depthDilateMs = 0.0f;
+    }
 
     float kg = ctx->depthGlobal;
     float kl = ctx->depthLocal;

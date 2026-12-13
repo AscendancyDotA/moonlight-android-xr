@@ -107,6 +107,46 @@
             android:entryValues="@array/vr_depth_detail_values"
             android:summary="@string/summary_vr_depth_detail"
             android:defaultValue="auto" />
+        <EditTextPreference
+            android:key="edit_vr_depth_short"
+            android:title="@string/title_vr_depth_short"
+            android:summary="@string/summary_vr_depth_short"
+            android:inputType="number"
+            android:maxLength="4"
+            android:defaultValue="" />
+        <ListPreference
+            android:key="list_vr_edge_dilation"
+            android:title="@string/title_vr_edge_dilation"
+            android:entries="@array/vr_edge_dilation_names"
+            android:entryValues="@array/vr_edge_dilation_values"
+            android:summary="@string/summary_vr_edge_dilation"
+            android:defaultValue="2" />
+        <ListPreference
+            android:key="list_vr_hole_fill"
+            android:title="@string/title_vr_hole_fill"
+            android:entries="@array/vr_hole_fill_names"
+            android:entryValues="@array/vr_hole_fill_values"
+            android:summary="@string/summary_vr_hole_fill"
+            android:defaultValue="inpaint" />
+        <CheckBoxPreference
+            android:key="checkbox_vr_hole_merge"
+            android:title="@string/title_vr_hole_merge"
+            android:summary="@string/summary_vr_hole_merge"
+            android:defaultValue="true" />
+        <EditTextPreference
+            android:key="edit_vr_inpaint_short"
+            android:title="@string/title_vr_inpaint_short"
+            android:summary="@string/summary_vr_inpaint_short"
+            android:inputType="number"
+            android:maxLength="4"
+            android:defaultValue="" />
+        <EditTextPreference
+            android:key="edit_vr_inpaint_rate"
+            android:title="@string/title_vr_inpaint_rate"
+            android:summary="@string/summary_vr_inpaint_rate"
+            android:inputType="number"
+            android:maxLength="2"
+            android:defaultValue="" />
         <ListPreference
             android:key="list_vr_crop"
             android:title="@string/title_vr_crop"

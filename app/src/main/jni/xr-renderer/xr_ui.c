@@ -558,7 +558,10 @@ int cogRowCells(int face, int row) {
     }
     if (face == COG_TAB_3D) {
         if (row == COG_ROW3D_DETAIL) {
-            return DEPTH_DETAIL_COUNT;
+            return DETAIL_CELLS;
+        }
+        if (row == COG_ROW3D_HOLES) {
+            return HOLE_FILL_COUNT;
         }
         if (row == COG_ROW3D_CROP) {
             return CROP_MODE_COUNT;
@@ -594,7 +597,7 @@ int cogRowLive(XrCtx* ctx, int face, int row) {
     if (face == COG_TAB_3D && row == COG_ROW3D_DETAIL) {
         return ctx->stereoMode == DEPTH_MODE_MODEL && ctx->depthDetailLive;
     }
-    if (face == COG_TAB_3D && row == COG_ROW3D_RATE) {
+    if (face == COG_TAB_3D && (row == COG_ROW3D_RATE || row == COG_ROW3D_HOLES)) {
         return ctx->stereoMode == DEPTH_MODE_MODEL;
     }
     // With stereo off there is nothing for any 3D row to move or switch
@@ -1051,6 +1054,9 @@ int cogCellInForce(XrCtx* ctx, int face, int row) {
     if (face == COG_TAB_3D && row == COG_ROW3D_RATE) {
         return ctx->depthRateCell;
     }
+    if (face == COG_TAB_3D && row == COG_ROW3D_HOLES) {
+        return ctx->holeFill;
+    }
     return -1;
 }
 
@@ -1068,8 +1074,12 @@ static void cogApply3dCell(XrCtx* ctx, int row, int cell, float* out) {
     }
     // Both go to Java, which swaps the model's export or works the crop out
     // and stores the choice; the ring moves here at once
-    if (row == COG_ROW3D_DETAIL && cell >= 0 && cell < DEPTH_DETAIL_COUNT) {
-        ctx->depthDetailCell = cell;
+    // The step cells move whatever runs and never ring, so Java sets the
+    // ring back once it has worked the new short side out
+    if (row == COG_ROW3D_DETAIL && cell >= 0 && cell < DETAIL_CELLS) {
+        if (cell != DETAIL_CELL_DOWN && cell != DETAIL_CELL_UP) {
+            ctx->depthDetailCell = cell;
+        }
         out[IN_SETTING] = (float)SETTING_DEPTH_DETAIL;
         out[IN_SETTING_VALUE] = (float)cell;
         LOGEV("depth detail %d from the panel", cell);
@@ -1080,6 +1090,14 @@ static void cogApply3dCell(XrCtx* ctx, int row, int cell, float* out) {
         out[IN_SETTING] = (float)SETTING_CROP_MODE;
         out[IN_SETTING_VALUE] = (float)cell;
         LOGEV("picture crop mode %d from the panel", cell);
+        return;
+    }
+    // Takes effect here at once; Java only stores it
+    if (row == COG_ROW3D_HOLES && cell >= 0 && cell < HOLE_FILL_COUNT) {
+        ctx->holeFill = cell;
+        out[IN_SETTING] = (float)SETTING_HOLE_FILL;
+        out[IN_SETTING_VALUE] = (float)cell;
+        LOGEV("hole fill %d from the panel", cell);
         return;
     }
     // Java sets the rate, or hands it to its governor for Auto

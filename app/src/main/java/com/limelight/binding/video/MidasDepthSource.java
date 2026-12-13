@@ -38,17 +38,32 @@ public class MidasDepthSource implements DepthSource {
     /** How one headset generation runs a model. */
     public static final class Route {
         public final String asset;
-        // The size the asset was exported at, which the session's map takes
+        // The size the model runs at, which the session's map takes: the size
+        // the asset was exported at, or for a resizable one whatever it is
+        // asked to run at
         public final DepthSize size;
         public final boolean gpu;
         // What a CPU interpreter gets on this route
         public final int threads;
+        // Whether the asset keeps no size in its operators and runs at any
+        // input of multiples of 32, see ModelShape
+        public final boolean resizable;
 
         Route(String asset, DepthSize size, boolean gpu, int threads) {
+            this(asset, size, gpu, threads, false);
+        }
+
+        Route(String asset, DepthSize size, boolean gpu, int threads, boolean resizable) {
             this.asset = asset;
             this.size = size;
             this.gpu = gpu;
             this.threads = threads;
+            this.resizable = resizable;
+        }
+
+        /** The same model at another size; only a resizable one can be. */
+        public Route at(DepthSize other) {
+            return resizable ? new Route(asset, other, gpu, threads, true) : this;
         }
 
         /** The asset and the runtime, as the log words them. */
@@ -108,11 +123,19 @@ public class MidasDepthSource implements DepthSource {
     // strain, and 7 and 8 strained more again for no more depth.
     public static final int ZIPDEPTH_SEPARATION = 6;
 
-    // 16:9, so a 16:9 frame is not squashed on the way in, with the pixels of
-    // the 384 square ZipDepth is trained and published at
+    // One export resized to the picture's shape at any short side, see
+    // DepthInput; the session starts it at 16:9 on Auto's first step and the
+    // first capture moves it to the picture it really has
+    public static final String RESIZABLE_ASSET = "zipdepth_resizable_fp16.tflite";
+    // The size convert_zipdepth_resizable.py writes the export at, which
+    // ModelShape rewrites
+    static final int RESIZABLE_BASE_H = 384;
+    static final int RESIZABLE_BASE_W = 384;
+
     public static final Spec ZIPDEPTH = new Spec(PreferenceConfiguration.VR_DEPTH_SOURCE_ZIPDEPTH,
             "ZipDepth", ZIPDEPTH_SEPARATION, PreferenceConfiguration.DEFAULT_VR_CONVERGENCE,
-            new Route("zipdepth_512x288_fp16.tflite", new DepthSize(512, 288), true, CPU_THREADS),
+            new Route(RESIZABLE_ASSET, DepthInput.forPicture(DepthDetail.side(DepthDetail.AUTO_START),
+                    DepthInput.WIDE), true, CPU_THREADS, true),
             // A Gen 1 GPU will not take this graph, so those headsets run an
             // int8 dynamic range copy on the CPU instead
             new Route("zipdepth_256_int8dr.tflite", DepthSize.square(256), false, CPU_THREADS));
@@ -130,6 +153,9 @@ public class MidasDepthSource implements DepthSource {
     // from here it is a fraction of that, and a cache the system clears only
     // costs the compile once more.
     private static final String KERNEL_CACHE_DIR = "depth-kernels";
+    // A resizable route caches kernels per size, so the folder would grow
+    // with every short side ever tried; the oldest go past this many
+    static final int KERNEL_CACHE_FILES = 24;
 
     private static final int WARMUP_RUNS = 3;
     private static final int BENCHMARK_RUNS = 10;
@@ -149,6 +175,16 @@ public class MidasDepthSource implements DepthSource {
     private Context context;
     // The interpreter reads the model for as long as it lives
     private MappedByteBuffer model;
+    // A resizable route's copy of the asset with the input size set, which
+    // the interpreter reads from instead
+    private ByteBuffer sized;
+    private String modelAsset;
+    private int sizedH;
+    private int sizedW;
+    // Whether the GPU delegate would not take the size running now, so it
+    // runs on the CPU, and what moving to it took
+    private boolean gpuRefused;
+    private long switchMs = -1;
     private Interpreter interpreter;
     private GpuDelegate gpuDelegate;
     private XnnpackDelegate cpuDelegate;
@@ -168,19 +204,28 @@ public class MidasDepthSource implements DepthSource {
         this.route = route;
     }
 
-    /** The route that runs one of ZipDepth's detail steps on a Gen 2 headset. */
-    public static Route detailRoute(int detail) {
-        return new Route(DepthDetail.asset(detail), DepthDetail.size(detail), true, CPU_THREADS);
+    /** The route that runs ZipDepth on a Gen 2 headset at an input size. */
+    public static Route detailRoute(DepthSize size) {
+        return new Route(RESIZABLE_ASSET, size, true, CPU_THREADS, true);
     }
 
     /**
-     * Whether a session on this route can move between detail steps: ZipDepth
-     * on the GPU, the export a Gen 2 headset runs. MiDaS and the Gen 1 int8
-     * copy have one size each.
+     * Whether a session on this route can change its input size: the
+     * resizable ZipDepth on the GPU, the export a Gen 2 headset runs. MiDaS
+     * and the Gen 1 int8 copy have one size each.
      */
     public static boolean hasDetailSteps(Route route) {
-        return route.gpu && route.asset.startsWith("zipdepth_")
-                && DepthDetail.stepFor(route.size) >= 0;
+        return route.gpu && route.resizable;
+    }
+
+    /** Whether the GPU delegate refused the size running now, which then runs on the CPU. */
+    public boolean gpuRefused() {
+        return gpuRefused;
+    }
+
+    /** What the last move to another size took, model build and warmup, or -1 for none. */
+    public long getSwitchMs() {
+        return switchMs;
     }
 
     /** The size the model runs at now. */
@@ -246,13 +291,30 @@ public class MidasDepthSource implements DepthSource {
         // The staging's front, at this route's size, for the warmup
         usePair(warmPair);
         try {
-            model = loadModel(context, route.asset);
+            if (model == null || !route.asset.equals(modelAsset)) {
+                model = loadModel(context, route.asset);
+                modelAsset = route.asset;
+                sized = null;
+            }
         } catch (IOException e) {
             LimeLog.severe("Depth model asset unreadable: "+route.asset+": "+e.getMessage());
             return false;
         }
+        if (route.resizable && !sizeModel()) {
+            return false;
+        }
         if (!buildInterpreter(context)) {
             return false;
+        }
+        if (route.resizable && !inputFits(interpreter.getInputTensor(0).shape(), route.size)) {
+            try {
+                interpreter.resizeInput(0, new int[] { 1, route.size.height, route.size.width, 3 });
+                interpreter.allocateTensors();
+            } catch (Exception e) {
+                LimeLog.severe("Depth model would not resize to "+route.size+": "+e.getMessage());
+                release();
+                return false;
+            }
         }
         loadMs = SystemClock.elapsedRealtime() - start;
 
@@ -298,7 +360,7 @@ public class MidasDepthSource implements DepthSource {
      * back.
      */
     public boolean switchTo(Route next, int pair) {
-        if (next.asset.equals(route.asset) && interpreter != null) {
+        if (next.asset.equals(route.asset) && next.size.equals(route.size) && interpreter != null) {
             return true;
         }
         Route previous = route;
@@ -306,8 +368,9 @@ public class MidasDepthSource implements DepthSource {
         release();
         route = next;
         if (load(start, pair, false)) {
+            switchMs = SystemClock.elapsedRealtime() - start;
             LimeLog.info("Depth model moved from "+previous.size+" to "+next.size+" in "
-                    +loadMs+" ms");
+                    +switchMs+" ms (build "+loadMs+" ms) on "+runtimeLabel());
             return true;
         }
         LimeLog.warning("Depth model would not move to "+next.label()+", back to "
@@ -336,21 +399,61 @@ public class MidasDepthSource implements DepthSource {
             useCpu(options, DEFAULT_PATH_THREADS);
         }
 
+        gpuRefused = false;
+        ByteBuffer graph = sized != null ? sized : model;
         try {
-            interpreter = new Interpreter(model, options);
+            interpreter = new Interpreter(graph, options);
         } catch (Exception e) {
-            LimeLog.warning("Depth model failed to load on "+runtimeLabel()+": "+e.getMessage());
+            LimeLog.warning("Depth model failed to load on "+runtimeLabel()+" at "+route.size+": "
+                    +e.getMessage());
+            boolean wasGpu = gpuAccelerated;
             releaseDelegate();
             try {
                 Interpreter.Options cpuOptions = new Interpreter.Options();
                 useCpu(cpuOptions, fallbackThreads(route));
-                interpreter = new Interpreter(model, cpuOptions);
+                interpreter = new Interpreter(graph, cpuOptions);
+                // Said on the overlay rather than refused: the size runs, slower
+                gpuRefused = wasGpu;
             } catch (Exception e2) {
                 LimeLog.severe("Depth model failed to load: "+e2.getMessage());
                 return false;
             }
         }
         return true;
+    }
+
+    /**
+     * A resizable route's model with its input set to the route's size, in a
+     * copy of the asset made once and set again for each size. When the
+     * written size is not found in it the export is not the one this was
+     * made for, and the interpreter is resized after it is built instead.
+     */
+    private boolean sizeModel() {
+        try {
+            if (sized == null) {
+                sized = ByteBuffer.allocateDirect(model.capacity()).order(ByteOrder.nativeOrder());
+                ByteBuffer src = model.duplicate();
+                src.clear();
+                sized.put(src);
+                sized.clear();
+                sizedH = RESIZABLE_BASE_H;
+                sizedW = RESIZABLE_BASE_W;
+            }
+            int found = ModelShape.setInputSize(sized, sizedH, sizedW, route.size.height,
+                    route.size.width);
+            if (found == 0) {
+                LimeLog.warning("Depth model: no "+sizedW+"x"+sizedH+" input in "+route.asset
+                        +", resizing it after the build instead");
+                return true;
+            }
+            sizedH = route.size.height;
+            sizedW = route.size.width;
+            return true;
+        } catch (OutOfMemoryError e) {
+            LimeLog.severe("Depth model: no memory for a sized copy: "+e.getMessage());
+            sized = null;
+            return false;
+        }
     }
 
     /** Whether a route runs on an XNNPACK delegate of its own rather than the default path. */
@@ -414,7 +517,8 @@ public class MidasDepthSource implements DepthSource {
             String cacheDir = kernelCacheDir(context);
             if (cacheDir != null) {
                 gpuOptions.setSerializationParams(cacheDir,
-                        kernelToken(route.asset, model.capacity()));
+                        kernelToken(route.resizable ? route.asset+"-"+route.size : route.asset,
+                                model.capacity()));
                 kernelCache = true;
             }
             gpuDelegate = new GpuDelegate(gpuOptions);
@@ -452,7 +556,23 @@ public class MidasDepthSource implements DepthSource {
             LimeLog.warning("No depth kernel cache at "+dir);
             return null;
         }
+        pruneKernelCache(dir);
         return dir.getAbsolutePath();
+    }
+
+    // The oldest kernel files past KERNEL_CACHE_FILES, each only a compile
+    // again should its size come back
+    private static void pruneKernelCache(File dir) {
+        File[] files = dir.listFiles();
+        if (files == null || files.length <= KERNEL_CACHE_FILES) {
+            return;
+        }
+        java.util.Arrays.sort(files, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
+        for (int i = KERNEL_CACHE_FILES; i < files.length; i++) {
+            if (!files[i].delete()) {
+                LimeLog.warning("Depth kernel cache: could not remove "+files[i].getName());
+            }
+        }
     }
 
     /** Whether a model input is one RGB image of this size, rows then columns. */
@@ -607,7 +727,8 @@ public class MidasDepthSource implements DepthSource {
 
     /** gpu, or cpu with its thread count, whichever the model really runs on. */
     public String runtimeLabel() {
-        return gpuAccelerated ? "gpu" : "cpu ("+threadCount(cpuThreads)+")";
+        return gpuAccelerated ? "gpu" : "cpu ("+threadCount(cpuThreads)+")"
+                +(gpuRefused ? ", gpu refused this size" : "");
     }
 
     static String threadCount(int threads) {
@@ -617,6 +738,32 @@ public class MidasDepthSource implements DepthSource {
     /** How long the model took to map and build, kernel compile or cache read included. */
     public long getLoadMs() {
         return loadMs;
+    }
+
+    /**
+     * The size running now moved off the GPU after a run there failed: the
+     * interpreter is built again on the CPU for it, and says so. False when
+     * that will not build either.
+     */
+    public boolean fallBackToCpu(int pair) {
+        if (!gpuAccelerated) {
+            return false;
+        }
+        long start = SystemClock.elapsedRealtime();
+        release();
+        Interpreter.Options options = new Interpreter.Options();
+        useCpu(options, fallbackThreads(route));
+        try {
+            interpreter = new Interpreter(sized != null ? sized : model, options);
+        } catch (Exception e) {
+            LimeLog.severe("Depth model failed to load on the cpu either: "+e.getMessage());
+            return false;
+        }
+        gpuRefused = true;
+        usePair(pair);
+        LimeLog.warning("Depth model at "+route.size+" moved to "+runtimeLabel()+" in "
+                +(SystemClock.elapsedRealtime() - start)+" ms after a failed gpu run");
+        return true;
     }
 
     private void releaseDelegate() {

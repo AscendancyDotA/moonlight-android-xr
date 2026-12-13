@@ -48,12 +48,26 @@ public class DepthModelSpecTest {
     }
 
     @Test
-    public void zipDepthIs512x288OnTheGen2Gpu() {
+    public void zipDepthIsTheResizableExportOnTheGen2Gpu() {
         MidasDepthSource.Route route = MidasDepthSource.ZIPDEPTH.route(false);
-        assertEquals("zipdepth_512x288_fp16.tflite", route.asset);
+        assertEquals("zipdepth_resizable_fp16.tflite", route.asset);
+        // Auto's first step at 16:9 until the picture's shape is known
         assertEquals(new DepthSize(512, 288), route.size);
         assertTrue(route.gpu);
-        assertEquals("zipdepth_512x288_fp16.tflite on gpu", route.label());
+        assertTrue(route.resizable);
+        assertTrue(MidasDepthSource.hasDetailSteps(route));
+        assertEquals("zipdepth_resizable_fp16.tflite on gpu", route.label());
+        MidasDepthSource.Route moved = route.at(new DepthSize(512, 384));
+        assertEquals(new DepthSize(512, 384), moved.size);
+        assertEquals(route.asset, moved.asset);
+        assertTrue(moved.resizable);
+        assertEquals(new DepthSize(800, 448),
+                MidasDepthSource.detailRoute(new DepthSize(800, 448)).size);
+        // The fixed size routes stay as they are
+        MidasDepthSource.Route gen1 = MidasDepthSource.ZIPDEPTH.route(true);
+        assertTrue(gen1 == gen1.at(new DepthSize(512, 384)));
+        assertTrue(!MidasDepthSource.hasDetailSteps(gen1));
+        assertTrue(!MidasDepthSource.hasDetailSteps(MidasDepthSource.MIDAS.route(false)));
     }
 
     @Test

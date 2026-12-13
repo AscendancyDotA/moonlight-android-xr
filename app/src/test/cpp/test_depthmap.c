@@ -129,18 +129,105 @@ static void testDepthSize(void) {
     CHECK(depthSizeOk(512, 288));
     CHECK(depthSizeOk(256, 256));
     CHECK(depthSizeOk(64, 64));
-    // ZipDepth's detail steps, Low to Native, and past the largest of them
+    // ZipDepth's old detail steps, the round 2 Ultra and the free sizes the
+    // resizable export runs, whichever way round the picture is
     CHECK(depthSizeOk(384, 224));
     CHECK(depthSizeOk(640, 352));
     CHECK(depthSizeOk(672, 384));
-    CHECK(!depthSizeOk(680, 384));
-    CHECK(!depthSizeOk(672, 392));
-    CHECK(!depthSizeOk(768, 448));
-    CHECK(!depthSizeOk(512, 60));
+    CHECK(depthSizeOk(768, 448));
+    CHECK(depthSizeOk(32, 32));
+    CHECK(depthSizeOk(128, 32));
+    CHECK(depthSizeOk(2560, 1440));
+    CHECK(depthSizeOk(3840, 1440));
+    CHECK(depthSizeOk(1440, 3840));
+    CHECK(!depthSizeOk(3840, 1472));
+    CHECK(!depthSizeOk(3872, 1440));
+    CHECK(!depthSizeOk(24, 64));
     CHECK(!depthSizeOk(516, 288));
     CHECK(!depthSizeOk(512, 284));
     CHECK(!depthSizeOk(0, 0));
     CHECK(!depthSizeOk(-256, 256));
+    // Where the GPU storage starts for a reserve of the largest size
+    CHECK(depthInitialEdge(3840, 1440, 0) == 512 && depthInitialEdge(3840, 1440, 1) == 288);
+    CHECK(depthInitialEdge(256, 256, 0) == 256 && depthInitialEdge(256, 256, 1) == 256);
+}
+
+// The picture's shape at a chosen short side, as the Java side's DepthInput
+// works it out for the model and the inpaint layer takes it
+static void testShapedSize(void) {
+    int w, h;
+    // 16:9 at iw3's and ZipDepth's 384
+    depthShapedSize(384, 9.0f / 16.0f, &w, &h);
+    CHECK(w == 672 && h == 384);
+    // 4:3 keeps its shape instead of being stretched into 16:9
+    depthShapedSize(384, 3.0f / 4.0f, &w, &h);
+    CHECK(w == 512 && h == 384);
+    depthShapedSize(288, 1.0f, &w, &h);
+    CHECK(w == 288 && h == 288);
+    // 2.39:1 at 352: 841 rounds to 832
+    depthShapedSize(352, 1.0f / 2.39f, &w, &h);
+    CHECK(w == 832 && h == 352);
+    // Portrait turns round
+    depthShapedSize(384, 16.0f / 9.0f, &w, &h);
+    CHECK(w == 384 && h == 672);
+    // Capped at 4:1 and at the longest side
+    depthShapedSize(256, 1.0f / 6.0f, &w, &h);
+    CHECK(w == 1024 && h == 256);
+    depthShapedSize(1440, 1.0f / 3.0f, &w, &h);
+    CHECK(w == 3840 && h == 1440);
+    // Short sides clamped and rounded to 32
+    depthShapedSize(10, 9.0f / 16.0f, &w, &h);
+    CHECK(h == 32 && w == 64);
+    depthShapedSize(5000, 9.0f / 16.0f, &w, &h);
+    CHECK(h == 1440 && w == 2560);
+    depthShapedSize(400, 9.0f / 16.0f, &w, &h);
+    CHECK(h == 416 && w == 736);
+    // 448x256: 448, 224, ... 3, 1
+    CHECK(depthShapedSize(256, 9.0f / 16.0f, &w, &h) == 9);
+    for (int s = DEPTH_SHORT_MIN; s <= DEPTH_SHORT_MAX; s += DEPTH_SHORT_STEP) {
+        depthShapedSize(s, 9.0f / 21.0f, &w, &h);
+        CHECK(depthSizeOk(w, h));
+    }
+}
+
+// iw3's edge dilation: the near side of a step grows over it, flat ground and
+// a flat map stay as they are, and nothing leaves 0..1
+static void testEdgeDilate(void) {
+    const int w = 40, h = 20;
+    float* d = malloc(w * h * sizeof(float));
+    float* a = malloc(w * h * sizeof(float));
+    float* b = malloc(w * h * sizeof(float));
+    float* c = malloc(w * h * sizeof(float));
+    for (int i = 0; i < w * h; i++) {
+        d[i] = 0.5f;
+    }
+    depthEdgeDilate(d, a, b, c, w, h, 2);
+    for (int i = 0; i < w * h; i++) {
+        CHECK_NEAR(d[i], 0.5f, 1e-5);
+    }
+    // Near (0.9) on the left half, far (0.1) on the right
+    for (int y = 0; y < h; y++) {
+        for (int x = 0; x < w; x++) {
+            d[y * w + x] = x < 20 ? 0.9f : 0.1f;
+        }
+    }
+    depthEdgeDilate(d, a, b, c, w, h, 1);
+    // The first far column takes most of the near value, the near side keeps
+    // it, and far from the edge nothing moves
+    CHECK(d[5 * w + 20] > 0.5f);
+    CHECK_NEAR(d[5 * w + 19], 0.9f, 1e-4);
+    CHECK_NEAR(d[5 * w + 30], 0.1f, 1e-4);
+    float one = d[5 * w + 21];
+    depthEdgeDilate(d, a, b, c, w, h, 1);
+    // A second pass reaches a column further
+    CHECK(d[5 * w + 21] > one + 0.1f);
+    for (int i = 0; i < w * h; i++) {
+        CHECK(d[i] >= 0.1f - 1e-5f && d[i] <= 0.9f + 1e-5f);
+    }
+    free(d);
+    free(a);
+    free(b);
+    free(c);
 }
 
 // A NaN or an infinity out of the model counts for nothing in the range, and
@@ -791,6 +878,8 @@ int main(void) {
     testLowPass();
     testLowPassRect();
     testDepthSize();
+    testShapedSize();
+    testEdgeDilate();
     testNonFinite();
     testNarrowSpan();
     testRangeRect();

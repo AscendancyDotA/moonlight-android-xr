@@ -615,6 +615,12 @@ typedef struct {
     GLint downscaleTexMatrixUniform;
     GLuint downscaleTexture;
     GLuint downscaleFbo;
+    // What the downscale target and each pair's pixel buffer hold now. The
+    // staging is reserved for the largest map a session can ask for, but
+    // GPU storage only grows to the largest map it has asked for so far.
+    int downscaleAllocW;
+    int downscaleAllocH;
+    size_t depthPboBytes[DEPTH_PAIRS];
     // One set per pair. The frame loop queues a readback into a pair's pixel
     // buffer and leaves a fence, the stage thread waits on it and maps the
     // buffer into the pair's model input, and the model writes the pair's
@@ -636,6 +642,11 @@ typedef struct {
     float* depthLow;
     float* depthScratch;
     float* depthColSums;
+    // iw3's edge dilation of the map, iterations, stage thread
+    int edgeDilation;
+    float* depthDilate;
+    // What the dilation took on the last map, ms, for the stats line
+    float depthDilateMs;
     float depthGlobal;
     float depthLocal;
     DepthRange depthRange;
@@ -682,6 +693,30 @@ typedef struct {
     GLuint offsetTexture;
     GLuint offsetFbo;
     int occlusionEnabled;
+    // What fills the gaps beside near edges, HOLE_FILL_, and whether the
+    // fill is blended into the gather by a soft per pixel weight, iw3's
+    // multi layer merge, rather than switched in at a threshold
+    int holeFill;
+    int holeMerge;
+    GLint holeFillUniform;
+    GLint holeMergeUniform;
+    GLint inpaintLevelsUniform;
+    // The inpaint pass: the frame's background under near edges, diffused
+    // in by the mip chain of a weighted copy at its own size, redrawn at its
+    // own rate or with each depth map
+    GLuint inpaintProgram;
+    GLint inpaintTexMatrixUniform;
+    GLint inpaintReachUniform;
+    GLuint inpaintTexture;
+    GLuint inpaintFbo;
+    int inpaintW;
+    int inpaintH;
+    int inpaintShort;
+    int inpaintRate;
+    int inpaintLevels;
+    int64_t inpaintLastNs;
+    int inpaintLastSlot;
+    int inpaintRuns;
     // The edge fixes, on apart from the cubic read unless a debug property
     // says otherwise. Pixels for the fade, 0 or 1 for the rest.
     int srcInsetOn;

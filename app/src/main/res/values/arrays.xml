@@ -236,18 +236,46 @@
         <item>verbose</item>
     </string-array>
     <string-array name="vr_depth_detail_names">
-        <item>Auto</item>
-        <item>Low (384x224)</item>
-        <item>Medium (512x288)</item>
-        <item>High (640x352)</item>
-        <item>Native (672x384)</item>
+        <item>Auto (224 to 384)</item>
+        <item>224 short side</item>
+        <item>288 short side</item>
+        <item>352 short side</item>
+        <item>384 short side (ZipDepth\'s own)</item>
+        <item>448 short side (experimental)</item>
+        <item>512 short side (experimental)</item>
     </string-array>
     <string-array name="vr_depth_detail_values" translatable="false">
         <item>auto</item>
-        <item>low</item>
-        <item>medium</item>
-        <item>high</item>
-        <item>native</item>
+        <item>224</item>
+        <item>288</item>
+        <item>352</item>
+        <item>384</item>
+        <item>448</item>
+        <item>512</item>
+    </string-array>
+    <string-array name="vr_hole_fill_names">
+        <item>Off</item>
+        <item>Fill (carry the background across)</item>
+        <item>Inpaint (diffuse the background in)</item>
+    </string-array>
+    <string-array name="vr_hole_fill_values" translatable="false">
+        <item>off</item>
+        <item>fill</item>
+        <item>inpaint</item>
+    </string-array>
+    <string-array name="vr_edge_dilation_names">
+        <item>0 (off)</item>
+        <item>1</item>
+        <item>2 (iw3\'s default)</item>
+        <item>3</item>
+        <item>4</item>
+    </string-array>
+    <string-array name="vr_edge_dilation_values" translatable="false">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+        <item>3</item>
+        <item>4</item>
     </string-array>
     <string-array name="vr_crop_names">
         <item>Off</item>

@@ -142,10 +142,8 @@ final class XrPanels {
     // Under the switch: ZipDepth's detail, in DEPTH_DETAIL_ order, and the
     // picture's crop, in CROP_MODE_ order
     private static final int COG_DETAIL_ROW = R.string.vr_panel_detail;
-    private static final int[] COG_DETAIL_CELLS = {
-        R.string.vr_panel_auto, R.string.vr_panel_low, R.string.vr_panel_medium,
-        R.string.vr_panel_high, R.string.vr_panel_native
-    };
+    // The hole fill row under the rate, in HOLE_FILL_ order
+    private static final int COG_HOLES_ROW = R.string.vr_panel_holes;
     private static final int COG_CROP_ROW = R.string.vr_panel_crop;
     private static final int COG_RATE_ROW = R.string.vr_panel_depth_rate;
     private static final int[] COG_CROP_CELLS = {
@@ -225,6 +223,8 @@ final class XrPanels {
     private final String stereoRow;
     private final String detailRow;
     private final String[] detailCells;
+    private final String holesRow;
+    private final String[] holesCells;
     private final String cropRow;
     private final String[] cropCells;
     private final String rateRow;
@@ -256,7 +256,10 @@ final class XrPanels {
         slider3dRows = words(COG_SLIDER3D_ROWS);
         stereoRow = context.getString(COG_STEREO_ROW);
         detailRow = context.getString(COG_DETAIL_ROW);
-        detailCells = words(COG_DETAIL_CELLS);
+        // Auto, three short sides and the two step cells, DETAIL_CELL_ order
+        detailCells = DepthDetail.cellWords(context.getString(R.string.vr_panel_auto));
+        holesRow = context.getString(COG_HOLES_ROW);
+        holesCells = HoleFill.cellWords(context.getString(R.string.vr_panel_off));
         cropRow = context.getString(COG_CROP_ROW);
         cropCells = words(COG_CROP_CELLS);
         rateRow = context.getString(COG_RATE_ROW);
@@ -1241,6 +1244,12 @@ final class XrPanels {
         canvas.drawText(rateRow, 0.06f * COG_TEX_W,
                 rateY - (text.ascent() + text.descent()) * 0.5f, text);
         drawCogCells(canvas, rateCells, rateY, rateOk, cellHalf);
+        // What fills the gaps beside near edges, live wherever the model runs
+        float holesY = cogRowV(COG_TAB_3D, COG_ROW3D_HOLES) * COG_TEX_H;
+        text.setColor(rateOk ? Color.WHITE : 0x30FFFFFF);
+        canvas.drawText(holesRow, 0.06f * COG_TEX_W,
+                holesY - (text.ascent() + text.descent()) * 0.5f, text);
+        drawCogCells(canvas, holesCells, holesY, rateOk, cellHalf);
         text.setColor(Color.WHITE);
 
         // A way back from a pair of values that turned out to be unwatchable

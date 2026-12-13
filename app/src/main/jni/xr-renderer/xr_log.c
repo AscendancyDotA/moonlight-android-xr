@@ -1,5 +1,7 @@
 // The native half of the file log. Lines go to logcat as they always did,
 // and to the file the Java side opened when the user turned it on.
+#include <signal.h>
+
 #include "xr_renderer.h"
 
 // Where the Java side put the log, if the user turned it on. Globals rather
@@ -268,4 +270,118 @@ Java_com_limelight_binding_video_XrRenderer_nativeSetFileLog(JNIEnv* env, jclass
     if (chars != NULL) {
         (*env)->ReleaseStringUTFChars(env, path, chars);
     }
+}
+
+// Last words: one line the app keeps saying what it is in the middle of, the
+// depth size and step before a new size's first maps, which a fatal signal
+// handler appends to the log before the process goes. The GPU delegate's
+// native code can end the process with nothing thrown, and then this line is
+// the only thing that says what it was doing. Only async signal safe calls
+// in the handler: open, write, close, clock_gettime and sigaction.
+#define LAST_WORDS_MAX 240
+static char lastWords[LAST_WORDS_MAX];
+static volatile sig_atomic_t lastWordsLen;
+static const int LAST_WORDS_SIGNALS[] = { SIGSEGV, SIGABRT, SIGBUS, SIGILL, SIGFPE };
+#define LAST_WORDS_SIGNAL_COUNT 5
+static struct sigaction lastWordsOld[LAST_WORDS_SIGNAL_COUNT];
+static int lastWordsInstalled;
+
+// Digits of v into out, returns how many
+static int lastWordsDigits(char* out, long v) {
+    char tmp[24];
+    int n = 0;
+    if (v < 0) {
+        v = 0;
+    }
+    do {
+        tmp[n++] = (char)('0' + v % 10);
+        v /= 10;
+    } while (v > 0 && n < (int)sizeof(tmp));
+    for (int i = 0; i < n; i++) {
+        out[i] = tmp[n - 1 - i];
+    }
+    return n;
+}
+
+static void lastWordsHandler(int sig, siginfo_t* info, void* context) {
+    (void)info;
+    (void)context;
+    int len = lastWordsLen;
+    if (fileLogPath[0] != '\0' && len > 0) {
+        char line[LAST_WORDS_MAX + 96];
+        int n = 0;
+        static const char HEAD[] = "-- F xr: fatal signal ";
+        memcpy(line, HEAD, sizeof(HEAD) - 1);
+        n += (int)sizeof(HEAD) - 1;
+        n += lastWordsDigits(line + n, sig);
+        static const char AT[] = " at epoch ";
+        memcpy(line + n, AT, sizeof(AT) - 1);
+        n += (int)sizeof(AT) - 1;
+        struct timespec ts;
+        clock_gettime(CLOCK_REALTIME, &ts);
+        n += lastWordsDigits(line + n, (long)ts.tv_sec);
+        static const char WHILE[] = " s, last words: ";
+        memcpy(line + n, WHILE, sizeof(WHILE) - 1);
+        n += (int)sizeof(WHILE) - 1;
+        if (len > LAST_WORDS_MAX) {
+            len = LAST_WORDS_MAX;
+        }
+        memcpy(line + n, lastWords, (size_t)len);
+        n += len;
+        line[n++] = '\n';
+        int fd = open(fileLogPath, O_WRONLY | O_APPEND);
+        if (fd >= 0) {
+            ssize_t ignored = write(fd, line, (size_t)n);
+            (void)ignored;
+            close(fd);
+        }
+    }
+    // The handler that was there goes back and the signal is left to happen
+    // again: a fault repeats on return and abort raises once more, so the
+    // system's own crash report is made as it always was
+    for (int i = 0; i < LAST_WORDS_SIGNAL_COUNT; i++) {
+        if (LAST_WORDS_SIGNALS[i] == sig) {
+            sigaction(sig, &lastWordsOld[i], NULL);
+        }
+    }
+}
+
+static void installLastWords(void) {
+    if (lastWordsInstalled) {
+        return;
+    }
+    lastWordsInstalled = 1;
+    struct sigaction action;
+    memset(&action, 0, sizeof(action));
+    action.sa_sigaction = lastWordsHandler;
+    action.sa_flags = SA_SIGINFO | SA_ONSTACK;
+    sigemptyset(&action.sa_mask);
+    for (int i = 0; i < LAST_WORDS_SIGNAL_COUNT; i++) {
+        sigaction(LAST_WORDS_SIGNALS[i], &action, &lastWordsOld[i]);
+    }
+}
+
+// What the app is in the middle of, or null for nothing worth saying. Any
+// thread. Written while the handler could read it, at worst a line comes out
+// half old, half new, which still says enough.
+JNIEXPORT void JNICALL
+Java_com_limelight_binding_video_XrRenderer_nativeSetLastWords(JNIEnv* env, jclass clazz,
+                                                               jstring words) {
+    if (words == NULL) {
+        lastWordsLen = 0;
+        return;
+    }
+    const char* chars = (*env)->GetStringUTFChars(env, words, NULL);
+    if (chars == NULL) {
+        return;
+    }
+    size_t n = strlen(chars);
+    if (n > LAST_WORDS_MAX) {
+        n = LAST_WORDS_MAX;
+    }
+    lastWordsLen = 0;
+    memcpy(lastWords, chars, n);
+    lastWordsLen = (sig_atomic_t)n;
+    (*env)->ReleaseStringUTFChars(env, words, chars);
+    installLastWords();
 }

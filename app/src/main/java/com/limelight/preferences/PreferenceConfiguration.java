@@ -9,6 +9,8 @@ import android.view.Display;
 
 import com.limelight.FileLog;
 import com.limelight.binding.video.DepthDetail;
+import com.limelight.binding.video.DepthInput;
+import com.limelight.binding.video.HoleFill;
 import com.limelight.binding.video.DepthPresets;
 import com.limelight.binding.video.MidasDepthSource;
 import com.limelight.binding.video.XrCrop;
@@ -86,6 +88,13 @@ public class PreferenceConfiguration {
     // detail, and what of the stream is picture
     public static final String VR_HIDE_BOUNDARY_PREF_STRING = "checkbox_vr_hide_boundary";
     public static final String VR_DEPTH_DETAIL_PREF_STRING = "list_vr_depth_detail";
+    // Any short side typed in, which wins over the list when set
+    public static final String VR_DEPTH_SHORT_PREF_STRING = "edit_vr_depth_short";
+    public static final String VR_HOLE_FILL_PREF_STRING = "list_vr_hole_fill";
+    public static final String VR_HOLE_MERGE_PREF_STRING = "checkbox_vr_hole_merge";
+    public static final String VR_EDGE_DILATION_PREF_STRING = "list_vr_edge_dilation";
+    public static final String VR_INPAINT_SHORT_PREF_STRING = "edit_vr_inpaint_short";
+    public static final String VR_INPAINT_RATE_PREF_STRING = "edit_vr_inpaint_rate";
     public static final String VR_CROP_PREF_STRING = "list_vr_crop";
     public static final String[] VR_CROP_EDGE_PREF_STRINGS = {
         "seekbar_vr_crop_left", "seekbar_vr_crop_top", "seekbar_vr_crop_right",
@@ -387,6 +396,12 @@ public class PreferenceConfiguration {
     // DepthDetail's and XrCrop's numbers, and the custom crop's four edges
     // in percent, left, top, right, bottom
     public int vrDepthDetail;
+    // The edge work: HoleFill's values
+    public int vrHoleFill;
+    public boolean vrHoleMerge;
+    public int vrEdgeDilation;
+    public int vrInpaintShort;
+    public int vrInpaintRate;
     public boolean vrDepthRateAuto;
     public boolean vrCaptureInput;
     public int vrCropMode;
@@ -1472,8 +1487,18 @@ public class PreferenceConfiguration {
         config.vrClickSound = clickSoundOn(prefs);
         config.vrHideBoundary = prefs.getBoolean(VR_HIDE_BOUNDARY_PREF_STRING,
                 DEFAULT_VR_HIDE_BOUNDARY);
-        config.vrDepthDetail = DepthDetail.parse(
-                prefs.getString(VR_DEPTH_DETAIL_PREF_STRING, DEFAULT_VR_DEPTH_DETAIL));
+        config.vrDepthDetail = depthChoice(
+                prefs.getString(VR_DEPTH_DETAIL_PREF_STRING, DEFAULT_VR_DEPTH_DETAIL),
+                prefs.getString(VR_DEPTH_SHORT_PREF_STRING, ""));
+        config.vrHoleFill = HoleFill.parse(prefs.getString(VR_HOLE_FILL_PREF_STRING, "inpaint"));
+        config.vrHoleMerge = prefs.getBoolean(VR_HOLE_MERGE_PREF_STRING, true);
+        config.vrEdgeDilation = HoleFill.clampDilation(HoleFill.parseNumber(
+                prefs.getString(VR_EDGE_DILATION_PREF_STRING, null), HoleFill.DILATION_DEFAULT));
+        config.vrInpaintShort = DepthInput.clampShort(HoleFill.parseNumber(
+                prefs.getString(VR_INPAINT_SHORT_PREF_STRING, null),
+                HoleFill.INPAINT_SHORT_DEFAULT_SIDE));
+        config.vrInpaintRate = HoleFill.clampRate(HoleFill.parseNumber(
+                prefs.getString(VR_INPAINT_RATE_PREF_STRING, null), HoleFill.RATE_DEPTH));
         config.vrCropMode = XrCrop.parse(prefs.getString(VR_CROP_PREF_STRING, DEFAULT_VR_CROP));
         config.vrCropCustom = readCropCustom(prefs);
         config.vrDoffGrace = doffGraceOn(prefs);
@@ -1520,5 +1545,17 @@ public class PreferenceConfiguration {
         config.gamepadMotionSensorsFallbackToDevice = prefs.getBoolean(GAMEPAD_MOTION_FALLBACK_PREF_STRING, DEFAULT_GAMEPAD_MOTION_FALLBACK);
 
         return config;
+    }
+
+    /**
+     * The detail a session runs: a short side typed into the number field
+     * when there is one, else the list's Auto or preset.
+     */
+    public static int depthChoice(String listed, String typed) {
+        int side = HoleFill.parseNumber(typed, 0);
+        if (side > 0) {
+            return DepthInput.clampShort(side);
+        }
+        return DepthDetail.parse(listed);
     }
 }

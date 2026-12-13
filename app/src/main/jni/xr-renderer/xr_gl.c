@@ -38,8 +38,10 @@ GLuint compileShader(GLenum type, const char* src) {
 // Builds the hardcoded depth map for the stereo test path. Depth convention:
 // 0 far, 1 near, 0.5 sits exactly on the screen plane (zero disparity)
 static int fillSyntheticDepth(XrCtx* ctx) {
-    const int w = ctx->depthTexW;
-    const int h = ctx->depthTexH;
+    // The reserved size can be far larger than any map the session runs, so
+    // the slots start small and take each map's size as it lands
+    const int w = depthInitialEdge(ctx->depthTexW, ctx->depthTexH, 0);
+    const int h = depthInitialEdge(ctx->depthTexW, ctx->depthTexH, 1);
     // RGBA throughout: depth in alpha, guide colour in rgb. The synthetic
     // patterns have no guide, so it stays neutral and the upsample falls back
     // to a plain blur on them.
@@ -200,9 +202,104 @@ static int initUpsample(XrCtx* ctx) {
         return 0;
     }
 
+    if (!linkProgram(&ctx->inpaintProgram, INPAINT_FRAGMENT_SRC, "inpaint")) {
+        return 0;
+    }
+    ctx->inpaintTexMatrixUniform = glGetUniformLocation(ctx->inpaintProgram, "u_texmatrix");
+    ctx->inpaintReachUniform = glGetUniformLocation(ctx->inpaintProgram, "u_reach");
+    glUseProgram(ctx->inpaintProgram);
+    glUniform1i(glGetUniformLocation(ctx->inpaintProgram, "u_texture"), 0);
+    glUniform1i(glGetUniformLocation(ctx->inpaintProgram, "u_depth"), 1);
+    // Storage comes with the first run, at the size the picture asks for then
+    glGenTextures(1, &ctx->inpaintTexture);
+    glGenFramebuffers(1, &ctx->inpaintFbo);
+    ctx->inpaintLastSlot = -1;
+
     LOGI("depth upsample and offset search ready at %dx%d",
          ctx->upsampleWidth, ctx->upsampleHeight);
     return 1;
+}
+
+// Redraws the inpaint layer when it is due: with each new depth map, or at
+// its own rate. Needs the upsampled depth of this frame, so it runs after it.
+static void runInpaint(XrCtx* ctx, const float* texMatrix, float separation) {
+    int64_t now = nowNs();
+    int due;
+    if (ctx->inpaintRate <= INPAINT_RATE_DEPTH) {
+        due = ctx->depthReadIndex != ctx->inpaintLastSlot
+                || atomic_load_explicit(&ctx->depthMapsStaged, memory_order_relaxed)
+                        != ctx->inpaintRuns;
+    }
+    else {
+        due = now - ctx->inpaintLastNs >= 1000000000LL / ctx->inpaintRate;
+    }
+    if (!due && ctx->inpaintW > 0) {
+        return;
+    }
+    int w, h;
+    int levels = depthShapedSize(ctx->inpaintShort, pictureAspect(ctx), &w, &h);
+    if (w != ctx->inpaintW || h != ctx->inpaintH) {
+        // Half floats where they can be drawn into, since the coarse levels
+        // carry little weight and eight bits of premultiplied colour band;
+        // eight bits where they cannot. Storage is immutable once set, so a
+        // new size is a new texture.
+        static const GLenum FORMATS[2] = { GL_RGBA16F, GL_RGBA8 };
+        GLenum status = 0;
+        for (int f = 0; f < 2; f++) {
+            glDeleteTextures(1, &ctx->inpaintTexture);
+            glGenTextures(1, &ctx->inpaintTexture);
+            glBindTexture(GL_TEXTURE_2D, ctx->inpaintTexture);
+            glTexStorage2D(GL_TEXTURE_2D, levels, FORMATS[f], w, h);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glBindFramebuffer(GL_FRAMEBUFFER, ctx->inpaintFbo);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+                                   ctx->inpaintTexture, 0);
+            status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            if (status == GL_FRAMEBUFFER_COMPLETE) {
+                break;
+            }
+        }
+        if (status != GL_FRAMEBUFFER_COMPLETE) {
+            ctx->inpaintW = 0;
+            LOGW("inpaint layer %dx%d cannot be drawn into: 0x%x, fill used instead", w, h,
+                 status);
+            ctx->holeFill = HOLE_FILL_FILL;
+            return;
+        }
+        ctx->inpaintW = w;
+        ctx->inpaintH = h;
+        ctx->inpaintLevels = levels;
+        LOGEV("inpaint layer now %dx%d, %d levels", w, h, levels);
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, ctx->inpaintFbo);
+    glViewport(0, 0, w, h);
+    if (ctx->srgbWriteControl) {
+        glDisable(GL_FRAMEBUFFER_SRGB_EXT);
+    }
+    glUseProgram(ctx->inpaintProgram);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_EXTERNAL_OES, ctx->oesTexture);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, ctx->upsampleTexture);
+    glUniformMatrix4fv(ctx->inpaintTexMatrixUniform, 1, GL_FALSE, texMatrix);
+    float reach = (fabsf(separation) * (float)ctx->upsampleWidth + 2.0f)
+                  / (float)ctx->upsampleWidth;
+    glUniform1f(ctx->inpaintReachUniform, reach);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 16, VERTEX_DATA);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 16, VERTEX_DATA + 2);
+    glEnableVertexAttribArray(1);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glBindTexture(GL_TEXTURE_2D, ctx->inpaintTexture);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    ctx->inpaintLastNs = now;
+    ctx->inpaintLastSlot = ctx->depthReadIndex;
+    ctx->inpaintRuns = atomic_load_explicit(&ctx->depthMapsStaged, memory_order_relaxed);
 }
 
 int initGl(XrCtx* ctx) {
@@ -244,12 +341,16 @@ int initGl(XrCtx* ctx) {
     ctx->depthCubicUniform = glGetUniformLocation(ctx->program, "u_depthCubic");
     ctx->gradeOnUniform = glGetUniformLocation(ctx->program, "u_gradeOn");
     ctx->gradeUniform = glGetUniformLocation(ctx->program, "u_grade");
+    ctx->holeFillUniform = glGetUniformLocation(ctx->program, "u_holeFill");
+    ctx->holeMergeUniform = glGetUniformLocation(ctx->program, "u_holeMerge");
+    ctx->inpaintLevelsUniform = glGetUniformLocation(ctx->program, "u_inpaintLevels");
 
     // Sampler units are fixed: color on 0, depth on 1
     glUseProgram(ctx->program);
     glUniform1i(glGetUniformLocation(ctx->program, "u_texture"), 0);
     glUniform1i(glGetUniformLocation(ctx->program, "u_depth"), 1);
     glUniform1i(glGetUniformLocation(ctx->program, "u_offsets"), 2);
+    glUniform1i(glGetUniformLocation(ctx->program, "u_inpaint"), 3);
     glUniform1f(glGetUniformLocation(ctx->program, "u_showDepth"),
                 ctx->depthDebug ? 1.0f : 0.0f);
 
@@ -424,6 +525,12 @@ void renderVideoFrame(XrCtx* ctx, const float* texMatrix, float separation) {
     if (occluding) {
         runOffsetSearch(ctx, separation);
     }
+    // The fills only act where the offset search found the surfaces
+    int holeFill = occluding ? ctx->holeFill : HOLE_FILL_OFF;
+    if (holeFill == HOLE_FILL_INPAINT) {
+        runInpaint(ctx, texMatrix, separation);
+        holeFill = ctx->holeFill;
+    }
 
     // Inside the query window with the rest of them, so what the glow costs
     // shows up in the same GPU number
@@ -488,6 +595,11 @@ void renderVideoFrame(XrCtx* ctx, const float* texMatrix, float separation) {
                                             : ctx->depthTextures[ctx->depthReadIndex]);
     glActiveTexture(GL_TEXTURE2);
     glBindTexture(GL_TEXTURE_2D, ctx->offsetTexture);
+    glActiveTexture(GL_TEXTURE3);
+    glBindTexture(GL_TEXTURE_2D, holeFill == HOLE_FILL_INPAINT ? ctx->inpaintTexture : 0);
+    glUniform1i(ctx->holeFillUniform, holeFill);
+    glUniform1f(ctx->holeMergeUniform, ctx->holeMerge ? 1.0f : 0.0f);
+    glUniform1i(ctx->inpaintLevelsUniform, ctx->inpaintLevels);
     glUniformMatrix4fv(ctx->texMatrixUniform, 1, GL_FALSE, texMatrix);
     glUniform1f(ctx->occlusionUniform, occluding ? 1.0f : 0.0f);
     glUniform1f(ctx->convergenceUniform, ctx->convergence);

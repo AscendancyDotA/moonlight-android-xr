@@ -60,6 +60,12 @@ const char* const FRAGMENT_SRC =
     // falls to nothing, in frame uv. 0 is no band.
     "uniform float u_edgeFade;\n"
     "uniform float u_depthCubic;\n"
+    // HOLE_FILL_ and whether it is merged in by a soft weight, and the
+    // inpaint layer with its mip count
+    "uniform int u_holeFill;\n"
+    "uniform float u_holeMerge;\n"
+    "uniform sampler2D u_inpaint;\n"
+    "uniform int u_inpaintLevels;\n"
     GRADE_GLSL
     "out vec4 fragColor;\n"
     // The depth here is a quarter of the frame wide, so a texel of it spans
@@ -100,6 +106,22 @@ const char* const FRAGMENT_SRC =
     "    float a11 = texture(u_depth, vec2(hx.y, depthRow.y)).a;\n"
     "    return mix(mix(a11, a01, sx.z), mix(a10, a00, sx.z), depthRow.z);\n"
     "}\n"
+    // The inpaint layer is the frame weighted towards the background under
+    // near edges, premultiplied, so each mip level is a weighted average. The
+    // finest level that has enough weight here is the fill.
+    "vec3 inpaintAt(vec2 uv) {\n"
+    "    vec4 s = vec4(0.0);\n"
+    "    for (int l = 0; l < 12; l++) {\n"
+    "        if (l >= u_inpaintLevels) {\n"
+    "            break;\n"
+    "        }\n"
+    "        s = textureLod(u_inpaint, uv, float(l));\n"
+    "        if (s.a > 0.2) {\n"
+    "            break;\n"
+    "        }\n"
+    "    }\n"
+    "    return s.rgb / max(s.a, 1e-4);\n"
+    "}\n"
     "void main() {\n"
     "    if (u_depthCubic > 0.5) {\n"
     "        depthSize = vec2(textureSize(u_depth, 0));\n"
@@ -113,6 +135,7 @@ const char* const FRAGMENT_SRC =
     "        return;\n"
     "    }\n"
     "    vec2 tc = v_plain;\n"
+    "    vec4 holeMix = vec4(0.0);\n"
     // A pixel near a side edge whose shift points outward has nothing in the
     // frame to read, and the clamp below hands it the edge column, so that
     // column gets smeared across the width of the shift. Letting the shift die
@@ -134,6 +157,8 @@ const char* const FRAGMENT_SRC =
     "        float off = (u_eyeIndex < 0.5 ? enc.r : enc.g) - 0.5;\n"
     "        tc.x = v_plain.x + edgeW * off * 2.0 * float(reach) / u_lowResWidth;\n"
     "        float h = 1.0 / u_frameWidth;\n"
+    "        float lastDm = 0.0;\n"
+    "        float lastDp = 0.0;\n"
     "        for (int i = 0; i < 2; i++) {\n"
     // Where the sample lands comes from d0 alone, so only it takes the cubic
     // read. The pair either side only scales the step.
@@ -142,10 +167,56 @@ const char* const FRAGMENT_SRC =
     "            float dp = texture(u_depth, vec2(tc.x + h, v_plain.y)).a;\n"
     "            float e = (tc.x - v_plain.x) + disp * (d0 - u_convergence);\n"
     "            float slope = 1.0 + disp * (dp - dm) / (2.0 * h);\n"
+    "            lastDm = dm;\n"
+    "            lastDp = dp;\n"
     "            if (abs(slope) < 0.25) {\n"
     "                slope = 0.25;\n"
     "            }\n"
     "            tc.x -= clamp(e / slope, -4.0 * h, 4.0 * h);\n"
+    "        }\n"
+    // A source this pixel's sample is stretched across: one source pixel
+    // lands on several here, which is the gap beside a near edge the warp
+    // opened and filled by smearing the edge. How far it stretches decides
+    // how much of the fill replaces it, at a threshold or, merged, by a soft
+    // weight as iw3's multi layer backward warp blends its layers.
+    "        float stretch = 1.0 + disp * (lastDp - lastDm) / (2.0 * h);\n"
+    "        if (u_holeFill > 0 && stretch > 1.6) {\n"
+    "            float hw = u_holeMerge > 0.5 ? smoothstep(1.6, 3.0, stretch)\n"
+    "                                          : step(2.2, stretch);\n"
+    // The background is the far side of the edge, the lower inverse depth.
+    // Walk down the ramp to where it stops falling, a texel of the depth at a
+    // time, and one more onto the background.
+    "            float dir = lastDp < lastDm ? 1.0 : -1.0;\n"
+    "            float stepX = dir / u_lowResWidth;\n"
+    "            float bx = tc.x;\n"
+    "            float bd = texture(u_depth, vec2(bx, v_plain.y)).a;\n"
+    "            for (int i = 0; i < 12; i++) {\n"
+    "                float nd = texture(u_depth, vec2(bx + stepX, v_plain.y)).a;\n"
+    "                if (nd > bd - 0.002) {\n"
+    "                    break;\n"
+    "                }\n"
+    "                bx += stepX;\n"
+    "                bd = nd;\n"
+    "            }\n"
+    "            bx += stepX;\n"
+    "            vec3 fill;\n"
+    "            if (u_holeFill == 2) {\n"
+    "                fill = inpaintAt(vec2(tc.x, v_plain.y));\n"
+    "            }\n"
+    "            else {\n"
+    // Fill carries the background's edge column across the gap, as iw3's
+    // forward fill does; merged, the background is mirrored about where its
+    // edge lands here instead, so the gap gets its texture and not a streak
+    "                float fx = bx;\n"
+    "                if (u_holeMerge > 0.5) {\n"
+    "                    float landed = bx + disp * (bd - u_convergence);\n"
+    "                    fx = bx + dir * abs(v_plain.x - landed);\n"
+    "                }\n"
+    "                fx = clamp(fx, max(u_srcInset, 0.0), 1.0 - max(u_srcInset, 0.0));\n"
+    "                fill = texture(u_texture,\n"
+    "                        (u_texmatrix * vec4(fx, v_plain.y, 0.0, 1.0)).xy).rgb;\n"
+    "            }\n"
+    "            holeMix = vec4(fill, hw);\n"
     "        }\n"
     "    }\n"
     "    else {\n"
@@ -162,6 +233,7 @@ const char* const FRAGMENT_SRC =
     // sample stays on the picture whatever the shift did.
     "    tc.x = clamp(tc.x, u_srcInset, 1.0 - u_srcInset);\n"
     "    fragColor = texture(u_texture, (u_texmatrix * vec4(tc, 0.0, 1.0)).xy);\n"
+    "    fragColor.rgb = mix(fragColor.rgb, holeMix.rgb, holeMix.a);\n"
     // On the colour alone, after the shift, so where things sit in each eye
     // is the same graded or not
     "    if (u_gradeOn > 0.5) {\n"
@@ -296,6 +368,47 @@ const char* const OFFSET_FRAGMENT_SRC =
     "        result[eye] = bestOff;\n"
     "    }\n"
     "    fragColor = vec4(result / (2.0 * float(reach)) + 0.5, 0.0, 1.0);\n"
+    "}\n";
+
+// The inpaint layer, iw3's light masked inpainting done without its network:
+// the gaps the warp opens beside a near edge show what was behind the near
+// object, so this keeps the frame's colour where it is the far side of a
+// depth edge, drops it on the near side of one, and keeps a little of it on
+// flat ground. Written premultiplied by that weight, so the mip chain built
+// from it is a weighted average at every level and the warp reads the finest
+// level with weight enough as the background diffused in under the edge.
+// u_reach is how far across, in uv, an edge can reach this texel through
+// the warp; sixteen taps of the upsampled depth either side cover it.
+const char* const INPAINT_FRAGMENT_SRC =
+    "#version 300 es\n"
+    "#extension GL_OES_EGL_image_external_essl3 : require\n"
+    "precision highp float;\n"
+    "in vec2 v_plain;\n"
+    "uniform samplerExternalOES u_texture;\n"
+    "uniform sampler2D u_depth;\n"
+    "uniform mat4 u_texmatrix;\n"
+    "uniform float u_reach;\n"
+    "out vec4 fragColor;\n"
+    "const float EDGE = 0.06;\n"
+    "void main() {\n"
+    "    float d = texture(u_depth, v_plain).a;\n"
+    "    float dmin = d;\n"
+    "    float dmax = d;\n"
+    "    for (int i = 1; i <= 16; i++) {\n"
+    "        float o = u_reach * float(i) / 16.0;\n"
+    "        float a = texture(u_depth, vec2(v_plain.x - o, v_plain.y)).a;\n"
+    "        float b = texture(u_depth, vec2(v_plain.x + o, v_plain.y)).a;\n"
+    "        dmin = min(dmin, min(a, b));\n"
+    "        dmax = max(dmax, max(a, b));\n"
+    "    }\n"
+    "    float span = dmax - dmin;\n"
+    "    float w = 0.1;\n"
+    "    if (span > EDGE) {\n"
+    "        float u = (d - dmin) / span;\n"
+    "        w = 1.0 - smoothstep(0.35, 0.55, u);\n"
+    "    }\n"
+    "    vec3 c = texture(u_texture, (u_texmatrix * vec4(v_plain, 0.0, 1.0)).xy).rgb;\n"
+    "    fragColor = vec4(c * w, w);\n"
     "}\n";
 
 // Feeds the depth model. The video is far larger than the map, so a single

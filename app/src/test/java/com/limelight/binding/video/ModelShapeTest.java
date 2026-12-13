@@ -1,0 +1,52 @@
+package com.limelight.binding.video;
+
+import org.junit.Test;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+
+import static org.junit.Assert.assertEquals;
+
+/** The input size written into a flatbuffer's tensor shapes, and nothing else. */
+public class ModelShapeTest {
+
+    private static ByteBuffer ints(int... values) {
+        ByteBuffer b = ByteBuffer.allocate(values.length * 4).order(ByteOrder.LITTLE_ENDIAN);
+        for (int v : values) {
+            b.putInt(v);
+        }
+        b.clear();
+        return b;
+    }
+
+    @Test
+    public void everyInputShapedVectorIsSet() {
+        ByteBuffer b = ints(7, 4, 1, 384, 384, 3, 9, 4, 1, 384, 384, 3, 4, 1, 384, 384, 1);
+        assertEquals(2, ModelShape.setInputSize(b, 384, 384, 288, 512));
+        ByteBuffer le = b.duplicate().order(ByteOrder.LITTLE_ENDIAN);
+        assertEquals(288, le.getInt(3 * 4));
+        assertEquals(512, le.getInt(4 * 4));
+        assertEquals(288, le.getInt(9 * 4));
+        assertEquals(512, le.getInt(10 * 4));
+        // A one channel tensor of the same size is not the input's shape
+        assertEquals(384, le.getInt(14 * 4));
+        assertEquals(384, le.getInt(15 * 4));
+        assertEquals(0, b.position());
+    }
+
+    @Test
+    public void unalignedRunsAndOtherSizesAreLeftAlone() {
+        ByteBuffer b = ByteBuffer.allocate(64).order(ByteOrder.LITTLE_ENDIAN);
+        b.position(2);
+        b.putInt(4).putInt(1).putInt(384).putInt(384).putInt(3);
+        b.clear();
+        assertEquals(0, ModelShape.setInputSize(b, 384, 384, 288, 512));
+        assertEquals(0, ModelShape.setInputSize(ints(4, 1, 288, 512, 3), 384, 384, 288, 512));
+        // Set twice: from the size it was set to
+        ByteBuffer c = ints(4, 1, 384, 384, 3);
+        assertEquals(1, ModelShape.setInputSize(c, 384, 384, 288, 512));
+        assertEquals(1, ModelShape.setInputSize(c, 288, 512, 384, 672));
+        assertEquals(384, c.duplicate().order(ByteOrder.LITTLE_ENDIAN).getInt(8));
+        assertEquals(672, c.duplicate().order(ByteOrder.LITTLE_ENDIAN).getInt(12));
+    }
+}

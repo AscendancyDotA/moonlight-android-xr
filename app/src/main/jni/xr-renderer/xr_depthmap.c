@@ -136,8 +136,152 @@ void lowPass(const float* src, float* dst, float* scratch, float* colSums, int w
 }
 
 int depthSizeOk(int w, int h) {
-    return w >= 64 && h >= 64 && w <= DEPTH_TEX_W_MAX && h <= DEPTH_TEX_H_MAX
+    return w >= DEPTH_SHORT_MIN && h >= DEPTH_SHORT_MIN && w <= DEPTH_TEX_W_MAX
+            && h <= DEPTH_TEX_H_MAX && (long)w * h <= (long)DEPTH_PIXELS_MAX
             && w % 8 == 0 && h % 8 == 0;
+}
+
+// The inpaint layer's size for a short side and the picture's height over
+// width: the short side as given, the long one following the picture, both
+// multiples of DEPTH_SHORT_STEP and the long one capped like the depth input's
+int depthShapedSize(int shortSide, float heightOverWidth, int* outW, int* outH) {
+    int s = shortSide < DEPTH_SHORT_MIN ? DEPTH_SHORT_MIN
+            : (shortSide > DEPTH_SHORT_MAX ? DEPTH_SHORT_MAX : shortSide);
+    s = (s + DEPTH_SHORT_STEP / 2) / DEPTH_SHORT_STEP * DEPTH_SHORT_STEP;
+    float a = heightOverWidth > 0.0f ? heightOverWidth : 9.0f / 16.0f;
+    float ratio = a <= 1.0f ? 1.0f / a : a;
+    int lng = (int)((float)s * ratio / (float)DEPTH_SHORT_STEP + 0.5f) * DEPTH_SHORT_STEP;
+    int cap = s * DEPTH_ASPECT_MAX < DEPTH_LONG_MAX ? s * DEPTH_ASPECT_MAX : DEPTH_LONG_MAX;
+    lng = lng < s ? s : (lng > cap ? cap : lng);
+    *outW = a <= 1.0f ? lng : s;
+    *outH = a <= 1.0f ? s : lng;
+    int levels = 1;
+    for (int m = *outW > *outH ? *outW : *outH; m > 1; m >>= 1) {
+        levels++;
+    }
+    return levels;
+}
+
+int depthInitialEdge(int w, int h, int down) {
+    if ((long)w * h <= 512L * 288L) {
+        return down ? h : w;
+    }
+    int across = w >= h ? 512 : 288;
+    int up = w >= h ? 288 : 512;
+    return down ? up : across;
+}
+
+// Plain compares rather than fmaxf and fminf, which carry NaN rules that
+// keep the compiler from vectorising these loops; the map has no NaN left
+// by the time it is normalised
+#define MAX2(p, q) ((p) > (q) ? (p) : (q))
+#define MIN2(p, q) ((p) < (q) ? (p) : (q))
+
+// The largest and smallest of each texel and its two neighbours along the
+// row, the edges taking only what is inside the map, as max_pool2d does
+static void rowMaxMin(const float* s, float* mx, float* mn, int w) {
+    if (w == 1) {
+        mx[0] = mn[0] = s[0];
+        return;
+    }
+    mx[0] = MAX2(s[0], s[1]);
+    mn[0] = MIN2(s[0], s[1]);
+    for (int x = 1; x < w - 1; x++) {
+        mx[x] = MAX2(MAX2(s[x - 1], s[x]), s[x + 1]);
+        mn[x] = MIN2(MIN2(s[x - 1], s[x]), s[x + 1]);
+    }
+    mx[w - 1] = MAX2(s[w - 2], s[w - 1]);
+    mn[w - 1] = MIN2(s[w - 2], s[w - 1]);
+}
+
+static void rowMax(const float* s, float* mx, int w) {
+    if (w == 1) {
+        mx[0] = s[0];
+        return;
+    }
+    mx[0] = MAX2(s[0], s[1]);
+    for (int x = 1; x < w - 1; x++) {
+        mx[x] = MAX2(MAX2(s[x - 1], s[x]), s[x + 1]);
+    }
+    mx[w - 1] = MAX2(s[w - 2], s[w - 1]);
+}
+
+// iw3's 3x3 gaussian, 21 31 21 / 31 48 31 / 21 31 21 over 256, of one row
+// with the rows above and below, the edge column repeated
+static float gaussAt(const float* up, const float* mid, const float* dn, int l, int x, int r) {
+    return (21.0f * (up[l] + up[r] + dn[l] + dn[r])
+            + 31.0f * (up[x] + dn[x] + mid[l] + mid[r]) + 48.0f * mid[x]) * (1.0f / 256.0f);
+}
+
+static void rowGauss(const float* up, const float* mid, const float* dn, float* o, int w) {
+    o[0] = gaussAt(up, mid, dn, 0, 0, w > 1 ? 1 : 0);
+    for (int x = 1; x < w - 1; x++) {
+        o[x] = gaussAt(up, mid, dn, x - 1, x, x + 1);
+    }
+    if (w > 1) {
+        o[w - 1] = gaussAt(up, mid, dn, w - 2, w - 1, w - 1);
+    }
+}
+
+void depthEdgeDilate(float* d, float* a, float* b, float* c, int w, int h, int n) {
+    const size_t count = (size_t)w * h;
+    for (int pass = 0; pass < n; pass++) {
+        // The range of each 3x3 neighbourhood into a, through row maxima in b
+        // and minima in c, with its sum and sum of squares on the way
+        for (int y = 0; y < h; y++) {
+            rowMaxMin(d + (size_t)y * w, b + (size_t)y * w, c + (size_t)y * w, w);
+        }
+        double sum = 0.0, sq = 0.0;
+        float rlo = INFINITY, rhi = -INFINITY;
+        for (int y = 0; y < h; y++) {
+            size_t u = (size_t)(y > 0 ? y - 1 : y) * w;
+            size_t m = (size_t)y * w;
+            size_t v = (size_t)(y + 1 < h ? y + 1 : y) * w;
+            float rs = 0.0f, rq = 0.0f;
+            for (int x = 0; x < w; x++) {
+                float r = MAX2(MAX2(b[u + x], b[m + x]), b[v + x])
+                          - MIN2(MIN2(c[u + x], c[m + x]), c[v + x]);
+                a[m + x] = r;
+                rs += r;
+                rq += r * r;
+                rlo = MIN2(rlo, r);
+                rhi = MAX2(rhi, r);
+            }
+            sum += rs;
+            sq += rq;
+        }
+        float mean = (float)(sum / (double)count);
+        double var = sq / (double)count - (double)mean * mean;
+        float sd = (float)sqrt(var > 0.0 ? var : 0.0);
+        // Standardised and clamped to +-3, then spread over 0..1 by the
+        // smallest and largest of that, which are those of the range
+        // themselves since the standardising is monotonic
+        float inv = 1.0f / (sd + 1e-6f);
+        float zlo = MIN2(MAX2((rlo - mean) * inv, -3.0f), 3.0f);
+        float zhi = MIN2(MAX2((rhi - mean) * inv, -3.0f), 3.0f);
+        float spread = 1.0f / ((zhi - zlo) + 1e-6f);
+        // The gaussian into b, then its row maxima into c
+        for (int y = 0; y < h; y++) {
+            const float* up = d + (size_t)(y > 0 ? y - 1 : y) * w;
+            const float* dn = d + (size_t)(y + 1 < h ? y + 1 : y) * w;
+            rowGauss(up, d + (size_t)y * w, dn, b + (size_t)y * w, w);
+        }
+        for (int y = 0; y < h; y++) {
+            rowMax(b + (size_t)y * w, c + (size_t)y * w, w);
+        }
+        // Its 3x3 maximum down the columns of c, and the step towards it
+        for (int y = 0; y < h; y++) {
+            size_t u = (size_t)(y > 0 ? y - 1 : y) * w;
+            size_t m = (size_t)y * w;
+            size_t v = (size_t)(y + 1 < h ? y + 1 : y) * w;
+            for (int x = 0; x < w; x++) {
+                float g = MAX2(MAX2(c[u + x], c[m + x]), c[v + x]);
+                float z = MIN2(MAX2((a[m + x] - mean) * inv, -3.0f), 3.0f);
+                float wt = (z - zlo) * spread;
+                d[m + x] += (g - d[m + x]) * wt;
+            }
+        }
+    }
 }
 
 // Averaging over real time rather than per map was prompted by Nightfall

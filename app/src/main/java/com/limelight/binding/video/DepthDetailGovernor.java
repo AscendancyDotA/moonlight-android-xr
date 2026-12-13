@@ -1,7 +1,7 @@
 package com.limelight.binding.video;
 
 /**
- * Auto detail: which ZipDepth export to run so the depth model holds the rate
+ * Auto detail: which of Auto's short sides to run ZipDepth at so the depth model holds the rate
  * the settings ask for and the display holds its own. Spends the detail
  * before the rate: the native governor still cuts the depth rate, and then the
  * display rate, when the frame budget slips, but a cut it makes while a
@@ -173,8 +173,7 @@ public final class DepthDetailGovernor {
             headroomSinceMs = -1;
             return HOLD;
         }
-        float scale = DepthDetail.size(detail + 1).pixels()
-                / (float)DepthDetail.size(detail).pixels();
+        float scale = DepthDetail.pixelRatio(detail, detail + 1);
         if (inferenceMs * scale > HEADROOM_SHARE * periodMs) {
             headroomSinceMs = -1;
             return HOLD;
