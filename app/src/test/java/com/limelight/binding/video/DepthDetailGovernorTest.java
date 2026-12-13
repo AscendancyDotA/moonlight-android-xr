@@ -93,8 +93,8 @@ public class DepthDetailGovernorTest {
     public void noHeadroomNoStepUp() {
         DepthDetailGovernor g = new DepthDetailGovernor(DepthDetail.HIGH);
         long[] t = { 0 };
-        // High at 25 ms: Ultra would be 25 * 1.53 = 38 ms, over 35
-        assertEquals(DepthDetailGovernor.HOLD, run(g, t, 200, 20, 25.0f, CAP));
+        // High at 32 ms: Native would be 32 * 1.15 = 36.6 ms, over 35
+        assertEquals(DepthDetailGovernor.HOLD, run(g, t, 200, 20, 32.0f, CAP));
         assertEquals(DepthDetail.HIGH, g.detail());
     }
 
@@ -161,17 +161,17 @@ public class DepthDetailGovernorTest {
         assertEquals(2 * DepthDetailGovernor.UP_WAIT_MS, g.upWaitMs());
         assertEquals(DepthDetailGovernor.UP, run(g, t, 1000, 20, 13.5f, CAP));
         // High holds well past the fail time, comfortably inside its period
-        // without room for Ultra
-        run(g, t, 30, 20, 25.0f, CAP);
+        // without room for Native
+        run(g, t, 30, 20, 32.0f, CAP);
         assertEquals(DepthDetailGovernor.UP_WAIT_MS, g.upWaitMs());
     }
 
     @Test
-    public void neverPastUltraOrUnderLow() {
-        DepthDetailGovernor g = new DepthDetailGovernor(DepthDetail.ULTRA);
+    public void neverPastNativeOrUnderLow() {
+        DepthDetailGovernor g = new DepthDetailGovernor(DepthDetail.NATIVE);
         long[] t = { 0 };
         assertEquals(DepthDetailGovernor.HOLD, run(g, t, 200, 20, 5.0f, CAP));
-        assertEquals(DepthDetail.ULTRA, g.detail());
+        assertEquals(DepthDetail.NATIVE, g.detail());
         for (int i = 0; i < 10; i++) {
             run(g, t, 10, 20, 49.0f, CAP);
         }
@@ -179,9 +179,33 @@ public class DepthDetailGovernorTest {
     }
 
     @Test
+    public void saysWhetherItCanStillMove() {
+        DepthDetailGovernor g = new DepthDetailGovernor(DepthDetail.LOW);
+        assertEquals(false, g.canStepDown());
+        long[] t = { 0 };
+        // Headroom for Medium: the wait towards it is running
+        run(g, t, 2, 20, 5.0f, CAP);
+        assertEquals(true, g.climbing());
+        DepthDetailGovernor top = new DepthDetailGovernor(DepthDetail.NATIVE);
+        run(top, t, 2, 20, 5.0f, CAP);
+        assertEquals(false, top.climbing());
+        assertEquals(true, top.canStepDown());
+    }
+
+    @Test
+    public void aCapKeepsAutoUnderABrokenStep() {
+        DepthDetailGovernor g = new DepthDetailGovernor(DepthDetail.NATIVE);
+        g.capAt(DepthDetail.MEDIUM, 0);
+        assertEquals(DepthDetail.MEDIUM, g.detail());
+        long[] t = { 0 };
+        assertEquals(DepthDetailGovernor.HOLD, run(g, t, 500, 20, 5.0f, CAP));
+        assertEquals(DepthDetail.MEDIUM, g.detail());
+    }
+
+    @Test
     public void aStepThatWillNotLoadIsOutOfReach() {
-        DepthDetailGovernor g = new DepthDetailGovernor(DepthDetail.ULTRA);
-        g.dropStep(DepthDetail.ULTRA, 0);
+        DepthDetailGovernor g = new DepthDetailGovernor(DepthDetail.NATIVE);
+        g.dropStep(DepthDetail.NATIVE, 0);
         assertEquals(DepthDetail.HIGH, g.detail());
         long[] t = { 0 };
         assertEquals(DepthDetailGovernor.HOLD, run(g, t, 500, 20, 5.0f, CAP));

@@ -319,6 +319,21 @@
             android:exported="false"
             android:foregroundServiceType="mediaProjection"
             android:label="Quest capture" />
+        <!-- Input to the captured app: our pointer as touch gestures and the
+             keyboard's text into its focused field, once turned on in the
+             system's accessibility settings -->
+        <service
+            android:name=".capture.CaptureInputService"
+            android:exported="false"
+            android:label="@string/capture_input_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/capture_input_service" />
+        </service>
 
         <service
             android:name=".discovery.DiscoveryService"

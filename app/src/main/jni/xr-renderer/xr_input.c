@@ -1157,7 +1157,7 @@ static Vec3 furniturePoint(XrCtx* ctx, int hover, float u, float v, XrPosef scre
     if (hover == HOVER_COGPANEL) {
         return screenPoint(u, v, ctx->cogPose, ctx->cogW, ctx->cogH, 0.0f, 0);
     }
-    if (hover == HOVER_KBPANEL) {
+    if (hover == HOVER_KBPANEL || hover == HOVER_KBHANDLE || hover == HOVER_KBPIN) {
         return screenPoint(u, v, ctx->kbPose, ctx->kbW, ctx->kbH, 0.0f, 0);
     }
     if (hover == HOVER_EXITPROMPT) {
@@ -1373,6 +1373,12 @@ static void gazeTrigger(XrCtx* ctx, const InputFrame* f) {
 static void releaseInput(XrCtx* ctx, float* out) {
     ctx->buttonsDown = 0;
     ctx->beamVisible = 0;
+    ctx->beam2Visible = 0;
+    if (ctx->kbGrab != 0) {
+        // As with the screen: a grab that goes unwatched counts as let go
+        ctx->kbGrab = 0;
+        kbStorePlacement(ctx);
+    }
     // Nothing is being read, so last frame's answer must not stand
     ctx->aimTracked[HAND_LEFT] = 0;
     ctx->aimTracked[HAND_RIGHT] = 0;
@@ -1494,13 +1500,18 @@ static void hoverSource(XrCtx* ctx, InputFrame* f, int h) {
     // The keyboard is not modal, but it does own the ground it covers: it
     // hangs in front of the bar, so a ray that lands on it must not reach the
     // picture or the furniture behind.
+    // Its two handles hang just past its bottom corners, on its plane
     float kbU, kbV;
-    int onKeyboard = ctx->kbOpen
+    int onKbPlane = ctx->kbOpen
             && screenProject(f->aimPoses[h], ctx->kbPose, ctx->kbW, ctx->kbH, 0.0f, 0,
-                             &kbU, &kbV)
+                             &kbU, &kbV);
+    int onKeyboard = onKbPlane
             && kbU >= 0.0f && kbU <= 1.0f && kbV >= 0.0f && kbV <= 1.0f;
-    if (onKeyboard) {
-        f->hovers[h] = HOVER_KBPANEL;
+    int onHandle = onKbPlane && !onKeyboard && kbHandleHit(kbU, kbV, ctx->kbW, ctx->kbH);
+    int onPin = onKbPlane && !onKeyboard && !onHandle
+            && kbHandleHit(1.0f - kbU, kbV, ctx->kbW, ctx->kbH);
+    if (onKeyboard || onHandle || onPin) {
+        f->hovers[h] = onKeyboard ? HOVER_KBPANEL : onHandle ? HOVER_KBHANDLE : HOVER_KBPIN;
         f->hitU[h] = kbU;
         f->hitV[h] = kbV;
     }
@@ -2056,6 +2067,10 @@ static void clearHotState(XrCtx* ctx) {
     ctx->kbButtonHot = 0;
     ctx->kbHoverKey = -1;
     ctx->kbKeyDown = 0;
+    ctx->kb2HoverKey = -1;
+    ctx->kb2KeyDown = 0;
+    ctx->kbHandleHot = 0;
+    ctx->kbPinHot = 0;
     ctx->exitButtonHot = 0;
     ctx->exitHoverZone = EXIT_ZONE_NONE;
     ctx->stereoButtonHot = 0;
@@ -2175,14 +2190,17 @@ static void pressKey(XrCtx* ctx, InputFrame* f, int key) {
         // where it was, so the keys under the ray stay put.
         float oldW = ctx->kbW;
         ctx->kbState = press.sheet;
-        kbPanelSize(furnitureWidth(ctx) * KB_WIDTH_FRAC, ctx->kbCropW[ctx->kbState],
-                    &ctx->kbW, &ctx->kbH);
+        kbPanelSize(kbUnitWidth(ctx), ctx->kbCropW[ctx->kbState], &ctx->kbW, &ctx->kbH);
         Vec3 shift = { (ctx->kbW - oldW) * 0.5f, 0.0f, 0.0f };
         Vec3 offset = quatRotate(ctx->kbPose.orientation, shift);
         ctx->kbPose.position.x += offset.x;
         ctx->kbPose.position.y += offset.y;
         ctx->kbPose.position.z += offset.z;
+        // Kept there, on the picture or free, so the next frame's placement
+        // does not put it back
+        kbStorePlacement(ctx);
         ctx->kbHoverKey = -1;
+        ctx->kb2HoverKey = -1;
         LOGI("keyboard state %d", ctx->kbState);
     }
     ctx->kbMods = press.mods;
@@ -2219,6 +2237,207 @@ static int touchKeyboard(XrCtx* ctx, InputFrame* f, int h) {
         pressKey(ctx, f, key);
     }
     return 0;
+}
+
+// The hand that is not doing the pointing, if it is on the keyboard: it types
+// too, so two hands can share the keys while one of them stays the mouse.
+// Its own hover key, press, repeat and ray. A press it lands on a key is
+// swallowed, so it never clicks the host where the other hand points. Only
+// one key goes out a frame, so one that lands on the same frame as the
+// pointing hand's waits a frame.
+static int otherKeyboardHand(XrCtx* ctx, InputFrame* f) {
+    if (!ctx->kbOpen) {
+        return -1;
+    }
+    for (int h = 0; h < HAND_COUNT; h++) {
+        if (h == f->hand || !canPoint(ctx, f, h)) {
+            continue;
+        }
+        int hv = f->hovers[h];
+        if (hv == HOVER_KBPANEL || hv == HOVER_KBHANDLE || hv == HOVER_KBPIN) {
+            return h;
+        }
+    }
+    return -1;
+}
+
+static void touchKeyboardOther(XrCtx* ctx, InputFrame* f) {
+    if (ctx->kb2PendingKey >= 0 && f->out[IN_KEY] < 0.0f) {
+        int key = ctx->kb2PendingKey;
+        ctx->kb2PendingKey = -1;
+        if (key < ctx->kbKeyCount[ctx->kbState]) {
+            pressKey(ctx, f, key);
+        }
+    }
+    int h = otherKeyboardHand(ctx, f);
+    if (h < 0 || f->hovers[h] != HOVER_KBPANEL) {
+        ctx->kb2RepeatKey = -1;
+        if (h >= 0 && ctx->triggerEdge[h]) {
+            // On a handle: the pin works from this hand too, the rest of a
+            // press there means nothing to the host
+            if (f->hovers[h] == HOVER_KBPIN) {
+                kbSetPlaceMode(ctx, ctx->kbPlaceMode == KB_PLACE_FREE ? KB_PLACE_TETHERED
+                                                                      : KB_PLACE_FREE);
+                noticePush(&ctx->notices, ctx->kbPlaceMode == KB_PLACE_FREE ? TOAST_KB_FREE
+                                                                         : TOAST_KB_TETHERED, 0);
+                ctx->clickPending = 1;
+            }
+            swallowTrigger(ctx, h);
+        }
+        return;
+    }
+    int key = kbKeyAt(ctx, f->hitU[h], f->hitV[h]);
+    ctx->kb2HoverKey = key;
+    ctx->kb2KeyDown = key >= 0 && ctx->triggerDown[h];
+    if (ctx->triggerEdge[h]) {
+        swallowTrigger(ctx, h);
+        if (key >= 0) {
+            ctx->clickPending = 1;
+            if (f->out[IN_KEY] >= 0.0f) {
+                ctx->kb2PendingKey = key;
+            }
+            else {
+                pressKey(ctx, f, key);
+            }
+            int code = ctx->kbCodes[ctx->kbState][key];
+            ctx->kb2RepeatKey = kbRepeats(code) ? key : -1;
+            if (ctx->kb2RepeatKey >= 0) {
+                kbRepeatStart(f->now, &ctx->kb2RepeatNs);
+            }
+        }
+        return;
+    }
+    if (ctx->kb2RepeatKey >= 0 && (key != ctx->kb2RepeatKey || !ctx->triggerDown[h])) {
+        ctx->kb2RepeatKey = -1;
+    }
+    if (ctx->kb2RepeatKey >= 0 && kbRepeatDue(f->now, &ctx->kb2RepeatNs)
+            && f->out[IN_KEY] < 0.0f) {
+        pressKey(ctx, f, key);
+    }
+}
+
+// The second hand's ray onto the keyboard, drawn beside the pointing one's
+static void beamOtherHand(XrCtx* ctx, InputFrame* f) {
+    ctx->beam2Visible = 0;
+    int h = otherKeyboardHand(ctx, f);
+    if (h < 0 || !f->headValid || ctx->kbGrab != 0) {
+        return;
+    }
+    Vec3 end = screenPoint(f->hitU[h], f->hitV[h], ctx->kbPose, ctx->kbW, ctx->kbH, 0.0f, 0);
+    ctx->beam2Start = f->aimPoses[h].position;
+    ctx->beam2End.x = end.x;
+    ctx->beam2End.y = end.y;
+    ctx->beam2End.z = end.z;
+    ctx->beam2Visible = 1;
+}
+
+// Grabbing the keyboard: the grip on its keys picks it up and carries it,
+// six ways, rigidly on the hand; the grip or the trigger on its corner
+// handle resizes it about its top left corner. Either hand, whichever is on
+// it. Let go, it stays: on the picture it keeps the new offset in the
+// picture's frame, free the new pose, both stored. Returns 1 while a grab is
+// on, which owns the hand for the frame.
+static int applyKbGrab(XrCtx* ctx, InputFrame* f) {
+    if (ctx->kbGrab != 0) {
+        int h = ctx->kbGrabHand;
+        int held = ctx->kbGrabByTrigger ? ctx->triggerDown[h] : ctx->grabDown[h];
+        if (!ctx->kbOpen || !held || !f->aimValid[h]) {
+            LOGEV("keyboard %s ended: %.2f m wide at %.2f %.2f %.2f, %s",
+                  ctx->kbGrab == 1 ? "move" : "resize", ctx->kbW, ctx->kbPose.position.x,
+                  ctx->kbPose.position.y, ctx->kbPose.position.z,
+                  ctx->kbPlaceMode == KB_PLACE_FREE ? "free" : "on the picture");
+            ctx->kbGrab = 0;
+            if (ctx->kbOpen) {
+                kbStorePlacement(ctx);
+            }
+            return 0;
+        }
+        if (ctx->kbGrab == 1) {
+            ctx->kbPose = kbFollow(ctx->kbGrabAim, ctx->kbGrabPose, f->aimPoses[h]);
+        }
+        else {
+            float u, v;
+            if (screenProject(f->aimPoses[h], ctx->kbGrabPose, ctx->kbGrabW, ctx->kbGrabH, 0.0f,
+                              0, &u, &v)) {
+                float scale = kbResizeScale(ctx->kbGrabScale, u, v, ctx->kbGrabW, ctx->kbGrabH);
+                float unit = ctx->kbGrabUnit * scale / ctx->kbGrabScale;
+                if (ctx->kbPlaceMode == KB_PLACE_FREE) {
+                    ctx->kbFreeUnit = unit;
+                }
+                else {
+                    ctx->kbScale = kbClampScale(unit / fmaxf(kbDefaultUnit(ctx), 1e-3f));
+                }
+                kbPanelSize(kbUnitWidth(ctx), ctx->kbCropW[ctx->kbState], &ctx->kbW, &ctx->kbH);
+                ctx->kbPose = kbResizePose(ctx->kbGrabPose, ctx->kbGrabW, ctx->kbGrabH, ctx->kbW,
+                                           ctx->kbH);
+            }
+        }
+        return 1;
+    }
+    if (!ctx->kbOpen || ctx->pickerOpen || ctx->cogOpen || ctx->exitConfirmOpen
+            || ctx->kofiOpen || ctx->hintOpen || ctx->grabMode != GRAB_NONE) {
+        return 0;
+    }
+    for (int h = 0; h < HAND_COUNT; h++) {
+        if (!f->aimValid[h] || !canPoint(ctx, f, h)) {
+            continue;
+        }
+        int hv = f->hovers[h];
+        int move = hv == HOVER_KBPANEL && ctx->gripEdge[h];
+        int resize = hv == HOVER_KBHANDLE && (ctx->gripEdge[h] || ctx->triggerEdge[h]);
+        if (!move && !resize) {
+            continue;
+        }
+        ctx->kbGrab = move ? 1 : 2;
+        ctx->kbGrabHand = h;
+        ctx->kbGrabByTrigger = resize && !ctx->gripEdge[h];
+        ctx->kbGrabAim = f->aimPoses[h];
+        ctx->kbGrabPose = ctx->kbPose;
+        ctx->kbGrabW = ctx->kbW;
+        ctx->kbGrabH = ctx->kbH;
+        ctx->kbGrabUnit = kbUnitWidth(ctx);
+        ctx->kbGrabScale = ctx->kbGrabUnit / fmaxf(kbDefaultUnit(ctx), 1e-3f);
+        ctx->kbRepeatKey = -1;
+        ctx->kb2RepeatKey = -1;
+        if (ctx->triggerEdge[h]) {
+            swallowTrigger(ctx, h);
+        }
+        LOGEV("keyboard %s by hand %d, %s", move ? "picked up" : "resize", h,
+              ctx->kbPlaceMode == KB_PLACE_FREE ? "free" : "on the picture");
+        return 1;
+    }
+    return 0;
+}
+
+// Where the keyboard hangs this frame, while it is not held: on the picture
+// it follows the picture, free it stays put
+static void placeKeyboard(XrCtx* ctx) {
+    if (ctx->kbOpen && ctx->kbGrab == 0) {
+        ctx->kbPose = kbPanelPose(ctx, &ctx->kbW, &ctx->kbH);
+    }
+}
+
+// Handed back when the placement changed, for Java to store as it is
+static void writeKbPlace(XrCtx* ctx, float* out) {
+    if (!ctx->kbPlaceDirty) {
+        return;
+    }
+    ctx->kbPlaceDirty = 0;
+    float* p = &out[IN_KB_PLACE];
+    out[IN_KB_PLACE_DIRTY] = 1.0f;
+    p[0] = (float)ctx->kbPlaceMode;
+    p[1] = (float)ctx->kbTetherValid;
+    const XrPosef* t = &ctx->kbTetherLocal;
+    p[2] = t->position.x; p[3] = t->position.y; p[4] = t->position.z;
+    p[5] = t->orientation.x; p[6] = t->orientation.y; p[7] = t->orientation.z;
+    p[8] = t->orientation.w;
+    p[9] = ctx->kbScale;
+    p[10] = (float)ctx->kbFreeValid;
+    const XrPosef* q = &ctx->kbFreePose;
+    p[11] = q->position.x; p[12] = q->position.y; p[13] = q->position.z;
+    p[14] = q->orientation.x; p[15] = q->orientation.y; p[16] = q->orientation.z;
+    p[17] = q->orientation.w;
+    p[18] = ctx->kbFreeUnit;
 }
 
 // A press on a part of the report sheet. A field takes the keys, bringing
@@ -2751,6 +2970,7 @@ static void updateFurniture(XrCtx* ctx, InputFrame* f) {
             || f->hover == HOVER_KBBUTTON || f->hover == HOVER_EXITBUTTON
             || f->hover == HOVER_STEREOBUTTON || f->hover == HOVER_RAYBUTTON
             || f->hover == HOVER_AIMBUTTON || f->hover == HOVER_PADBUTTON
+            || f->hover == HOVER_KBPIN
             || (f->hover == HOVER_KBPANEL
                 && kbKeyAt(ctx, f->hitU[f->hand], f->hitV[f->hand]) >= 0))) {
         ctx->clickPending = 1;
@@ -2833,6 +3053,21 @@ static void updateFurniture(XrCtx* ctx, InputFrame* f) {
     else if (f->hover == HOVER_KBPANEL) {
         touchKeyboard(ctx, f, f->hand);
     }
+    else if (f->hover == HOVER_KBHANDLE) {
+        // The grab itself starts in applyKbGrab, on the same press
+        ctx->kbHandleHot = 1;
+    }
+    else if (f->hover == HOVER_KBPIN) {
+        ctx->kbPinHot = 1;
+        if (ctx->triggerEdge[f->hand]) {
+            kbSetPlaceMode(ctx, ctx->kbPlaceMode == KB_PLACE_FREE ? KB_PLACE_TETHERED
+                                                                  : KB_PLACE_FREE);
+            noticePush(&ctx->notices, ctx->kbPlaceMode == KB_PLACE_FREE ? TOAST_KB_FREE
+                                                                     : TOAST_KB_TETHERED, 0);
+            swallowTrigger(ctx, f->hand);
+        }
+    }
+    touchKeyboardOther(ctx, f);
 }
 
 // A press that lands on nothing at all puts the keyboard away, the same way
@@ -3702,6 +3937,7 @@ Java_com_limelight_binding_video_XrRenderer_nativeUpdateInput(JNIEnv* env, jobje
         updateFurniture(ctx, &f);
     }
     dismissKeyboard(ctx, &f);
+    placeKeyboard(ctx);
     // Gamepad mode just came on, from the switch, the bar or the Display tab
     padPutPanelsAway(ctx, out);
     logInputSnapshot(ctx, &f);
@@ -3712,6 +3948,7 @@ Java_com_limelight_binding_video_XrRenderer_nativeUpdateInput(JNIEnv* env, jobje
                                      || f.hitV[f.hand] < 0.0f || f.hitV[f.hand] > 1.0f);
     applyGrab(ctx, f.aimPoses, f.aimValid, f.grab, f.hand, f.hover, ctx->hoverCorner,
               offPicture, f.height, f.curved);
+    int kbHeld = applyKbGrab(ctx, &f);
     f.screenPose = ctx->screenPose;
     f.height = ctx->screenWidth * pictureAspect(ctx);
     f.radius = ctx->screenRadius;
@@ -3732,6 +3969,8 @@ Java_com_limelight_binding_video_XrRenderer_nativeUpdateInput(JNIEnv* env, jobje
     ctx->screenOrientation = f.screenPose.orientation;
     ctx->beamVisible = 0;
     ctx->beamFree = 0;
+    ctx->beam2Visible = 0;
+    writeKbPlace(ctx, out);
     // Eyes aim by looking, so a ray out of the face would be nonsense, and a
     // cursor riding on them shakes too much to be anything but a distraction.
     // Gaze draws nothing: the handle lighting up is the feedback.
@@ -3741,6 +3980,27 @@ Java_com_limelight_binding_video_XrRenderer_nativeUpdateInput(JNIEnv* env, jobje
 
     if (ctx->grabMode != GRAB_NONE) {
         beamToHandle(ctx, &f);
+        writeInputPose(ctx, out);
+        handBack(env, ctx, out, outArr);
+        return;
+    }
+    if (kbHeld) {
+        // The ray stays on the keyboard it carries, the host's buttons let go
+        int h = ctx->kbGrabHand;
+        float u = ctx->kbGrab == 2 ? 1.0f : 0.5f;
+        float v = ctx->kbGrab == 2 ? 1.0f : 0.5f;
+        if (ctx->kbGrab == 1 && h == f.hand) {
+            screenProject(f.aimPoses[h], ctx->kbPose, ctx->kbW, ctx->kbH, 0.0f, 0, &u, &v);
+        }
+        Vec3 end = screenPoint(u, v, ctx->kbPose, ctx->kbW, ctx->kbH, 0.0f, 0);
+        ctx->buttonsDown = 0;
+        ctx->beamStart = f.aimPoses[h].position;
+        ctx->beamEnd.x = end.x;
+        ctx->beamEnd.y = end.y;
+        ctx->beamEnd.z = end.z;
+        ctx->beamVisible = f.headValid;
+        ctx->beamGaze = 0;
+        ctx->hoverKind = HOVER_KBPANEL;
         writeInputPose(ctx, out);
         handBack(env, ctx, out, outArr);
         return;
@@ -3764,7 +4024,8 @@ Java_com_limelight_binding_video_XrRenderer_nativeUpdateInput(JNIEnv* env, jobje
     if ((f.hover == HOVER_BAR || f.hover == HOVER_ENVBUTTON || f.hover == HOVER_PICKER
             || f.hover == HOVER_HINT || f.hover == HOVER_HALO || f.hover == HOVER_COGBUTTON
             || f.hover == HOVER_COGPANEL || f.hover == HOVER_KBBUTTON
-            || f.hover == HOVER_KBPANEL || f.hover == HOVER_EXITBUTTON
+            || f.hover == HOVER_KBPANEL || f.hover == HOVER_KBHANDLE
+            || f.hover == HOVER_KBPIN || f.hover == HOVER_EXITBUTTON
             || f.hover == HOVER_EXITPROMPT || f.hover == HOVER_STEREOBUTTON
             || f.hover == HOVER_RAYBUTTON || f.hover == HOVER_AIMBUTTON
             || f.hover == HOVER_PADBUTTON || f.hover == HOVER_REPORT || f.hover == HOVER_KOFI)
@@ -3775,6 +4036,7 @@ Java_com_limelight_binding_video_XrRenderer_nativeUpdateInput(JNIEnv* env, jobje
     updateButtons(ctx, &f, hit);
     updateScroll(ctx, &f, hit);
     beamIntoRoom(ctx, &f);
+    beamOtherHand(ctx, &f);
 
     writeInputPose(ctx, out);
     out[IN_PICKER_PICK] = (float)ctx->pickerPick;
@@ -3807,6 +4069,38 @@ Java_com_limelight_binding_video_XrRenderer_nativeSetRumble(JNIEnv* env, jobject
         LOGI("rumble from the host stopped after %ld pulses", ctx->rumblePulses);
     }
     ctx->rumbleOn = on;
+}
+
+// Puts back the keyboard's placement saved from a previous session, as
+// writeKbPlace handed it out. Before the first frame.
+JNIEXPORT void JNICALL
+Java_com_limelight_binding_video_XrRenderer_nativeSetKbPlace(JNIEnv* env, jobject thiz,
+                                                             jlong handle, jfloatArray arr) {
+    XrCtx* ctx = (XrCtx*)(intptr_t)handle;
+    if (ctx == NULL || arr == NULL || (*env)->GetArrayLength(env, arr) < KB_PLACE_VALUES) {
+        return;
+    }
+    float p[KB_PLACE_VALUES];
+    (*env)->GetFloatArrayRegion(env, arr, 0, KB_PLACE_VALUES, p);
+    ctx->kbPlaceMode = p[0] > 0.5f ? KB_PLACE_FREE : KB_PLACE_TETHERED;
+    ctx->kbTetherValid = p[1] > 0.5f;
+    ctx->kbTetherLocal.position.x = p[2];
+    ctx->kbTetherLocal.position.y = p[3];
+    ctx->kbTetherLocal.position.z = p[4];
+    XrQuaternionf tq = { p[5], p[6], p[7], p[8] };
+    ctx->kbTetherLocal.orientation = quatNorm(tq);
+    ctx->kbScale = kbClampScale(p[9]);
+    ctx->kbFreeValid = p[10] > 0.5f && p[18] > 0.05f;
+    ctx->kbFreePose.position.x = p[11];
+    ctx->kbFreePose.position.y = p[12];
+    ctx->kbFreePose.position.z = p[13];
+    XrQuaternionf fq = { p[14], p[15], p[16], p[17] };
+    ctx->kbFreePose.orientation = quatNorm(fq);
+    ctx->kbFreeUnit = p[18];
+    LOGI("keyboard placement restored: %s, scale %.2f%s, free %.2f m%s",
+         ctx->kbPlaceMode == KB_PLACE_FREE ? "free" : "on the picture", ctx->kbScale,
+         ctx->kbTetherValid ? "" : " (offset not set)", ctx->kbFreeUnit,
+         ctx->kbFreeValid ? "" : " (not set)");
 }
 
 // Puts back a placement saved from a previous session. Marking the sliders as

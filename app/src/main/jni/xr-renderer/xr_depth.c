@@ -136,6 +136,17 @@ Java_com_limelight_binding_video_XrRenderer_nativeSetDetailAndCrop(JNIEnv* env, 
     ctx->cropModeCell = cropMode >= 0 && cropMode < CROP_MODE_COUNT ? cropMode : 0;
 }
 
+// Which cell of the 3D tab's rate row rings, -1 for a rate none of them is
+JNIEXPORT void JNICALL
+Java_com_limelight_binding_video_XrRenderer_nativeSetRateCell(JNIEnv* env, jobject thiz,
+                                                              jlong handle, jint cell) {
+    XrCtx* ctx = (XrCtx*)(intptr_t)handle;
+    if (ctx == NULL) {
+        return;
+    }
+    ctx->depthRateCell = cell >= 0 && cell < DEPTH_RATE_CELLS ? cell : -1;
+}
+
 JNIEXPORT jobject JNICALL
 Java_com_limelight_binding_video_XrRenderer_nativeGetModelInput(JNIEnv* env, jobject thiz,
                                                                 jlong handle, jint pair) {

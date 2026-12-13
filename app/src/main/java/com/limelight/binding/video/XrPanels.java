@@ -144,9 +144,10 @@ final class XrPanels {
     private static final int COG_DETAIL_ROW = R.string.vr_panel_detail;
     private static final int[] COG_DETAIL_CELLS = {
         R.string.vr_panel_auto, R.string.vr_panel_low, R.string.vr_panel_medium,
-        R.string.vr_panel_high, R.string.vr_panel_ultra
+        R.string.vr_panel_high, R.string.vr_panel_native
     };
     private static final int COG_CROP_ROW = R.string.vr_panel_crop;
+    private static final int COG_RATE_ROW = R.string.vr_panel_depth_rate;
     private static final int[] COG_CROP_CELLS = {
         R.string.vr_panel_off, R.string.vr_panel_auto, R.string.vr_panel_crop_4_3,
         R.string.vr_panel_crop_cinema, R.string.vr_panel_crop_custom
@@ -226,6 +227,8 @@ final class XrPanels {
     private final String[] detailCells;
     private final String cropRow;
     private final String[] cropCells;
+    private final String rateRow;
+    private final String[] rateCells;
     private final String[] pictureRows;
     private final String resetWord;
     private final String exitQuestion;
@@ -256,6 +259,8 @@ final class XrPanels {
         detailCells = words(COG_DETAIL_CELLS);
         cropRow = context.getString(COG_CROP_ROW);
         cropCells = words(COG_CROP_CELLS);
+        rateRow = context.getString(COG_RATE_ROW);
+        rateCells = rateCellWords(context.getString(R.string.vr_panel_auto));
         pictureRows = words(COG_PICTURE_ROWS);
         resetWord = context.getString(R.string.vr_panel_reset);
         exitQuestion = context.getString(EXIT_QUESTION);
@@ -753,7 +758,36 @@ final class XrPanels {
         if (tab == COG_TAB_SCREEN) {
             return COG_SCREEN_ROW_V0 + row * COG_SCREEN_ROW_STEP;
         }
+        if (tab == COG_TAB_3D) {
+            return COG_3D_ROW_V0 + row * COG_3D_ROW_STEP;
+        }
         return COG_ROW_V0 + row * COG_ROW_STEP;
+    }
+
+    // The rate row's words: Auto, then the maps a second of each cell
+    static String[] rateCellWords(String auto) {
+        String[] out = new String[DEPTH_RATE_CELLS];
+        out[DEPTH_RATE_CELL_AUTO] = auto;
+        for (int i = 1; i < DEPTH_RATE_CELLS; i++) {
+            out[i] = String.valueOf(rateForCell(i));
+        }
+        return out;
+    }
+
+    /** The maps a second a rate cell stands for, 0 for Auto. */
+    static int rateForCell(int cell) {
+        return cell <= DEPTH_RATE_CELL_AUTO || cell >= DEPTH_RATE_CELLS ? 0
+                : DEPTH_RATE_CELL0 + (cell - 1) * DEPTH_RATE_CELL_STEP;
+    }
+
+    /** The cell a fixed rate rings, or -1 for a rate between them. */
+    static int cellForRate(int perSecond) {
+        for (int i = 1; i < DEPTH_RATE_CELLS; i++) {
+            if (rateForCell(i) == perSecond) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     // Why a head aim row is greyed, across where its track or cells would be
@@ -1134,16 +1168,17 @@ final class XrPanels {
 
         final float trackL = COG_RUN_L * COG_TEX_W;
         final float trackR = COG_RUN_R * COG_TEX_W;
-        final float tickHalf = COG_CELL_HALF * COG_TEX_H;
+        final float tickHalf = COG_3D_CELL_HALF * COG_TEX_H;
+        final float cellHalf = COG_3D_CELL_HALF * COG_TEX_H;
 
-        float presetY = (COG_ROW_V0 + COG_ROW3D_PRESET * COG_ROW_STEP) * COG_TEX_H;
+        float presetY = cogRowV(COG_TAB_3D, COG_ROW3D_PRESET) * COG_TEX_H;
         canvas.drawText(presetRow, 0.06f * COG_TEX_W,
                 presetY - (text.ascent() + text.descent()) * 0.5f, text);
-        drawCogCells(canvas, presets, presetY, stereoOk);
+        drawCogCells(canvas, presets, presetY, stereoOk, cellHalf);
 
         for (int i = 0; i < slider3dRows.length; i++) {
             int row = COG_ROW3D_SEPARATION + i;
-            float y = (COG_ROW_V0 + row * COG_ROW_STEP) * COG_TEX_H;
+            float y = cogRowV(COG_TAB_3D, row) * COG_TEX_H;
             canvas.drawText(slider3dRows[i], 0.06f * COG_TEX_W,
                     y - (text.ascent() + text.descent()) * 0.5f, text);
 
@@ -1182,23 +1217,31 @@ final class XrPanels {
 
         // The switch, which only lasts the session, the same one the bar's
         // button works, so the two never disagree
-        float switchY = (COG_ROW_V0 + COG_ROW3D_SWITCH * COG_ROW_STEP) * COG_TEX_H;
+        float switchY = cogRowV(COG_TAB_3D, COG_ROW3D_SWITCH) * COG_TEX_H;
         canvas.drawText(stereoRow, 0.06f * COG_TEX_W,
                 switchY - (text.ascent() + text.descent()) * 0.5f, text);
-        drawCogCells(canvas, roomSwitch, switchY, stereoOk);
+        drawCogCells(canvas, roomSwitch, switchY, stereoOk, cellHalf);
 
         // The model's detail, live only where it has more than one export,
         // and the crop, live in every session since it is the picture's
-        float detailY = (COG_ROW_V0 + COG_ROW3D_DETAIL * COG_ROW_STEP) * COG_TEX_H;
+        float detailY = cogRowV(COG_TAB_3D, COG_ROW3D_DETAIL) * COG_TEX_H;
         text.setColor(detailOk ? Color.WHITE : 0x30FFFFFF);
         canvas.drawText(detailRow, 0.06f * COG_TEX_W,
                 detailY - (text.ascent() + text.descent()) * 0.5f, text);
-        drawCogCells(canvas, detailCells, detailY, detailOk);
-        float cropY = (COG_ROW_V0 + COG_ROW3D_CROP * COG_ROW_STEP) * COG_TEX_H;
+        drawCogCells(canvas, detailCells, detailY, detailOk, cellHalf);
+        float cropY = cogRowV(COG_TAB_3D, COG_ROW3D_CROP) * COG_TEX_H;
         text.setColor(Color.WHITE);
         canvas.drawText(cropRow, 0.06f * COG_TEX_W,
                 cropY - (text.ascent() + text.descent()) * 0.5f, text);
-        drawCogCells(canvas, cropCells, cropY, true);
+        drawCogCells(canvas, cropCells, cropY, true, cellHalf);
+        // The model's rate, live wherever the 3D is
+        boolean rateOk = stereoOk;
+        float rateY = cogRowV(COG_TAB_3D, COG_ROW3D_RATE) * COG_TEX_H;
+        text.setColor(rateOk ? Color.WHITE : 0x30FFFFFF);
+        canvas.drawText(rateRow, 0.06f * COG_TEX_W,
+                rateY - (text.ascent() + text.descent()) * 0.5f, text);
+        drawCogCells(canvas, rateCells, rateY, rateOk, cellHalf);
+        text.setColor(Color.WHITE);
 
         // A way back from a pair of values that turned out to be unwatchable
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);

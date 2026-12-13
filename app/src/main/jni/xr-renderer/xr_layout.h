@@ -35,6 +35,10 @@
 #define HOVER_AIMBUTTON 17
 #define HOVER_PADBUTTON 18
 #define HOVER_KOFI      19
+// The keyboard's corner handle, which resizes it, and its pin past the
+// other bottom corner, which switches it between on the picture and free
+#define HOVER_KBHANDLE  20
+#define HOVER_KBPIN     21
 // How far past each edge that reaches, as a fraction of the screen
 #define HALO_FRAC 0.5f
 

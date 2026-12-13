@@ -48,8 +48,8 @@
 // Gen 1 ZipDepth. The default is what a size out of range falls back to, and
 // the maxima are the largest map any route runs at.
 #define DEPTH_TEX_SIZE_DEFAULT 256
-#define DEPTH_TEX_W_MAX 768
-#define DEPTH_TEX_H_MAX 448
+#define DEPTH_TEX_W_MAX 672
+#define DEPTH_TEX_H_MAX 384
 
 // ZipDepth's detail on a Gen 2 headset: which of its exports the model runs,
 // chosen on the 3D tab or in the settings. Auto starts on Medium and steps
@@ -59,7 +59,7 @@
 #define DEPTH_DETAIL_LOW    1
 #define DEPTH_DETAIL_MEDIUM 2
 #define DEPTH_DETAIL_HIGH   3
-#define DEPTH_DETAIL_ULTRA  4
+#define DEPTH_DETAIL_NATIVE 4
 #define DEPTH_DETAIL_COUNT  5
 
 // What of the stream is picture: all of it, what the black bar detector finds,
@@ -132,6 +132,9 @@
 #define TOAST_HEAD_AIM_ON 7
 #define TOAST_GAMEPAD_MODE 8
 #define TOAST_POINTER_MODE 9
+// The keyboard's pin: tethered to the picture, or free to set down anywhere
+#define TOAST_KB_TETHERED 10
+#define TOAST_KB_FREE 11
 
 // Slots in the float array handed back to Java each frame
 #define IN_HIT      0
@@ -237,7 +240,17 @@
 // Set to 1 the frame the hand lock hint is put away with "Don't show this
 // again", which Java stores so later sessions skip it. 0 otherwise.
 #define IN_HINT     (IN_PAD_RY + 1)
-#define IN_SLOTS    (IN_HINT + 1)
+// The keyboard's placement, set to 1 the frame it changes (a grab let go,
+// the corner let go, the pin pressed, the numpad in or out), which Java
+// stores as it stands and hands back at the next session's start. Then the
+// KB_PLACE_VALUES: the mode (0 on the picture, 1 free), whether a tethered
+// offset is set, that offset in the picture's frame (x y z, then the
+// quaternion), the scale of the width it opens at, whether a free pose is
+// set, that pose, and the free keyboard's full width in metres.
+#define IN_KB_PLACE_DIRTY (IN_HINT + 1)
+#define IN_KB_PLACE (IN_KB_PLACE_DIRTY + 1)
+#define KB_PLACE_VALUES 19
+#define IN_SLOTS    (IN_KB_PLACE + KB_PLACE_VALUES)
 
 // Gamepad mode's buttons, in the bits Moonlight's controller packet carries
 // them in, which are ControllerPacket's flags: the four face buttons, the
@@ -297,6 +310,8 @@
 // The 3D tab's detail and crop cells, by DEPTH_DETAIL_ and CROP_MODE_ value
 #define SETTING_DEPTH_DETAIL 24
 #define SETTING_CROP_MODE 25
+// The 3D tab's depth rate cell, by DEPTH_RATE_CELL_ index
+#define SETTING_DEPTH_RATE 26
 
 // The lanes the Room tab's rows move along, in the units the preferences
 // hold. Brightness is the room's own in hundredths of the room as baked, from
@@ -511,7 +526,22 @@
 // The crop row is live with the 3D off too, since it is the picture's.
 #define COG_ROW3D_DETAIL 4
 #define COG_ROW3D_CROP 5
-#define COG_ROW3D_COUNT 6
+// The depth model's rate, Auto or a fixed number of maps a second, live
+#define COG_ROW3D_RATE 6
+#define COG_ROW3D_COUNT 7
+// Seven rows over the reset button, so they sit closer than the other tabs'
+// with shallower cells, like the screen tab's. The last row's band ends at
+// 0.821, clear of the reset button and the hint above it.
+#define COG_3D_ROW_V0 0.225f
+#define COG_3D_ROW_STEP 0.092f
+#define COG_3D_ROW_HALF 0.044f
+#define COG_3D_CELL_HALF 0.037f
+// The rate row's cells: Auto, then DEPTH_RATE_CELL0 maps a second and up by
+// DEPTH_RATE_CELL_STEP a cell
+#define DEPTH_RATE_CELLS 6
+#define DEPTH_RATE_CELL_AUTO 0
+#define DEPTH_RATE_CELL0 10
+#define DEPTH_RATE_CELL_STEP 5
 #define COG_STEREO_CELLS 2
 // The presets, in the order their cells are drawn. Each is a separation on the
 // depth track: Balanced is the running model's default, and Comfort and Strong

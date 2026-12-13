@@ -11,6 +11,7 @@ import android.widget.Toast;
 import com.limelight.binding.video.XrCrop;
 import com.limelight.binding.video.XrRenderer;
 import com.limelight.binding.video.XrStartFailure;
+import com.limelight.capture.CaptureInputService;
 import com.limelight.capture.CaptureService;
 import com.limelight.capture.CaptureSource;
 import com.limelight.preferences.PreferenceConfiguration;
@@ -20,9 +21,11 @@ import com.limelight.preferences.PreferenceConfiguration;
  * picked in the consent dialog, rather than a host's stream. The capture's
  * virtual display draws into the same SurfaceTexture a decoder would, so
  * depth, warp, crop and the panels all work unchanged. There is no host
- * behind it: the pointer, the keyboard and the pad go nowhere, there is no
- * sound of its own since the captured app plays its own, and leaving ends
- * only the capture.
+ * behind it: with the setting on and its accessibility service turned on,
+ * the pointer, clicks, drags, scrolling and the keyboard's text go to the
+ * captured app through CaptureInputService; otherwise they go nowhere. The
+ * pad never does. There is no sound of its own since the captured app plays
+ * its own, and leaving ends only the capture.
  *
  * Whether Horizon OS goes on drawing the captured app while this immersive
  * session is in front is not known, so every second the frames that came in
@@ -51,6 +54,9 @@ public class CaptureXR extends Activity implements XrRenderer.InputListener,
     private boolean focusLogged;
     private final CaptureSource.FrameMeter meter = new CaptureSource.FrameMeter();
     private volatile boolean leaving;
+    // Input to the captured app, as the setting has it
+    private boolean inputWanted;
+    private boolean inputSaid;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -65,9 +71,14 @@ public class CaptureXR extends Activity implements XrRenderer.InputListener,
         // This is a test of the capture, so its numbers are up from the start;
         // the stats toggle on the panel still turns them off
         prefs.enablePerfOverlay = true;
+        inputWanted = prefs.vrCaptureInput;
         FileLog.event("capture session: " + width + "x" + height + " fps=" + prefs.fps
                 + " depthMode=" + prefs.vrDepthMode + " crop=" + XrCrop.name(prefs.vrCropMode)
-                + " passthrough=" + prefs.vrPassthrough + " input=none audio=none (no host)");
+                + " passthrough=" + prefs.vrPassthrough + " input="
+                + (!inputWanted ? "off in the settings"
+                        : CaptureInputService.isEnabled(this) ? "to the app (accessibility service on)"
+                        : "none (accessibility service not turned on)")
+                + " audio=none (no host)");
 
         // The start waits on the runtime for up to seconds, so not on this thread
         new Thread(new Runnable() {
@@ -147,6 +158,16 @@ public class CaptureXR extends Activity implements XrRenderer.InputListener,
                     service.getContentWidth(), service.getContentHeight(),
                     service.getContentVisible());
             r.setOverlayText(lines);
+            CaptureInputService input = inputService();
+            if (input != null) {
+                input.configure(width, height, service.getContentWidth(),
+                        service.getContentHeight());
+            }
+            if (inputWanted && !inputSaid) {
+                inputSaid = true;
+                FileLog.event("capture input: " + (input != null ? "service running, input goes to"
+                        + " the captured app" : "service not running, input goes nowhere"));
+            }
 
             boolean focused = r.hasBeenFocused();
             if (focused && !focusLogged) {
@@ -238,10 +259,19 @@ public class CaptureXR extends Activity implements XrRenderer.InputListener,
         leave("exit confirmed", false);
     }
 
-    // No host behind a capture, so input goes nowhere. The captured app takes
-    // the controllers itself once it is in front again.
+    // Where the pointer and the keys go: the accessibility service when the
+    // setting wants it and the user has turned it on, else nowhere. The
+    // captured app takes the controllers itself once it is in front again.
+    private CaptureInputService inputService() {
+        return inputWanted ? CaptureInputService.current() : null;
+    }
+
     @Override
     public void onVrPointerMove(float u, float v) {
+        CaptureInputService input = inputService();
+        if (input != null) {
+            input.pointer(u, v);
+        }
     }
 
     @Override
@@ -250,10 +280,18 @@ public class CaptureXR extends Activity implements XrRenderer.InputListener,
 
     @Override
     public void onVrButton(int button, boolean down) {
+        CaptureInputService input = inputService();
+        if (input != null) {
+            input.button(button, down);
+        }
     }
 
     @Override
     public void onVrScroll(int clicks) {
+        CaptureInputService input = inputService();
+        if (input != null) {
+            input.scroll(clicks);
+        }
     }
 
     @Override
@@ -267,6 +305,16 @@ public class CaptureXR extends Activity implements XrRenderer.InputListener,
 
     @Override
     public void onVrKey(int code, int modifiers) {
+        CaptureInputService input = inputService();
+        XrRenderer r = renderer;
+        if (input == null || r == null) {
+            return;
+        }
+        char c = r.charForKey(code, modifiers);
+        // Tab has nowhere to go in a field
+        if (c != 0 && c != 9) {
+            input.key(c);
+        }
     }
 
     @Override

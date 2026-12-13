@@ -244,24 +244,29 @@ float cogRowV(int tab, int row) {
     if (tab == COG_TAB_SCREEN) {
         return COG_SCREEN_ROW_V0 + row * COG_SCREEN_ROW_STEP;
     }
+    if (tab == COG_TAB_3D) {
+        return COG_3D_ROW_V0 + row * COG_3D_ROW_STEP;
+    }
     return COG_ROW_V0 + row * COG_ROW_STEP;
 }
 
 float cogRowHalf(int tab) {
     return tab == COG_TAB_DISPLAY ? COG_DISPLAY_ROW_HALF
-            : tab == COG_TAB_SCREEN ? COG_SCREEN_ROW_HALF : COG_ROW_HALF;
+            : tab == COG_TAB_SCREEN ? COG_SCREEN_ROW_HALF
+            : tab == COG_TAB_3D ? COG_3D_ROW_HALF : COG_ROW_HALF;
 }
 
 float cogCellHalf(int tab) {
     return tab == COG_TAB_DISPLAY ? COG_DISPLAY_CELL_HALF
-            : tab == COG_TAB_SCREEN ? COG_SCREEN_CELL_HALF : COG_CELL_HALF;
+            : tab == COG_TAB_SCREEN ? COG_SCREEN_CELL_HALF
+            : tab == COG_TAB_3D ? COG_3D_CELL_HALF : COG_CELL_HALF;
 }
 
 // The screen tab's eight tracks sit closer than a full size thumb, so its
 // thumbs are a little smaller and two at the same place on neighbouring rows
 // stay apart. The display tab has only the one.
 float cogThumbSize(int tab) {
-    return tab == COG_TAB_SCREEN ? 0.075f : 0.085f;
+    return tab == COG_TAB_SCREEN ? 0.075f : tab == COG_TAB_3D ? 0.08f : 0.085f;
 }
 
 int cogTrackPart(float pu) {

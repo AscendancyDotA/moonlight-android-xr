@@ -69,6 +69,34 @@ public class CogRowsTest {
     }
 
     @Test
+    public void theThreeDTabHasSevenRowsOverItsReset() {
+        assertEquals(7, COG_ROW3D_COUNT);
+        assertEquals(6, COG_ROW3D_RATE);
+        assertEquals(26, SETTING_DEPTH_RATE);
+        assertTrue(XrPanels.cogRowV(COG_TAB_3D, 0) - COG_3D_ROW_HALF >= COG_TAB_BAR_B - 1e-6f);
+        for (int row = 1; row < COG_ROW3D_COUNT; row++) {
+            float gap = XrPanels.cogRowV(COG_TAB_3D, row) - XrPanels.cogRowV(COG_TAB_3D, row - 1);
+            assertTrue(gap >= 2.0f * COG_3D_ROW_HALF - 1e-6f);
+            assertTrue(gap > 2.0f * COG_3D_CELL_HALF);
+        }
+        assertTrue(XrPanels.cogRowV(COG_TAB_3D, COG_ROW3D_COUNT - 1) + COG_3D_ROW_HALF
+                < COG_RESET_T - 0.03f);
+    }
+
+    @Test
+    public void theRateRowsCellsAreAutoAndFiveRates() {
+        String[] words = XrPanels.rateCellWords("Auto");
+        assertEquals(DEPTH_RATE_CELLS, words.length);
+        assertEquals("Auto", words[0]);
+        assertEquals("10", words[1]);
+        assertEquals("30", words[DEPTH_RATE_CELLS - 1]);
+        assertEquals(0, XrPanels.rateForCell(DEPTH_RATE_CELL_AUTO));
+        assertEquals(4, XrPanels.cellForRate(25));
+        // A rate the 2d settings set between the cells rings none
+        assertEquals(-1, XrPanels.cellForRate(12));
+    }
+
+    @Test
     public void theScreenTabHasEightRowsOverItsReset() {
         assertEquals(8, COG_SCREEN_ROW_COUNT);
         assertEquals(COG_SLIDER_COUNT, COG_SLIDER_AIM_SENSITIVITY);
@@ -99,10 +127,6 @@ public class CogRowsTest {
 
     @Test
     public void theOtherTabsKeepTheirRows() {
-        for (int row = 0; row < COG_ROW3D_COUNT; row++) {
-            assertEquals(COG_ROW_V0 + row * COG_ROW_STEP, XrPanels.cogRowV(COG_TAB_3D, row),
-                    1e-6f);
-        }
         for (int row = 0; row < PICTURE_VALUES; row++) {
             assertEquals(COG_ROW_V0 + row * COG_ROW_STEP, XrPanels.cogRowV(COG_TAB_PICTURE, row),
                     1e-6f);

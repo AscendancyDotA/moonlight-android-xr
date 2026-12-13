@@ -129,12 +129,13 @@ static void testDepthSize(void) {
     CHECK(depthSizeOk(512, 288));
     CHECK(depthSizeOk(256, 256));
     CHECK(depthSizeOk(64, 64));
-    // ZipDepth's detail steps, Low to Ultra, and past the largest of them
+    // ZipDepth's detail steps, Low to Native, and past the largest of them
     CHECK(depthSizeOk(384, 224));
     CHECK(depthSizeOk(640, 352));
-    CHECK(depthSizeOk(768, 448));
-    CHECK(!depthSizeOk(776, 448));
-    CHECK(!depthSizeOk(768, 456));
+    CHECK(depthSizeOk(672, 384));
+    CHECK(!depthSizeOk(680, 384));
+    CHECK(!depthSizeOk(672, 392));
+    CHECK(!depthSizeOk(768, 448));
     CHECK(!depthSizeOk(512, 60));
     CHECK(!depthSizeOk(516, 288));
     CHECK(!depthSizeOk(512, 284));

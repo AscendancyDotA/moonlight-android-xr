@@ -159,7 +159,7 @@ int main(void) {
     testNormalizeAndPack();
     printf("stage thread CPU per map, this machine:\n");
     Step steps[] = {
-        { 384, 224, "low" }, { 512, 288, "medium" }, { 640, 352, "high" }, { 768, 448, "ultra" },
+        { 384, 224, "low" }, { 512, 288, "medium" }, { 640, 352, "high" }, { 672, 384, "native" },
     };
     for (int i = 0; i < 4; i++) {
         timeStep(steps[i]);

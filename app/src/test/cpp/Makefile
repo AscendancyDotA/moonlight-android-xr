@@ -14,7 +14,7 @@ TESTS := $(OUT)/test_math $(OUT)/test_depthmap $(OUT)/test_atlas $(OUT)/test_roo
          $(OUT)/test_layout $(OUT)/test_audio $(OUT)/test_rate $(OUT)/test_gate \
          $(OUT)/test_pinch $(OUT)/test_notice $(OUT)/test_glow $(OUT)/test_grade \
          $(OUT)/test_keys $(OUT)/test_controller $(OUT)/test_headaim $(OUT)/test_gamepad \
-         $(OUT)/test_crop $(OUT)/test_boundary $(OUT)/test_stagecost
+         $(OUT)/test_crop $(OUT)/test_boundary $(OUT)/test_stagecost $(OUT)/test_kbplace
 
 .PHONY: test clean
 
@@ -113,6 +113,12 @@ $(OUT)/test_crop: test_crop.c check.h $(SRC)/xr_crop.c $(SRC)/xr_crop.h
 	$(CC) $(CFLAGS) $(INCLUDES) -o $@ test_crop.c $(SRC)/xr_crop.c -lm
 
 # When the guardian's boundary is asked hidden or shown, and a refusal retried
+# The keyboard's placement: tethered, free, grabbed and resized
+$(OUT)/test_kbplace: test_kbplace.c check.h $(SRC)/xr_kbplace.c $(SRC)/xr_kbplace.h $(SRC)/xr_math.c \
+                     $(SRC)/xr_math.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) $(INCLUDES) -o $@ test_kbplace.c $(SRC)/xr_kbplace.c $(SRC)/xr_math.c -lm
+
 $(OUT)/test_boundary: test_boundary.c check.h $(SRC)/xr_boundary.c $(SRC)/xr_boundary.h
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) $(INCLUDES) -o $@ test_boundary.c $(SRC)/xr_boundary.c -lm

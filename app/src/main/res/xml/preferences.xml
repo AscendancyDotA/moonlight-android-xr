@@ -114,6 +114,11 @@
             android:entryValues="@array/vr_crop_values"
             android:summary="@string/summary_vr_crop"
             android:defaultValue="off" />
+        <CheckBoxPreference
+            android:key="checkbox_vr_capture_input"
+            android:title="@string/title_checkbox_vr_capture_input"
+            android:summary="@string/summary_checkbox_vr_capture_input"
+            android:defaultValue="true" />
         <com.limelight.preferences.SeekBarPreference
             android:key="seekbar_vr_crop_left"
             android:defaultValue="0"

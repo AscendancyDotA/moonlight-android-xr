@@ -6,6 +6,7 @@ import java.net.UnknownHostException;
 
 import com.limelight.binding.PlatformBinding;
 import com.limelight.binding.crypto.AndroidCryptoProvider;
+import com.limelight.capture.CaptureInputService;
 import com.limelight.capture.CaptureService;
 import com.limelight.capture.CaptureSource;
 import com.limelight.computers.ComputerManagerListener;
@@ -201,7 +202,7 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
             captureButton.setOnClickListener(new OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    askForCapture();
+                    offerCaptureInput();
                 }
             });
         }
@@ -254,6 +255,44 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
     }
 
     private static final int REQUEST_CAPTURE = 0x3d;
+
+    // With input to the captured app wanted but its accessibility service not
+    // on yet, a word first on where to turn it on; it cannot be turned on
+    // from here, only in the system's settings
+    private void offerCaptureInput() {
+        boolean wanted = PreferenceManager.getDefaultSharedPreferences(this)
+                .getBoolean(PreferenceConfiguration.VR_CAPTURE_INPUT_PREF_STRING, true);
+        if (!wanted || Build.VERSION.SDK_INT < Build.VERSION_CODES.O
+                || CaptureInputService.isEnabled(this)) {
+            askForCapture();
+            return;
+        }
+        FileLog.event("capture: input wanted, accessibility service not on, asking");
+        new android.app.AlertDialog.Builder(this)
+                .setTitle(R.string.capture_input_dialog_title)
+                .setMessage(R.string.capture_input_dialog_text)
+                .setPositiveButton(R.string.capture_input_open_settings,
+                        new android.content.DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(android.content.DialogInterface d, int which) {
+                                try {
+                                    startActivity(new Intent(
+                                            android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                                } catch (ActivityNotFoundException e) {
+                                    FileLog.event("capture: no accessibility settings: " + e);
+                                    askForCapture();
+                                }
+                            }
+                        })
+                .setNegativeButton(R.string.capture_input_without,
+                        new android.content.DialogInterface.OnClickListener() {
+                            @Override
+                            public void onClick(android.content.DialogInterface d, int which) {
+                                askForCapture();
+                            }
+                        })
+                .show();
+    }
 
     // The system's consent dialog for a screen capture, offering a single app
     // as well as the whole screen where Android 14 can

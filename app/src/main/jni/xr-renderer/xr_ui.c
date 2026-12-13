@@ -231,16 +231,71 @@ XrPosef cogPanelPose(XrCtx* ctx, float* outWidth, float* outHeight) {
     return pose;
 }
 
+// The width of the whole sheet, numpad and all, the keyboard opens at under
+// the picture
+float kbDefaultUnit(XrCtx* ctx) {
+    return furnitureWidth(ctx) * KB_WIDTH_FRAC;
+}
+
+// The width of the whole sheet as it hangs now: a scale of the default on
+// the picture, its own in metres free
+float kbUnitWidth(XrCtx* ctx) {
+    if (ctx->kbPlaceMode == KB_PLACE_FREE && ctx->kbFreeValid && ctx->kbFreeUnit > 0.0f) {
+        return ctx->kbFreeUnit;
+    }
+    float scale = ctx->kbScale > 0.0f ? ctx->kbScale : 1.0f;
+    return kbDefaultUnit(ctx) * scale;
+}
+
+// Keeps where the keyboard is now as its placement in the mode it is in, and
+// marks it for Java to store
+void kbStorePlacement(XrCtx* ctx) {
+    if (ctx->kbPlaceMode == KB_PLACE_FREE) {
+        ctx->kbFreePose = ctx->kbPose;
+        ctx->kbFreeUnit = kbUnitWidth(ctx);
+        ctx->kbFreeValid = 1;
+    }
+    else {
+        ctx->kbTetherLocal = kbRelative(furniturePose(ctx), ctx->kbPose);
+        ctx->kbTetherValid = 1;
+    }
+    ctx->kbPlaceDirty = 1;
+}
+
+// On the picture or free, from where it is now, so switching never moves it
+void kbSetPlaceMode(XrCtx* ctx, int mode) {
+    if (mode == ctx->kbPlaceMode) {
+        return;
+    }
+    float unit = kbUnitWidth(ctx);
+    ctx->kbPlaceMode = mode;
+    if (mode == KB_PLACE_FREE) {
+        ctx->kbFreeUnit = unit;
+    }
+    else {
+        ctx->kbScale = kbClampScale(unit / fmaxf(kbDefaultUnit(ctx), 1e-3f));
+    }
+    kbStorePlacement(ctx);
+    LOGEV("keyboard %s, %.2f m wide", mode == KB_PLACE_FREE ? "free" : "on the picture", unit);
+}
+
 // The keyboard hangs under the screen, centred on it, in the band the move bar
-// lives in. Wider than the settings panel and squarer, so it wants the middle
-// rather than a corner. Frozen while it is open, like the settings panel: the
-// screen stays draggable behind it and the keys must not move under the ray.
+// lives in, until it is grabbed and set down somewhere else. Wider than the
+// settings panel and squarer, so it wants the middle rather than a corner. On
+// the picture it keeps its place in the picture's frame and follows it; free
+// it stays where it was set down.
 XrPosef kbPanelPose(XrCtx* ctx, float* outWidth, float* outHeight) {
     float frameWidth = furnitureWidth(ctx);
     float width, height;
-    kbPanelSize(frameWidth * KB_WIDTH_FRAC, ctx->kbCropW[ctx->kbState], &width, &height);
+    kbPanelSize(kbUnitWidth(ctx), ctx->kbCropW[ctx->kbState], &width, &height);
     *outWidth = width;
     *outHeight = height;
+    if (ctx->kbPlaceMode == KB_PLACE_FREE && ctx->kbFreeValid) {
+        return ctx->kbFreePose;
+    }
+    if (ctx->kbPlaceMode == KB_PLACE_TETHERED && ctx->kbTetherValid) {
+        return kbCompose(furniturePose(ctx), ctx->kbTetherLocal);
+    }
 
     Vec3 local;
     local.x = 0.0f;
@@ -508,6 +563,9 @@ int cogRowCells(int face, int row) {
         if (row == COG_ROW3D_CROP) {
             return CROP_MODE_COUNT;
         }
+        if (row == COG_ROW3D_RATE) {
+            return DEPTH_RATE_CELLS;
+        }
         return row == COG_ROW3D_PRESET ? COG_PRESET_CELLS : COG_STEREO_CELLS;
     }
     return cogOptionCells(row);
@@ -535,6 +593,9 @@ int cogRowLive(XrCtx* ctx, int face, int row) {
     }
     if (face == COG_TAB_3D && row == COG_ROW3D_DETAIL) {
         return ctx->stereoMode == DEPTH_MODE_MODEL && ctx->depthDetailLive;
+    }
+    if (face == COG_TAB_3D && row == COG_ROW3D_RATE) {
+        return ctx->stereoMode == DEPTH_MODE_MODEL;
     }
     // With stereo off there is nothing for any 3D row to move or switch
     if (face == COG_TAB_3D) {
@@ -987,6 +1048,9 @@ int cogCellInForce(XrCtx* ctx, int face, int row) {
     if (face == COG_TAB_3D && row == COG_ROW3D_CROP) {
         return ctx->cropModeCell;
     }
+    if (face == COG_TAB_3D && row == COG_ROW3D_RATE) {
+        return ctx->depthRateCell;
+    }
     return -1;
 }
 
@@ -1016,6 +1080,14 @@ static void cogApply3dCell(XrCtx* ctx, int row, int cell, float* out) {
         out[IN_SETTING] = (float)SETTING_CROP_MODE;
         out[IN_SETTING_VALUE] = (float)cell;
         LOGEV("picture crop mode %d from the panel", cell);
+        return;
+    }
+    // Java sets the rate, or hands it to its governor for Auto
+    if (row == COG_ROW3D_RATE && cell >= 0 && cell < DEPTH_RATE_CELLS) {
+        ctx->depthRateCell = cell;
+        out[IN_SETTING] = (float)SETTING_DEPTH_RATE;
+        out[IN_SETTING_VALUE] = (float)cell;
+        LOGEV("depth rate cell %d from the panel", cell);
         return;
     }
     if (row != COG_ROW3D_PRESET || cell < 0 || cell >= COG_PRESET_CELLS) {

@@ -178,7 +178,7 @@
         <item>low</item>
         <item>standard</item>
         <item>high</item>
-        <item>ultra</item>
+        <item>native</item>
     </string-array>
     <!-- The values are the saved environment ids, in the picker's order -->
     <string-array name="vr_environment_names">
@@ -240,14 +240,14 @@
         <item>Low (384x224)</item>
         <item>Medium (512x288)</item>
         <item>High (640x352)</item>
-        <item>Ultra (768x448)</item>
+        <item>Native (672x384)</item>
     </string-array>
     <string-array name="vr_depth_detail_values" translatable="false">
         <item>auto</item>
         <item>low</item>
         <item>medium</item>
         <item>high</item>
-        <item>ultra</item>
+        <item>native</item>
     </string-array>
     <string-array name="vr_crop_names">
         <item>Off</item>

@@ -575,8 +575,12 @@
     <string name="vr_panel_low">Low</string>
     <string name="vr_panel_medium">Medium</string>
     <string name="vr_panel_high">High</string>
-    <string name="vr_panel_ultra">Ultra</string>
+    <string name="vr_panel_native">Native</string>
     <string name="vr_panel_crop">Crop</string>
+    <string name="vr_panel_depth_rate">Depth rate</string>
+    <string name="vr_toast_kb_tethered">Keyboard on the picture: it follows the screen</string>
+    <string name="vr_toast_kb_free">Keyboard free: it stays where you put it</string>
+    <string name="vr_toast_kb_more">Grip on the keys to move it, drag the corner to resize it, the ring switches</string>
     <string name="vr_panel_crop_4_3" translatable="false">4:3</string>
     <string name="vr_panel_crop_cinema">Cinema</string>
     <string name="vr_panel_crop_custom">Custom</string>
@@ -586,4 +590,12 @@
     <string name="capture_notification">Capturing the screen for 3D</string>
     <string name="capture_channel">Quest capture</string>
     <string name="capture_ended">Capture ended: %1$s</string>
+    <string name="capture_input_service_label">Moonlight XR input to captured apps</string>
+    <string name="capture_input_service_description">Lets a Quest capture in Moonlight XR send its pointer, clicks, scrolling and keyboard text to the captured app as touches and typing. Only acts while a capture session is running.</string>
+    <string name="title_checkbox_vr_capture_input">Quest capture: input to the app</string>
+    <string name="summary_checkbox_vr_capture_input">Pointer, clicks, drags, scrolling and keyboard text go to the captured app, through an accessibility service you turn on once in Android settings</string>
+    <string name="capture_input_dialog_title">Input to the captured app</string>
+    <string name="capture_input_dialog_text">To click and type in the captured app, turn on \"Moonlight XR input to captured apps\" once in Android\'s accessibility settings, then start the capture again.</string>
+    <string name="capture_input_open_settings">Open settings</string>
+    <string name="capture_input_without">Start without input</string>
 </resources>

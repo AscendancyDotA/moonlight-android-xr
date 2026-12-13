@@ -538,12 +538,17 @@ static void testTheRowsFit(void) {
     // keeps the size its thumbs always had
     CHECK(cogThumbSize(COG_TAB_SCREEN) < COG_SCREEN_ROW_STEP);
     CHECK_NEAR(cogThumbSize(COG_TAB_DISPLAY), 0.085, 1e-6);
-    CHECK_NEAR(cogThumbSize(COG_TAB_3D), 0.085, 1e-6);
     CHECK_NEAR(cogThumbSize(COG_TAB_COUNT), 0.085, 1e-6);
+    // The 3D tab packs its seven rows like the screen tab, its thumbs, cells
+    // and bands clear of each other and of the reset button
+    CHECK(cogThumbSize(COG_TAB_3D) < COG_3D_ROW_STEP);
+    CHECK(2.0f * cogCellHalf(COG_TAB_3D) < COG_3D_ROW_STEP);
+    CHECK(2.0f * cogRowHalf(COG_TAB_3D) <= COG_3D_ROW_STEP);
+    CHECK(cogRowV(COG_TAB_3D, COG_ROW3D_COUNT - 1) + cogRowHalf(COG_TAB_3D) < COG_RESET_T);
+    CHECK(cogRowV(COG_TAB_3D, 0) - cogRowHalf(COG_TAB_3D) >= COG_TAB_BAR_B);
     // The other tabs keep the rows they always had
-    CHECK_NEAR(cogRowV(COG_TAB_3D, 3), COG_ROW_V0 + 3 * COG_ROW_STEP, 1e-6);
     CHECK_NEAR(cogRowV(COG_TAB_COUNT, 2), COG_ROW_V0 + 2 * COG_ROW_STEP, 1e-6);
-    CHECK_NEAR(cogCellHalf(COG_TAB_3D), COG_CELL_HALF, 1e-6);
+    CHECK_NEAR(cogCellHalf(COG_TAB_COUNT), COG_CELL_HALF, 1e-6);
     // The Picture tab is the fourth, with the screen tab's spacing, and its
     // last row's band ends well clear of the reset button
     CHECK(COG_TAB_PICTURE == 3 && COG_TAB_ABOUT == 4 && COG_TAB_COUNT == 5);

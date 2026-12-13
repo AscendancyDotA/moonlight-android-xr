@@ -623,6 +623,21 @@ Java_com_limelight_binding_video_XrRenderer_nativeSetDepthRate(JNIEnv* env, jobj
           ctx->depthGov.cap, perSecond);
 }
 
+// The 3D tab's rate row, or Java's rate governor on Auto: a new cap, live.
+// Also what the detail governor's undo of a cut goes back to from now on.
+// Frame loop.
+JNIEXPORT void JNICALL
+Java_com_limelight_binding_video_XrRenderer_nativeSetDepthRateLive(JNIEnv* env, jobject thiz,
+                                                                   jlong handle, jint perSecond,
+                                                                   jboolean byAuto) {
+    XrCtx* ctx = (XrCtx*)(intptr_t)handle;
+    if (ctx == NULL) {
+        return;
+    }
+    ctx->depthRateSetting = perSecond;
+    setDepthRate(ctx, perSecond, byAuto ? "auto" : "the 3D tab");
+}
+
 // The detail governor in Java took a step down in the model's size instead,
 // so the depth rate goes back to the setting, the cut it made undone and its
 // recovery wait forgotten. A runtime throttle is the runtime's, and stays.

@@ -45,7 +45,7 @@ public final class DepthDetailGovernor {
 
     private int detail;
     private int lowest = DepthDetail.LOW;
-    private int highest = DepthDetail.ULTRA;
+    private int highest = DepthDetail.NATIVE;
     private int shortWindows;
     private long headroomSinceMs = -1;
     private long changedMs = Long.MIN_VALUE / 2;
@@ -71,6 +71,19 @@ public final class DepthDetailGovernor {
         return upWaitMs;
     }
 
+    /** Whether there is a step under this one left to go to. */
+    public boolean canStepDown() {
+        return detail > lowest;
+    }
+
+    /**
+     * Whether a step up is coming: there is one left, and the last window had
+     * the headroom for it, so the wait towards it is running.
+     */
+    public boolean climbing() {
+        return detail < highest && headroomSinceMs >= 0;
+    }
+
     /** Whether the last DOWN was the native governor's rate cut being taken back. */
     public boolean lastDownForRate() {
         return lastDownForRate;
@@ -87,6 +100,22 @@ public final class DepthDetailGovernor {
         else if (step <= lowest && step < highest) {
             lowest = step + 1;
         }
+        int before = detail;
+        detail = clampStep(detail);
+        if (detail != before) {
+            changed(nowMs);
+        }
+    }
+
+    /**
+     * The highest step Auto may climb to, for the steps the detail guard
+     * keeps out. Never under the lowest.
+     */
+    public void capAt(int top, long nowMs) {
+        if (top < lowest || top >= highest) {
+            return;
+        }
+        highest = top;
         int before = detail;
         detail = clampStep(detail);
         if (detail != before) {

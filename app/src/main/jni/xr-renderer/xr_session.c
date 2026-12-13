@@ -938,6 +938,12 @@ Java_com_limelight_binding_video_XrRenderer_nativeInit(JNIEnv* env, jobject thiz
     ctx->perfLevel = PERF_LEVEL_SUSTAINED_HIGH;
     // Until Java hands over the preference
     ctx->depthRateSetting = DEPTH_RATE_DEFAULT;
+    ctx->depthRateCell = -1;
+    ctx->kbScale = 1.0f;
+    ctx->kbPlaceMode = KB_PLACE_TETHERED;
+    ctx->kb2HoverKey = -1;
+    ctx->kb2RepeatKey = -1;
+    ctx->kb2PendingKey = -1;
     depthGovernorStart(&ctx->depthGov, DEPTH_RATE_DEFAULT);
     ctx->stereoMode = stereoMode;
     // Every session with stereo starts with it on, and the switch only lasts

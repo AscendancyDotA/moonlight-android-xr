@@ -1,6 +1,7 @@
 package com.limelight.binding.video;
 
 import java.nio.ByteBuffer;
+import java.util.Arrays;
 
 /**
  * Finds black bars around the picture: a 4:3 show pillarboxed in a 16:9
@@ -11,33 +12,62 @@ import java.nio.ByteBuffer;
  * A row or column is bar when almost all of it is near black: its mean luma
  * under BAR_MEAN and no more than BAR_BRIGHT_SHARE of it brighter than
  * BAR_BRIGHT, so a channel logo in a bar or a bit of noise does not end it.
+ * A flat dark grey line, every texel within GREY_SPREAD of the others and
+ * the mean under GREY_MEAN, is bar too, which is what a player or a captured
+ * panel letterboxes with when it does not use black.
+ *
+ * Scanning in from an edge, a run of up to GAP_SHARE of the axis that is not
+ * bar but mostly dark (subtitles or a logo sitting in a letterbox bar) does
+ * not end the bar, as long as bar goes on behind it.
+ *
  * Bars come in pairs, so each axis takes the smaller of its two, which never
- * cuts picture off a frame that is dark down one side only. Bars under
- * MIN_BAR are none, and a frame that is bar end to end (a fade, a black
- * screen) says nothing and changes nothing.
+ * cuts picture off a frame that is dark down one side only. A side may go
+ * further than its pair, up to its own bar, only where the bar ends on a hard
+ * edge, a line of picture with at least EDGE_SHARE of it bright: a page or a
+ * browser with its own chrome along one edge letterboxes its video on one
+ * side only, while a dark scene fades into its edge. Bars under MIN_BAR are
+ * none, and a frame that is bar end to end (a fade, a black screen) says
+ * nothing and changes nothing.
  *
  * Steady across samples, one every two seconds or so: a crop that grows has
  * to be seen GROW_SAMPLES times in a row, within a texel, and the smallest of
  * those is taken, so a dark scene does not eat into the picture; a crop that
  * shrinks, picture where the bar was, goes after SHRINK_SAMPLES, since then
- * picture is being hidden.
+ * picture is being hidden. A side whose applied bar is still all bar in the
+ * sample is not shrinking, even when its edge has gone soft for a moment.
  */
 public final class BlackBarDetector {
 
     static final int BAR_MEAN = 24;
     static final int BAR_BRIGHT = 48;
     static final float BAR_BRIGHT_SHARE = 0.03f;
+    static final int GREY_MEAN = 64;
+    static final int GREY_SPREAD = 10;
+    static final float GAP_SHARE = 0.08f;
+    // A gap line needs this much of it dark to be a caption on a bar
+    static final float GAP_DARK_SHARE = 0.6f;
+    static final float EDGE_SHARE = 0.5f;
     static final float MIN_BAR = 0.02f;
     static final int GROW_SAMPLES = 3;
     static final int SHRINK_SAMPLES = 2;
 
-    // In the sample's texels, per axis: the applied bars, and the candidate
-    // waiting to be applied with how often it has been seen
-    private int appliedV;
-    private int appliedH;
-    private int candV = -1;
-    private int candH = -1;
+    static final int TOP = 0;
+    static final int BOTTOM = 1;
+    static final int LEFT = 2;
+    static final int RIGHT = 3;
+
+    private static final int LINE_PICTURE = 0;
+    private static final int LINE_BAR = 1;
+    private static final int LINE_DARK = 2;
+
+    // In the sample's texels, per side (TOP, BOTTOM, LEFT, RIGHT): the
+    // applied bars, and the candidate waiting to be applied with how often
+    // it has been seen
+    private final int[] applied = new int[4];
+    private int[] cand;
     private int seen;
+    // The last sample's own bars per side, before pairing
+    private int[] lastRaw = new int[4];
     private final int width;
     private final int height;
 
@@ -51,56 +81,141 @@ public final class BlackBarDetector {
         return (r * 54 + g * 183 + b * 19) >> 8;
     }
 
+    // What each line of one axis is, bar, dark or picture, and whether it
+    // would make a hard edge for a bar ending on it
+    private static final class Lines {
+        final int[] kind;
+        final boolean[] hard;
+
+        Lines(int n) {
+            kind = new int[n];
+            hard = new boolean[n];
+        }
+    }
+
+    private static Lines classify(int n, int len, int[] sum, int[] bright, int[] dark, int[] min,
+                                  int[] max) {
+        Lines lines = new Lines(n);
+        for (int i = 0; i < n; i++) {
+            boolean black = sum[i] < BAR_MEAN * len && bright[i] <= BAR_BRIGHT_SHARE * len;
+            boolean grey = sum[i] < GREY_MEAN * len && max[i] - min[i] <= GREY_SPREAD;
+            if (black || grey) {
+                lines.kind[i] = LINE_BAR;
+            }
+            else if (dark[i] >= GAP_DARK_SHARE * len) {
+                lines.kind[i] = LINE_DARK;
+            }
+            else {
+                lines.kind[i] = LINE_PICTURE;
+            }
+            lines.hard[i] = bright[i] >= EDGE_SHARE * len;
+        }
+        return lines;
+    }
+
+    // Bar lines in from one end, stepping from start by step, crossing short
+    // dark gaps with bar behind them. edge[0] says whether the line the bar
+    // stops on is a hard edge.
+    private static int run(Lines lines, int start, int step, int n, boolean[] edge) {
+        int gapMax = Math.max(1, (int)(GAP_SHARE * n));
+        int count = 0;
+        int i = start;
+        while (count < n) {
+            if (lines.kind[i] == LINE_BAR) {
+                count++;
+                i += step;
+                continue;
+            }
+            // A gap of dark lines, only once a bar has started, with bar
+            // behind it inside the most a gap may be
+            int g = 0;
+            int j = i;
+            while (count > 0 && g < gapMax && count + g < n && lines.kind[j] == LINE_DARK) {
+                g++;
+                j += step;
+            }
+            if (g > 0 && count + g < n && lines.kind[j] == LINE_BAR) {
+                count += g;
+                i = j;
+                continue;
+            }
+            break;
+        }
+        edge[0] = count < n && lines.hard[start + step * count];
+        return count;
+    }
+
     /**
-     * The bars this one sample shows, as {vertical, horizontal}: texels off
-     * the top and the bottom each, and off the left and the right each. Null
+     * The bars this one sample shows, per side, TOP, BOTTOM, LEFT, RIGHT, in
+     * texels: paired, or a side's own where it ends on a hard edge. Null
      * when the frame is bar end to end.
      */
     int[] measure(ByteBuffer rgba) {
-        int[] rowMean = new int[height];
-        int[] colMean = new int[width];
-        int[] rowBright = new int[height];
-        int[] colBright = new int[width];
+        int[] rowSum = new int[height], colSum = new int[width];
+        int[] rowBright = new int[height], colBright = new int[width];
+        int[] rowDark = new int[height], colDark = new int[width];
+        int[] rowMin = new int[height], colMin = new int[width];
+        int[] rowMax = new int[height], colMax = new int[width];
+        Arrays.fill(rowMin, 255);
+        Arrays.fill(colMin, 255);
         int base = rgba.position();
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
                 int i = base + (y * width + x) * 4;
                 int l = luma(rgba.get(i) & 0xFF, rgba.get(i + 1) & 0xFF, rgba.get(i + 2) & 0xFF);
-                rowMean[y] += l;
-                colMean[x] += l;
+                rowSum[y] += l;
+                colSum[x] += l;
                 if (l > BAR_BRIGHT) {
                     rowBright[y]++;
                     colBright[x]++;
                 }
+                else {
+                    rowDark[y]++;
+                    colDark[x]++;
+                }
+                if (l < rowMin[y]) rowMin[y] = l;
+                if (l > rowMax[y]) rowMax[y] = l;
+                if (l < colMin[x]) colMin[x] = l;
+                if (l > colMax[x]) colMax[x] = l;
             }
         }
-        boolean[] rowBar = new boolean[height];
-        boolean[] colBar = new boolean[width];
+        Lines rows = classify(height, width, rowSum, rowBright, rowDark, rowMin, rowMax);
+        Lines cols = classify(width, height, colSum, colBright, colDark, colMin, colMax);
         int rowsBar = 0;
         for (int y = 0; y < height; y++) {
-            rowBar[y] = rowMean[y] < BAR_MEAN * width && rowBright[y] <= BAR_BRIGHT_SHARE * width;
-            rowsBar += rowBar[y] ? 1 : 0;
-        }
-        for (int x = 0; x < width; x++) {
-            colBar[x] = colMean[x] < BAR_MEAN * height
-                    && colBright[x] <= BAR_BRIGHT_SHARE * height;
+            rowsBar += rows.kind[y] == LINE_BAR ? 1 : 0;
         }
         if (rowsBar == height) {
             return null;
         }
-        int top = 0, bottom = 0, left = 0, right = 0;
-        while (top < height && rowBar[top]) top++;
-        while (bottom < height && rowBar[height - 1 - bottom]) bottom++;
-        while (left < width && colBar[left]) left++;
-        while (right < width && colBar[width - 1 - right]) right++;
-        int v = Math.min(top, bottom);
-        int h = Math.min(left, right);
-        if (v < MIN_BAR * height) v = 0;
-        if (h < MIN_BAR * width) h = 0;
-        // Never more than the crop allows, which keeps a tenth of each axis
-        v = Math.min(v, (int)(height * 0.45f));
-        h = Math.min(h, (int)(width * 0.45f));
-        return new int[] { v, h };
+        boolean[] edge = new boolean[1];
+        int[] raw = new int[4];
+        boolean[] hard = new boolean[4];
+        raw[TOP] = run(rows, 0, 1, height, edge);
+        hard[TOP] = edge[0];
+        raw[BOTTOM] = run(rows, height - 1, -1, height, edge);
+        hard[BOTTOM] = edge[0];
+        raw[LEFT] = run(cols, 0, 1, width, edge);
+        hard[LEFT] = edge[0];
+        raw[RIGHT] = run(cols, width - 1, -1, width, edge);
+        hard[RIGHT] = edge[0];
+        lastRaw = raw;
+
+        int[] out = new int[4];
+        pairAxis(raw, hard, TOP, BOTTOM, height, out);
+        pairAxis(raw, hard, LEFT, RIGHT, width, out);
+        return out;
+    }
+
+    private static void pairAxis(int[] raw, boolean[] hard, int a, int b, int n, int[] out) {
+        int pair = Math.min(raw[a], raw[b]);
+        float min = MIN_BAR * n;
+        int cap = (int)(n * 0.45f);
+        for (int s : new int[] { a, b }) {
+            int v = hard[s] && raw[s] >= min ? raw[s] : pair;
+            // Never more than the crop allows, which keeps a tenth of each axis
+            out[s] = v < min ? 0 : Math.min(v, cap);
+        }
     }
 
     /**
@@ -113,46 +228,60 @@ public final class BlackBarDetector {
             seen = 0;
             return false;
         }
-        int v = m[0], h = m[1];
-        boolean shrink = v < appliedV || h < appliedH;
-        boolean same = v == appliedV && h == appliedH;
+        // A side whose applied bar is still all bar keeps it
+        for (int s = 0; s < 4; s++) {
+            if (m[s] < applied[s] && lastRaw[s] >= applied[s]) {
+                m[s] = applied[s];
+            }
+        }
+        boolean shrink = false;
+        boolean same = true;
+        for (int s = 0; s < 4; s++) {
+            shrink |= m[s] < applied[s];
+            same &= m[s] == applied[s];
+        }
         if (same) {
             seen = 0;
-            candV = candH = -1;
+            cand = null;
             return false;
         }
-        boolean close = candV >= 0 && Math.abs(v - candV) <= 1 && Math.abs(h - candH) <= 1;
+        boolean close = cand != null;
+        for (int s = 0; close && s < 4; s++) {
+            close = Math.abs(m[s] - cand[s]) <= 1;
+        }
         if (close) {
             // The smallest bars seen while the candidate held
-            candV = Math.min(candV, v);
-            candH = Math.min(candH, h);
+            for (int s = 0; s < 4; s++) {
+                cand[s] = Math.min(cand[s], m[s]);
+            }
             seen++;
         }
         else {
-            candV = v;
-            candH = h;
+            cand = m.clone();
             seen = 1;
         }
         if (seen < (shrink ? SHRINK_SAMPLES : GROW_SAMPLES)) {
             return false;
         }
-        appliedV = candV;
-        appliedH = candH;
-        candV = candH = -1;
+        System.arraycopy(cand, 0, applied, 0, 4);
+        cand = null;
         seen = 0;
         return true;
     }
 
     /** The applied bars as a crop: left, top, right, bottom, fractions of the frame. */
     public float[] bars() {
-        float fv = appliedV / (float)height;
-        float fh = appliedH / (float)width;
-        return new float[] { fh, fv, fh, fv };
+        return new float[] {
+            applied[LEFT] / (float)width,
+            applied[TOP] / (float)height,
+            applied[RIGHT] / (float)width,
+            applied[BOTTOM] / (float)height,
+        };
     }
 
     public void reset() {
-        appliedV = appliedH = 0;
-        candV = candH = -1;
+        Arrays.fill(applied, 0);
+        cand = null;
         seen = 0;
     }
 }

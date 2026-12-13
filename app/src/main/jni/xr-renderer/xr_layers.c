@@ -111,8 +111,13 @@ typedef struct {
                                     ? COG_DISPLAY_SLIDER_ROW + 1 : COG_SCREEN_ROW_COUNT];
     XrCompositionLayerQuad kbPanel;
     XrCompositionLayerQuad kbMark;
+    XrCompositionLayerQuad kbMark2;
+    XrCompositionLayerQuad kbHandle;
+    XrCompositionLayerQuad kbPin;
     XrCompositionLayerQuad beam;
     XrCompositionLayerQuad dot;
+    XrCompositionLayerQuad beam2;
+    XrCompositionLayerQuad dot2;
     // The controller models, over the picture and the panels and under the
     // beam and the dot
     XrCompositionLayerProjection models;
@@ -1100,6 +1105,51 @@ static void addKeyboardLayers(XrCtx* ctx, const FrameView* view, FrameLayers* la
                       (r[3] - r[1]) * ctx->kbH * grow);
             pushLayer(ctx, layers, &layers->kbMark);
         }
+        // The second hand's key, ringed the same way
+        if (ctx->outlineReady && ctx->kb2HoverKey >= 0
+                && ctx->kb2HoverKey < ctx->kbKeyCount[ctx->kbState]
+                && ctx->kb2HoverKey != ctx->kbHoverKey) {
+            const float* r = &ctx->kbKeyRects[ctx->kbState][ctx->kb2HoverKey * 4];
+            Vec3 local;
+            local.x = ((r[0] + r[2]) * 0.5f - 0.5f) * ctx->kbW;
+            local.y = (0.5f - (r[1] + r[3]) * 0.5f) * ctx->kbH;
+            local.z = 0.004f;
+            float grow = ctx->kb2KeyDown ? 1.12f : 1.0f;
+            quadLayer(&layers->kbMark2, fadeNext(ctx, layers, FADE_KB, 0, level),
+                      XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT,
+                      ctx->outlineSwapchain, OUTLINE_TEX, OUTLINE_TEX, view->space,
+                      poseOffset(ctx->kbPose, local), (r[2] - r[0]) * ctx->kbW * grow,
+                      (r[3] - r[1]) * ctx->kbH * grow);
+            pushLayer(ctx, layers, &layers->kbMark2);
+        }
+        // The corner handle past the bottom right corner, the screen's own
+        // bracket art turned to face out of it, and the pin past the bottom
+        // left one, a ring, larger while the keyboard is free. Both swell
+        // under the ray or while held.
+        float side = kbHandleSide(ctx->kbH);
+        if (ctx->handleArtReady) {
+            Vec3 local = kbHandleLocal(ctx->kbW, ctx->kbH);
+            float grow = ctx->kbHandleHot || ctx->kbGrab == 2 ? 1.25f : 1.0f;
+            quadLayer(&layers->kbHandle, fadeNext(ctx, layers, FADE_KB, 0, level),
+                      XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT,
+                      ctx->cornerSwapchain, CORNER_TEX_W, CORNER_TEX_H, view->space,
+                      poseOffset(ctx->kbPose, local), side * grow, side * grow);
+            // The art is a top left bracket; half a turn makes it bottom right
+            XrQuaternionf half = { 0.0f, 0.0f, 1.0f, 0.0f };
+            layers->kbHandle.pose.orientation = quatNorm(quatMul(ctx->kbPose.orientation, half));
+            pushLayer(ctx, layers, &layers->kbHandle);
+        }
+        if (ctx->outlineReady) {
+            Vec3 local = kbHandleLocal(ctx->kbW, ctx->kbH);
+            local.x = -local.x;
+            float size = side * (ctx->kbPlaceMode == KB_PLACE_FREE ? 0.9f : 0.6f)
+                    * (ctx->kbPinHot ? 1.25f : 1.0f);
+            quadLayer(&layers->kbPin, fadeNext(ctx, layers, FADE_KB, 0, level),
+                      XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT,
+                      ctx->outlineSwapchain, OUTLINE_TEX, OUTLINE_TEX, view->space,
+                      poseOffset(ctx->kbPose, local), size, size);
+            pushLayer(ctx, layers, &layers->kbPin);
+        }
     }
 }
 
@@ -1134,26 +1184,15 @@ static void addModelLayer(XrCtx* ctx, FrameLayers* layers) {
     pushLayer(ctx, layers, models);
 }
 
-// The laser and the cursor at the end of it
-static void addPointerLayers(XrCtx* ctx, const FrameView* view, FrameLayers* layers) {
-    // The beam goes when the ray is switched off, the hands' as well, unless
-    // a panel is up. Only the beam: the dot stays where the ray lands.
-    int beamShown = rayDrawn(ctx->raySetting, ctx->rayFlipped, panelUp(ctx));
-    if (beamShown != ctx->rayDrawnSaid) {
-        if (ctx->rayDrawnSaid >= 0 || !beamShown) {
-            LOGI("ray %s", beamShown ? (raySwitchOn(ctx->raySetting, ctx->rayFlipped)
-                                        ? "drawn" : "drawn while a panel is up")
-                                     : "hidden, the dot stays");
-        }
-        ctx->rayDrawnSaid = beamShown;
-    }
-
-    // Laser and cursor, submitted last so they sit over the picture. Two
-    // quad layers, so this costs no drawing at all: the art was uploaded
-    // once and the compositor places it from these poses.
-    if (ctx->beamVisible && !ctx->beamGaze && ctx->pointerArtReady) {
-        Vec3 start = { ctx->beamStart.x, ctx->beamStart.y, ctx->beamStart.z };
-        Vec3 end = { ctx->beamEnd.x, ctx->beamEnd.y, ctx->beamEnd.z };
+// One laser and the cursor at its end. Two quad layers, so this costs no
+// drawing at all: the art was uploaded once and the compositor places it
+// from these poses.
+static void addBeam(XrCtx* ctx, const FrameView* view, FrameLayers* layers, XrVector3f startP,
+                    XrVector3f endP, int free, int beamShown, XrCompositionLayerQuad* beamLayer,
+                    XrCompositionLayerQuad* dotLayer) {
+    if (ctx->pointerArtReady) {
+        Vec3 start = { startP.x, startP.y, startP.z };
+        Vec3 end = { endP.x, endP.y, endP.z };
         Vec3 head = { ctx->headPos.x, ctx->headPos.y, ctx->headPos.z };
         Vec3 along = vecSub(end, start);
         float length = sqrtf(along.x * along.x + along.y * along.y + along.z * along.z);
@@ -1186,17 +1225,17 @@ static void addPointerLayers(XrCtx* ctx, const FrameView* view, FrameLayers* lay
             XrPosef beamPose = { quatFromBasis(beamX, beamY, beamZ),
                                  { mid.x, mid.y, mid.z } };
 
-            quadLayer(&layers->beam, NULL, XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT,
+            quadLayer(beamLayer, NULL, XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT,
                       ctx->pointerSwapchain, PTR_TEX_W, PTR_BEAM_H, view->space, beamPose,
                       ctx->beamWidth, length);
-            pushLayer(ctx, layers, &layers->beam);
+            pushLayer(ctx, layers, beamLayer);
         }
 
         // Cursor sits just off the surface facing the viewer, which works
         // on the cylinder as well as the flat screen. Independent of the
         // ribbon: a gaze has a cursor and no ray, a ray aimed at nothing
         // has no cursor.
-        if (!ctx->beamFree) {
+        if (!free) {
             // As wide as the distance asks, so it looks the same size near or far
             Vec3 toHead = vecSub(head, end);
             float away = sqrtf(vecDot(toHead, toHead));
@@ -1213,13 +1252,39 @@ static void addPointerLayers(XrCtx* ctx, const FrameView* view, FrameLayers* lay
                                 { end.x + dotZ.x * 0.012f, end.y + dotZ.y * 0.012f,
                                   end.z + dotZ.z * 0.012f } };
 
-            quadLayer(&layers->dot, NULL, XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT,
+            quadLayer(dotLayer, NULL, XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT,
                       ctx->pointerSwapchain, PTR_TEX_W, PTR_DOT_H, view->space, dotPose,
                       dotSize, dotSize);
             // The dot is the strip under the beam in the swapchain they share
-            layers->dot.subImage.imageRect.offset.y = PTR_BEAM_H;
-            pushLayer(ctx, layers, &layers->dot);
+            dotLayer->subImage.imageRect.offset.y = PTR_BEAM_H;
+            pushLayer(ctx, layers, dotLayer);
         }
+    }
+}
+
+// The laser and the cursor at the end of it
+static void addPointerLayers(XrCtx* ctx, const FrameView* view, FrameLayers* layers) {
+    // The beam goes when the ray is switched off, the hands' as well, unless
+    // a panel is up. Only the beam: the dot stays where the ray lands.
+    int beamShown = rayDrawn(ctx->raySetting, ctx->rayFlipped, panelUp(ctx));
+    if (beamShown != ctx->rayDrawnSaid) {
+        if (ctx->rayDrawnSaid >= 0 || !beamShown) {
+            LOGI("ray %s", beamShown ? (raySwitchOn(ctx->raySetting, ctx->rayFlipped)
+                                        ? "drawn" : "drawn while a panel is up")
+                                     : "hidden, the dot stays");
+        }
+        ctx->rayDrawnSaid = beamShown;
+    }
+
+    // Laser and cursor, submitted last so they sit over the picture: the
+    // pointing hand's, and the second hand's on the keyboard while it types
+    if (ctx->beamVisible && !ctx->beamGaze) {
+        addBeam(ctx, view, layers, ctx->beamStart, ctx->beamEnd, ctx->beamFree, beamShown,
+                &layers->beam, &layers->dot);
+    }
+    if (ctx->beam2Visible) {
+        addBeam(ctx, view, layers, ctx->beam2Start, ctx->beam2End, 0, beamShown,
+                &layers->beam2, &layers->dot2);
     }
 }
 
@@ -1638,8 +1703,26 @@ Java_com_limelight_binding_video_XrRenderer_nativeEndFrame(JNIEnv* env, jobject 
     if (layers.count > (uint32_t)ctx->maxLayerCount) {
         dropLayer(&layers, &layers.toast);
     }
+    // The keyboard's pin and the second hand's ring and ray come next: the
+    // keys still type and the handle still resizes without them
+    if (layers.count > (uint32_t)ctx->maxLayerCount) {
+        dropLayer(&layers, &layers.kbPin);
+    }
+    if (layers.count > (uint32_t)ctx->maxLayerCount) {
+        dropLayer(&layers, &layers.beam2);
+    }
+    if (layers.count > (uint32_t)ctx->maxLayerCount) {
+        dropLayer(&layers, &layers.dot2);
+    }
+    if (layers.count > (uint32_t)ctx->maxLayerCount) {
+        dropLayer(&layers, &layers.kbMark2);
+    }
     if (layers.count > (uint32_t)ctx->maxLayerCount) {
         dropLayer(&layers, &layers.models);
+    }
+    // The corner handle still resizes where it is not drawn
+    if (layers.count > (uint32_t)ctx->maxLayerCount) {
+        dropLayer(&layers, &layers.kbHandle);
     }
     if (layers.count > (uint32_t)ctx->maxLayerCount) {
         dropLayer(&layers, &layers.cogMark[COG_OPTION_COUNT]);

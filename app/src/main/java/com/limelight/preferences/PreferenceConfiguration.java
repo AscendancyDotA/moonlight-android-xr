@@ -136,7 +136,12 @@ public class PreferenceConfiguration {
     private static final String VR_DEPTH_DEBUG_PREF_STRING = "checkbox_vr_depth_debug";
     // Depth maps a second. The key is the old cadence's, every Nth frame,
     // whose stored value is moved to a rate once (moveCadenceToDepthRate).
-    static final String VR_DEPTH_RATE_PREF_STRING = "seekbar_vr_inference_cadence";
+    public static final String VR_DEPTH_RATE_PREF_STRING = "seekbar_vr_inference_cadence";
+    // The 3D tab's Auto on the depth rate row, which then picks the rate itself
+    public static final String VR_DEPTH_RATE_AUTO_PREF_STRING = "checkbox_vr_depth_rate_auto";
+    // A Quest capture's pointer and keys to the captured app, through the
+    // accessibility service
+    public static final String VR_CAPTURE_INPUT_PREF_STRING = "checkbox_vr_capture_input";
     public static final String VR_CONVERGENCE_PREF_STRING = "seekbar_vr_convergence";
     private static final String VR_DEPTH_SCALE_PREF_STRING = "seekbar_vr_depth_scale";
     public static final String VR_AMBILIGHT_PREF_STRING = "checkbox_vr_ambilight";
@@ -382,6 +387,8 @@ public class PreferenceConfiguration {
     // DepthDetail's and XrCrop's numbers, and the custom crop's four edges
     // in percent, left, top, right, bottom
     public int vrDepthDetail;
+    public boolean vrDepthRateAuto;
+    public boolean vrCaptureInput;
     public int vrCropMode;
     public int[] vrCropCustom;
     // Whether a removed headset holds the stream for a minute, see XrDoffGrace
@@ -1479,6 +1486,8 @@ public class PreferenceConfiguration {
         config.vrStereoSeparation = storedSeparation(prefs, config.vrDepthModel);
         config.vrDepthDebug = prefs.getBoolean(VR_DEPTH_DEBUG_PREF_STRING, DEFAULT_VR_DEPTH_DEBUG);
         config.vrDepthRate = storedDepthRate(prefs, isXr2Gen1Headset());
+        config.vrDepthRateAuto = prefs.getBoolean(VR_DEPTH_RATE_AUTO_PREF_STRING, false);
+        config.vrCaptureInput = prefs.getBoolean(VR_CAPTURE_INPUT_PREF_STRING, true);
         config.vrConvergence = storedConvergence(prefs, config.vrDepthModel);
         config.vrDepthScale = prefs.getInt(VR_DEPTH_SCALE_PREF_STRING, DEFAULT_VR_DEPTH_SCALE);
         config.vrAmbilight = prefs.getBoolean(VR_AMBILIGHT_PREF_STRING, DEFAULT_VR_AMBILIGHT);

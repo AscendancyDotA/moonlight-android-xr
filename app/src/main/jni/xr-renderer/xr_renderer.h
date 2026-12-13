@@ -40,6 +40,7 @@
 #include "xr_depthmap.h"
 #include "xr_boundary.h"
 #include "xr_crop.h"
+#include "xr_kbplace.h"
 
 // XR_META_boundary_visibility arrived in the Khronos headers after the 1.1.49
 // loader this app builds against, so its few definitions are spelled out here
@@ -1089,6 +1090,8 @@ typedef struct {
     int depthDetailCell;
     int depthDetailLive;
     int cropModeCell;
+    // The 3D tab's rate cell in force, -1 for a rate none of them is
+    int depthRateCell;
     GLuint barsProgram;
     GLint barsTexMatrixUniform;
     GLuint barsTexture;
@@ -1606,6 +1609,38 @@ typedef struct {
     // its own: the screen can be moved while it is up
     XrPosef kbPose;
     float kbW, kbH;
+    // Where the keyboard hangs (xr_kbplace.h): on the picture at an offset
+    // in its frame and a scale of the width it opens at, or free at a pose
+    // of its own and a width in metres. Each set once grabbed, else the
+    // place under the picture it always opened at.
+    int kbPlaceMode;
+    int kbTetherValid;
+    XrPosef kbTetherLocal;
+    float kbScale;
+    int kbFreeValid;
+    XrPosef kbFreePose;
+    float kbFreeUnit;
+    int kbPlaceDirty;
+    // A grab of the keyboard: 1 moving it by its keys with the grip, 2
+    // resizing it by the corner handle, 0 none
+    int kbGrab;
+    int kbGrabHand;
+    int kbGrabByTrigger;
+    XrPosef kbGrabAim;
+    XrPosef kbGrabPose;
+    float kbGrabW, kbGrabH, kbGrabScale, kbGrabUnit;
+    int kbHandleHot;
+    int kbPinHot;
+    // The second hand on the keys, the one not doing the pointing: the key
+    // under it, whether it is held, its repeat, and its ray
+    int kb2HoverKey;
+    int kb2KeyDown;
+    int kb2RepeatKey;
+    int64_t kb2RepeatNs;
+    int kb2PendingKey;
+    int beam2Visible;
+    XrVector3f beam2Start;
+    XrVector3f beam2End;
 
     // Every face of every button along the bar, a cell each in one texture
     // (BTN_CELL_ in xr_layout.h), and a copy of the whole of it here, so a
@@ -1832,6 +1867,10 @@ float screenRoll(XrCtx* ctx);
 XrPosef pickerPose(XrCtx* ctx, float* outWidth, float* outHeight);
 XrPosef cogPanelPose(XrCtx* ctx, float* outWidth, float* outHeight);
 XrPosef kbPanelPose(XrCtx* ctx, float* outWidth, float* outHeight);
+float kbDefaultUnit(XrCtx* ctx);
+float kbUnitWidth(XrCtx* ctx);
+void kbStorePlacement(XrCtx* ctx);
+void kbSetPlaceMode(XrCtx* ctx, int mode);
 int kbKeyAt(XrCtx* ctx, float u, float v);
 int headAimCanAct(XrCtx* ctx);
 void setHeadAimOn(XrCtx* ctx, int on, const char* from);
