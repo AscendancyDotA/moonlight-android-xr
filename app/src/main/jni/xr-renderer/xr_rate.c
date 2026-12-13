@@ -194,18 +194,31 @@ int rateSettled(int settled, int focusedFrame, float asked, int confirmed) {
     return focusedFrame && (!(asked > 0.0f) || confirmed);
 }
 
-int depthRateClamp(int perSecond) {
-    return perSecond < DEPTH_RATE_MIN ? DEPTH_RATE_MIN
+float depthRateClamp(float perSecond) {
+    // NaN reads as the floor
+    return !(perSecond >= DEPTH_RATE_MIN) ? DEPTH_RATE_MIN
             : perSecond > DEPTH_RATE_MAX ? DEPTH_RATE_MAX : perSecond;
 }
 
-int depthGateDue(DepthGate* g, int64_t nowNs, int perSecond) {
+float depthRateHalf(float perSecond) {
+    return perSecond >= 2.0f ? floorf(perSecond / 2.0f) : perSecond / 2.0f;
+}
+
+// A rate's period, ns
+static int64_t depthPeriodNs(float perSecond) {
+    return (int64_t)(1e9 / (double)perSecond + 0.5);
+}
+
+int depthGateDue(DepthGate* g, int64_t nowNs, float perSecond) {
     int64_t gap = g->lastNs != 0 ? nowNs - g->lastNs : 0;
     g->lastNs = nowNs;
-    if (perSecond <= 0) {
+    if (!(perSecond > 0.0f)) {
         return 0;
     }
-    int64_t period = 1000000000LL / perSecond;
+    // Asked only with a new frame in hand, so a rate past the frame rate
+    // takes every frame and no more: as fast as the pipeline goes, never a
+    // capture without a frame
+    int64_t period = depthPeriodNs(perSecond);
     // Taken a little early when this frame is nearer the due time than the
     // next one is likely to be, so a frame landing just short of it is not
     // passed over for one a whole frame late
@@ -218,12 +231,12 @@ int depthGateDue(DepthGate* g, int64_t nowNs, int perSecond) {
     return 1;
 }
 
-void depthGateTaken(DepthGate* g, int64_t nowNs, int perSecond) {
+void depthGateTaken(DepthGate* g, int64_t nowNs, float perSecond) {
     g->lastNs = nowNs;
-    g->dueNs = perSecond > 0 ? nowNs + 1000000000LL / perSecond : 0;
+    g->dueNs = perSecond > 0.0f ? nowNs + depthPeriodNs(perSecond) : 0;
 }
 
-void depthGovernorStart(DepthGovernor* g, int cap) {
+void depthGovernorStart(DepthGovernor* g, float cap) {
     g->cap = depthRateClamp(cap);
     g->target = g->cap;
     g->cutNs = 0;
@@ -235,7 +248,7 @@ void depthGovernorStart(DepthGovernor* g, int cap) {
     g->cappedSaid = 0;
 }
 
-int depthGovernorSetCap(DepthGovernor* g, int cap) {
+int depthGovernorSetCap(DepthGovernor* g, float cap) {
     if (depthRateClamp(cap) == g->cap) {
         return 0;
     }
@@ -246,11 +259,17 @@ int depthGovernorSetCap(DepthGovernor* g, int cap) {
     return 1;
 }
 
-int depthGovernorCeiling(const DepthGovernor* g) {
-    if (g->failedTarget <= 0) {
+float depthGovernorFloor(const DepthGovernor* g) {
+    return g->cap < DEPTH_CUT_FLOOR ? g->cap : DEPTH_CUT_FLOOR;
+}
+
+float depthGovernorCeiling(const DepthGovernor* g) {
+    if (g->failedTarget <= 0.0f) {
         return g->cap;
     }
-    int half = g->failedTarget / 2 < DEPTH_RATE_MIN ? DEPTH_RATE_MIN : g->failedTarget / 2;
+    float lowest = depthGovernorFloor(g);
+    float half = depthRateHalf(g->failedTarget);
+    half = half < lowest ? lowest : half;
     return half < g->cap ? half : g->cap;
 }
 
@@ -263,10 +282,12 @@ static int depthCut(DepthGovernor* g, int64_t nowNs) {
     if (g->cutNs != 0 && nowNs - g->cutNs < DEPTH_HOLD_NS) {
         return DEPTH_MOVE_HOLDING;
     }
-    if (g->target <= DEPTH_RATE_MIN) {
+    float lowest = depthGovernorFloor(g);
+    if (g->target <= lowest) {
         return DEPTH_MOVE_DISPLAY;
     }
-    g->target = g->target / 2 < DEPTH_RATE_MIN ? DEPTH_RATE_MIN : g->target / 2;
+    float half = depthRateHalf(g->target);
+    g->target = half < lowest ? lowest : half;
     g->cutNs = nowNs;
     g->cappedSaid = 0;
     return DEPTH_MOVE_CUT;
@@ -293,7 +314,7 @@ static int depthHeld(DepthGovernor* g, int64_t nowNs, int live) {
     if (nowNs - g->heldSinceNs < g->recoverNs) {
         return DEPTH_MOVE_NONE;
     }
-    int ceiling = depthGovernorCeiling(g);
+    float ceiling = depthGovernorCeiling(g);
     if (g->target < ceiling) {
         g->target = g->target * 2 > ceiling ? ceiling : g->target * 2;
         g->heldSinceNs = nowNs;
@@ -316,7 +337,7 @@ int depthGovernorWindow(DepthGovernor* g, int64_t nowNs, int verdict, int live) 
             if (!live) {
                 return DEPTH_MOVE_DISPLAY;
             }
-            int was = g->target;
+            float was = g->target;
             int move = depthCut(g, nowNs);
             if (move == DEPTH_MOVE_CUT) {
                 // Remembered for the session, so the climb back stops short of it

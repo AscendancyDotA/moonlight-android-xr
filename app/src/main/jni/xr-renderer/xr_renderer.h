@@ -576,6 +576,10 @@ typedef struct {
     uint32_t overlayImageCount;
     XrSwapchainImageOpenGLESKHR* overlayImages;
     int overlayHasContent;
+    // The part of the texture the stats take, centred on its height so the
+    // sub image is the same rect whichever way up the runtime reads it
+    int overlayUsedW;
+    int overlayUsedH;
     int overlayVisible;
 
     // 0 off, 1 normal, 2 quality, compositor sharpening on the screen layers
@@ -1133,7 +1137,7 @@ typedef struct {
     DepthGate depthGate;
     // The preference as Java handed it over, and debug.moonlight.depthrate,
     // 0 for the preference
-    int depthRateSetting;
+    float depthRateSetting;
     int depthRateKnob;
     // The runtime's last notice level for each CPU and GPU sub domain
     int perfNoticeLevels[2][3];
@@ -2031,7 +2035,7 @@ void displayRateChanged(XrCtx* ctx, float from, float to);
 void displayFrameBegun(XrCtx* ctx, const XrFrameState* state);
 void displayFrameEnded(XrCtx* ctx);
 void setRefreshKnob(XrCtx* ctx, int hz);
-void setDepthRate(XrCtx* ctx, int perSecond, const char* why);
+void setDepthRate(XrCtx* ctx, float perSecond, const char* why);
 
 // xr_debug.c: setprop knobs and frame capture
 void readStartKnobs(XrCtx* ctx);

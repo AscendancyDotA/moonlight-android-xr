@@ -10,6 +10,8 @@ import android.view.Display;
 import com.limelight.FileLog;
 import com.limelight.binding.video.DepthDetail;
 import com.limelight.binding.video.DepthInput;
+import com.limelight.binding.video.DepthRates;
+import com.limelight.binding.video.ShapedModelPool;
 import com.limelight.binding.video.HoleFill;
 import com.limelight.binding.video.InpaintNet;
 import com.limelight.binding.video.DepthPresets;
@@ -149,6 +151,13 @@ public class PreferenceConfiguration {
     // Depth maps a second. The key is the old cadence's, every Nth frame,
     // whose stored value is moved to a rate once (moveCadenceToDepthRate).
     public static final String VR_DEPTH_RATE_PREF_STRING = "seekbar_vr_inference_cadence";
+    // Depth maps a second as typed, any number from 0.25 to 240 with a
+    // fraction. Wins over the whole number under the old key, which only
+    // older installs, the Gen 1 seed and the cadence move still write.
+    public static final String VR_DEPTH_RATE_TEXT_PREF_STRING = "edit_vr_depth_rate";
+    // How many input sizes the depth model and the inpaint network each keep
+    // built, so a crop or detail flip back to one is instant
+    public static final String VR_MODEL_CACHE_PREF_STRING = "edit_vr_model_cache";
     // The 3D tab's Auto on the depth rate row, which then picks the rate itself
     public static final String VR_DEPTH_RATE_AUTO_PREF_STRING = "checkbox_vr_depth_rate_auto";
     // A Quest capture's pointer and keys to the captured app, through the
@@ -408,7 +417,8 @@ public class PreferenceConfiguration {
     // iw3's inpainting network's short side and rate in eye pairs a second,
     // 0 for one pair with every depth map
     public int vrInpaintNetShort;
-    public int vrInpaintNetRate;
+    public float vrInpaintNetRate;
+    public int vrModelCache;
     public boolean vrDepthRateAuto;
     public boolean vrCaptureInput;
     public int vrCropMode;
@@ -430,7 +440,7 @@ public class PreferenceConfiguration {
     public int vrGamepadToggle;
     // The most depth maps a second the model runs at. The renderer cuts it
     // for a while when the headset cannot keep up, before the display rate.
-    public int vrDepthRate;
+    public float vrDepthRate;
     public int vrConvergence;
     public int vrDepthScale;
     // Colours from the frame bleeding into the space around the screen, and
@@ -997,20 +1007,25 @@ public class PreferenceConfiguration {
     // 12 and 6 is 10.
     static int depthRateForCadence(int cadence) {
         if (cadence <= 1) {
-            return XrShared.DEPTH_RATE_MAX;
+            return CADENCE_RATE_MAX;
         }
-        return clampDepthRate(Math.round(60.0f / cadence));
+        return Math.max(CADENCE_RATE_MIN, Math.min(CADENCE_RATE_MAX, Math.round(60.0f / cadence)));
     }
 
-    static int clampDepthRate(int perSecond) {
-        return Math.max(XrShared.DEPTH_RATE_MIN, Math.min(XrShared.DEPTH_RATE_MAX, perSecond));
+    // The old slider's ends, which a moved cadence stays between
+    static final int CADENCE_RATE_MIN = 5;
+    static final int CADENCE_RATE_MAX = 45;
+
+    static float clampDepthRate(float perSecond) {
+        return DepthRates.clamp(perSecond, DEFAULT_VR_DEPTH_RATE);
     }
 
-    // The stored rate in range, or where this headset starts with nothing
-    // stored
-    static int storedDepthRate(SharedPreferences prefs, boolean gen1) {
-        return clampDepthRate(prefs.getInt(VR_DEPTH_RATE_PREF_STRING,
+    // The stored rate in range: the typed one, else the whole number under
+    // the old key, else where this headset starts with nothing stored
+    static float storedDepthRate(SharedPreferences prefs, boolean gen1) {
+        float whole = clampDepthRate(prefs.getInt(VR_DEPTH_RATE_PREF_STRING,
                 gen1 ? GEN1_DEPTH_RATE : DEFAULT_VR_DEPTH_RATE));
+        return DepthRates.parse(prefs.getString(VR_DEPTH_RATE_TEXT_PREF_STRING, null), whole);
     }
 
     // Moves a stored cadence to the rate it stood for, once, under the same
@@ -1497,7 +1512,7 @@ public class PreferenceConfiguration {
         config.vrDepthDetail = depthChoice(
                 prefs.getString(VR_DEPTH_DETAIL_PREF_STRING, DEFAULT_VR_DEPTH_DETAIL),
                 prefs.getString(VR_DEPTH_SHORT_PREF_STRING, ""));
-        config.vrHoleFill = HoleFill.parse(prefs.getString(VR_HOLE_FILL_PREF_STRING, "inpaint"));
+        config.vrHoleFill = HoleFill.parse(prefs.getString(VR_HOLE_FILL_PREF_STRING, "off"));
         config.vrHoleMerge = prefs.getBoolean(VR_HOLE_MERGE_PREF_STRING, true);
         config.vrEdgeDilation = HoleFill.clampDilation(HoleFill.parseNumber(
                 prefs.getString(VR_EDGE_DILATION_PREF_STRING, null), HoleFill.DILATION_DEFAULT));
@@ -1509,8 +1524,11 @@ public class PreferenceConfiguration {
         config.vrInpaintNetShort = DepthInput.clampShort(HoleFill.parseNumber(
                 prefs.getString(VR_INPAINT_NET_SHORT_PREF_STRING, null),
                 InpaintNet.SHORT_DEFAULT));
-        config.vrInpaintNetRate = InpaintNet.clampRate(HoleFill.parseNumber(
-                prefs.getString(VR_INPAINT_NET_RATE_PREF_STRING, null), InpaintNet.RATE_DEPTH));
+        config.vrModelCache = ShapedModelPool.clampCapacity(HoleFill.parseNumber(
+                prefs.getString(VR_MODEL_CACHE_PREF_STRING, null),
+                ShapedModelPool.CAPACITY_DEFAULT));
+        config.vrInpaintNetRate = InpaintNet.parseRate(
+                prefs.getString(VR_INPAINT_NET_RATE_PREF_STRING, null), InpaintNet.RATE_DEPTH);
         config.vrCropMode = XrCrop.parse(prefs.getString(VR_CROP_PREF_STRING, DEFAULT_VR_CROP));
         config.vrCropCustom = readCropCustom(prefs);
         config.vrDoffGrace = doffGraceOn(prefs);

@@ -65,8 +65,6 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
     private static final long DEPTH_PERIOD_GAP_NS = 1000000000L;
     private static final int DEPTH_AGE_INTERVAL = 300;
 
-    private static final float OVERLAY_TEXT_SIZE = 22.0f;
-    private static final float OVERLAY_LINE_HEIGHT = 28.0f;
 
     // Written by the frame loop thread and read by whichever thread reports the
     // stats, so the write has to be visible across them
@@ -144,6 +142,12 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
     // The input captures were last taken at, frame loop only, which the
     // next keeps when the picture's shape has only moved a little
     private DepthSize captureSize;
+    // The depth model while it runs, for the frame loop to ask for sizes
+    private volatile MidasDepthSource depthModel;
+    // The crop's shape held back until it has stayed a while
+    private final ShapeHold shapeHold = new ShapeHold();
+    // A size the pool would not build, said once
+    private DepthSize shapeFailedSaid;
     // What the model runs at now and what moving there took, for the overlay,
     // and what to warn about the side running, null for nothing
     private volatile DepthSize modelSize;
@@ -165,7 +169,11 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
     private Thread netThread;
     private volatile boolean netExit;
     private volatile int netShort = InpaintNet.SHORT_DEFAULT;
-    private volatile int netRate = InpaintNet.RATE_DEPTH;
+    private volatile float netRate = InpaintNet.RATE_DEPTH;
+    // The network's sizes while its thread runs, for the overlay's cache line
+    private volatile InpaintNetSource netSource;
+    // A padded size building in the background, waited out before the next capture
+    private DepthSize netBuilding;
     private volatile DepthSize netSize;
     private volatile String netRuntime;
     private volatile float netRunMs;
@@ -237,6 +245,12 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
     private Bitmap overlayBitmap;
     private Canvas overlayCanvas;
     private Paint overlayPaint;
+    // The glyph advance over the text size of the overlay's monospace face
+    private float overlayAdvance;
+    // The part of the texture the last stats took, written before the buffer
+    // is handed over and read after it is taken
+    private volatile int overlayUsedW;
+    private volatile int overlayUsedH;
     private volatile float lastInferenceMs;
     // Which model, at what size, on which runtime, for the overlay
     private volatile String depthLabel = "";
@@ -680,7 +694,8 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
     // waiting for one. Any thread.
     private native void nativeDepthGaveUp(long ctx);
     private native void nativeSetEnvironment(long ctx, int choice);
-    private native void nativeUploadOverlay(long ctx, ByteBuffer pixels, int width, int height);
+    private native void nativeUploadOverlay(long ctx, ByteBuffer pixels, int width, int height,
+                                            int usedW, int usedH);
     private native float nativeGetWarpGpuMs(long ctx);
     // The rate the display is on, and the one the session last asked for, 0
     // when it has not asked
@@ -688,16 +703,16 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
     private native float nativeGetAskedRate(long ctx);
     // The most depth maps a second the model runs at, which the governor
     // starts at and cuts from when the frame budget is missed
-    private native void nativeSetDepthRate(long ctx, int perSecond);
+    private native void nativeSetDepthRate(long ctx, float perSecond);
     // A new rate mid session, from the 3D tab or the Auto rate governor
-    private native void nativeSetDepthRateLive(long ctx, int perSecond, boolean byAuto);
+    private native void nativeSetDepthRateLive(long ctx, float perSecond, boolean byAuto);
     // Which of the 3D tab's rate cells rings, -1 for none
     private native void nativeSetRateCell(long ctx, int cell);
     // Frame loop, with a new frame in hand: whether it is the one to capture
     // for the depth model. force takes it whatever the timing says.
     private native boolean nativeDepthDue(long ctx, boolean force);
     // What the governor has the model running at now, maps a second
-    private native int nativeGetDepthTarget(long ctx);
+    private native float nativeGetDepthTarget(long ctx);
     // Every rate the display offers, empty where the runtime does not say
     private native float[] nativeGetOfferedRates(long ctx);
     private native void nativeDestroy(long ctx);
@@ -710,7 +725,7 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
     // The inpaint network's hand offs, see xr_netfill_gl.c
     private native boolean nativeBindNetContext(long ctx);
     private native void nativeUnbindNetContext(long ctx);
-    private native void nativeNetFillSet(long ctx, int shortSide, int rate, long staleNs);
+    private native void nativeNetFillSet(long ctx, int shortSide, float rate, long staleNs);
     private native boolean nativeNetFillRequest(long ctx, int eye, int shortSide);
     private native void nativeNetFillCancel(long ctx);
     private native int nativeNetFillWait(long ctx, int timeoutMs);
@@ -1007,8 +1022,19 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
 
                     MidasDepthSource model = new MidasDepthSource(route);
                     source = model;
+                    // Each size is built on a thread of its own, the first
+                    // waited for here and every later one in the background,
+                    // its breadcrumbs written right before its build
+                    model.setCacheCapacity(prefConfig != null ? prefConfig.vrModelCache
+                            : ShapedModelPool.CAPACITY_DEFAULT);
                     if (detailSteps) {
-                        sayBeforeFirstMaps(route.size, "the session's first maps");
+                        model.setBuildListener(new ShapedModelPool.Listener() {
+                            @Override
+                            public void beforeBuild(DepthSize size) {
+                                sayBeforeFirstMaps(size, depthModel == null
+                                        ? "the session's first maps" : "building in the background");
+                            }
+                        });
                     }
                     if (!source.initialize(activity, inputs, outputs)) {
                         // The depth texture keeps the flat map it was
@@ -1025,11 +1051,13 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                     modelSize = model.size();
                     modelRuntime = model.runtimeLabel();
 
+                    depthModel = model;
                     startDepthStage(source);
                     depthReady = true;
                     runDepthModel(model);
                 } finally {
                     depthReady = false;
+                    depthModel = null;
                     // The stage thread uses the native context too, so it is
                     // over before this thread is, which is what
                     // stopDepthThread waits on
@@ -1127,16 +1155,29 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
             boolean ok = true;
             DepthSize wanted = pairSize[pair];
             if (detailSteps && wanted != null && !wanted.equals(source.size())) {
-                sayBeforeFirstMaps(wanted, "moving from " + source.size());
-                if (!source.switchTo(MidasDepthSource.detailRoute(wanted), pair)) {
-                    detailDropped = DepthInput.shortSide(wanted);
-                    ok = false;
+                if (source.pooled()) {
+                    // The frame loop only captures at sizes the pool has, so
+                    // this is a swap; one dropped since makes no map, and
+                    // the next capture asks again
+                    ok = source.shapeReady(wanted)
+                            && source.switchTo(MidasDepthSource.detailRoute(wanted), pair);
+                }
+                else {
+                    sayBeforeFirstMaps(wanted, "moving from " + source.size());
+                    if (!source.switchTo(MidasDepthSource.detailRoute(wanted), pair)) {
+                        detailDropped = DepthInput.shortSide(wanted);
+                        ok = false;
+                    }
                 }
                 modelSize = source.size();
                 modelRuntime = source.runtimeLabel();
                 modelSwitchMs = source.getSwitchMs();
             }
             boolean ran = ok && source.estimate(pair);
+            if (ran && source.pooled()) {
+                // A size that moved itself to the cpu on its own thread
+                modelRuntime = source.runtimeLabel();
+            }
             if (ok && !ran && detailSteps && source.fallBackToCpu(pair)) {
                 // A size the GPU built but would not run goes on the CPU
                 // instead of being refused, and the overlay says so
@@ -1449,7 +1490,8 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
             // the thread that owns the GL context
             ByteBuffer overlay = pendingOverlay.getAndSet(null);
             if (overlay != null) {
-                nativeUploadOverlay(nativeCtx, overlay, OVERLAY_WIDTH, OVERLAY_HEIGHT);
+                nativeUploadOverlay(nativeCtx, overlay, OVERLAY_WIDTH, OVERLAY_HEIGHT, overlayUsedW,
+                        overlayUsedH);
             }
 
             ByteBuffer grid = pendingPickerArt.getAndSet(null);
@@ -2885,7 +2927,7 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
     }
 
     // What the rate is capped at now: Auto's choice or the fixed setting
-    private int rateCap() {
+    private float rateCap() {
         if (rateAuto && rateGovernor != null) {
             return rateGovernor.rate();
         }
@@ -2902,28 +2944,39 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
         }
         SharedPreferences.Editor editor =
                 PreferenceManager.getDefaultSharedPreferences(prefsContext).edit();
+        int ring = cell;
         if (cell == DEPTH_RATE_CELL_AUTO) {
             rateAuto = true;
             rateGovernor = new DepthRateGovernor(rateCap());
             rateWindowNs = 0;
             editor.putBoolean(PreferenceConfiguration.VR_DEPTH_RATE_AUTO_PREF_STRING, true);
             nativeSetDepthRateLive(nativeCtx, rateGovernor.rate(), true);
+            showNotice("Depth rate auto, from " + rateGovernor.rate() + "/s", null);
             FileLog.event("depth rate Auto saved, starting at " + rateGovernor.rate());
         }
         else {
-            int rate = XrPanels.rateForCell(cell);
+            // A step goes from what runs now, Auto's choice included
+            float from = rateAuto && rateGovernor != null ? rateGovernor.rate()
+                    : (prefConfig != null ? prefConfig.vrDepthRate : DEPTH_RATE_DEFAULT);
+            float rate = XrPanels.applyRateCell(cell, from);
             rateAuto = false;
             if (prefConfig != null) {
                 prefConfig.vrDepthRate = rate;
                 prefConfig.vrDepthRateAuto = false;
             }
             editor.putBoolean(PreferenceConfiguration.VR_DEPTH_RATE_AUTO_PREF_STRING, false)
-                    .putInt(PreferenceConfiguration.VR_DEPTH_RATE_PREF_STRING, rate);
+                    .putString(PreferenceConfiguration.VR_DEPTH_RATE_TEXT_PREF_STRING,
+                            DepthRates.format(rate));
             nativeSetDepthRateLive(nativeCtx, rate, false);
-            FileLog.event("depth rate " + rate + " maps/s saved");
+            ring = XrPanels.cellForRate(rate);
+            float hz = nativeGetDisplayRate(nativeCtx);
+            showNotice("Depth rate " + DepthRates.format(rate) + "/s",
+                    hz > 0.0f && rate > hz ? "one map a frame at most, " + Math.round(hz)
+                            + " Hz display" : null);
+            FileLog.event("depth rate " + DepthRates.format(rate) + " maps/s saved");
         }
         editor.apply();
-        nativeSetRateCell(nativeCtx, cell);
+        nativeSetRateCell(nativeCtx, ring);
     }
 
     /**
@@ -2958,7 +3011,7 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                 && detailGovernor != null;
         boolean canDrop = detailAuto && detailGovernor.canStepDown();
         boolean canRise = detailAuto && detailGovernor.climbing();
-        int target = nativeGetDepthTarget(nativeCtx);
+        float target = nativeGetDepthTarget(nativeCtx);
         int before = rateGovernor.rate();
         int move = rateGovernor.window(now / 1000000L, maps, inferenceMs, target, canDrop,
                 canRise);
@@ -2967,9 +3020,9 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
         }
         nativeSetDepthRateLive(nativeCtx, rateGovernor.rate(), true);
         FileLog.event(String.format(Locale.US,
-                "depth rate auto %s from %d to %d: %d maps, inference %.1f ms, running at %d",
+                "depth rate auto %s from %d to %d: %d maps, inference %.1f ms, running at %s",
                 move == DepthRateGovernor.UP ? "up" : "down", before, rateGovernor.rate(), maps,
-                inferenceMs, target));
+                inferenceMs, DepthRates.format(target)));
     }
 
     /**
@@ -2993,11 +3046,23 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                     netRuntime = "no context, fill instead";
                     return;
                 }
-                InpaintNetSource source = new InpaintNetSource(app);
+                // Each padded size is built on its own thread in the
+                // background, its breadcrumbs written right before
+                InpaintNetSource source = new InpaintNetSource(app,
+                        prefConfig != null ? prefConfig.vrModelCache
+                                : ShapedModelPool.CAPACITY_DEFAULT,
+                        new ShapedModelPool.Listener() {
+                            @Override
+                            public void beforeBuild(DepthSize padded) {
+                                sayBeforeFirstNet(padded, netShort);
+                            }
+                        });
+                netSource = source;
                 try {
                     runNet(source);
                 } finally {
                     nativeNetFillCancel(nativeCtx);
+                    netSource = null;
                     source.release();
                     // A session that ends on its own is no crash
                     clearNetTrial();
@@ -3057,7 +3122,8 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
             if (holeFill != HOLE_FILL_NET || !stereoLive) {
                 nativeNetFillCancel(nativeCtx);
                 schedule.reset();
-                if (source.size() != null) {
+                netBuilding = null;
+                if (source.active()) {
                     source.release();
                     netSize = null;
                     netRuntime = null;
@@ -3073,6 +3139,17 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
             if (!schedule.due(now, maps)) {
                 sleepMs(Math.min(20, schedule.waitNs(now, maps) / 1000000L));
                 continue;
+            }
+            // A size building in the background: no capture asked for until
+            // it is there, the fill stands in meanwhile
+            DepthSize building = netBuilding;
+            if (building != null) {
+                int st = source.state(building);
+                if (st == ShapedModelPool.BUILDING || st == ShapedModelPool.QUEUED) {
+                    sleepMs(50);
+                    continue;
+                }
+                netBuilding = null;
             }
             int side = netShort;
             int eye = schedule.start(now, maps);
@@ -3094,26 +3171,31 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
             int w = (got >> 15) & 0x7FFF;
             int h = got & 0x7FFF;
             DepthSize padded = InpaintNet.paddedSize(w, h);
-            if (!padded.equals(source.size())) {
-                sayBeforeFirstNet(padded, w, h);
-                if (!source.ensure(padded)) {
-                    // Frees the capture for the next ask
-                    nativeNetFillTake(nativeCtx, null, 0);
+            int st = source.request(padded);
+            if (st != ShapedModelPool.READY) {
+                // Frees the capture for the next ask
+                nativeNetFillTake(nativeCtx, null, 0);
+                schedule.finished(false);
+                if (st == ShapedModelPool.FAILED) {
                     netSize = null;
                     netRuntime = "would not load at " + padded + ", fill instead";
-                    schedule.finished(false);
                     sleepMs(1000);
-                    continue;
                 }
-                netSize = padded;
+                else {
+                    netBuilding = padded;
+                    netRuntime = "building " + padded + " in the background, fill meanwhile";
+                }
+                continue;
             }
+            source.stage(padded);
+            netSize = padded;
             int taken = nativeNetFillTake(nativeCtx, source.input(), 0);
             long age = nativeNetFillCaptureAgeNs(nativeCtx);
             if (taken <= 0 || InpaintNet.staleJob(age)) {
                 schedule.finished(false);
                 continue;
             }
-            boolean ok = source.run();
+            boolean ok = source.run(padded);
             netRuntime = source.runtimeLabel();
             if (ok) {
                 ok = nativeNetFillPut(nativeCtx, source.output(), capEye, w, h);
@@ -3157,8 +3239,8 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
      * next session as the 2d settings' numbers. Frame loop.
      */
     private void setNetCell(int cell) {
-        int[] next = InpaintNet.applyCell(cell, netShort, netRate);
-        netShort = next[0];
+        float[] next = InpaintNet.applyCell(cell, netShort, netRate);
+        netShort = (int)next[0];
         netRate = next[1];
         if (prefConfig != null) {
             prefConfig.vrInpaintNetShort = netShort;
@@ -3168,7 +3250,7 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                 .putString(PreferenceConfiguration.VR_INPAINT_NET_SHORT_PREF_STRING,
                         Integer.toString(netShort))
                 .putString(PreferenceConfiguration.VR_INPAINT_NET_RATE_PREF_STRING,
-                        Integer.toString(netRate))
+                        DepthRates.format(netRate))
                 .apply();
         String warning = InpaintNetGuard.warning(netShort, netBroken, netStable);
         netWarning = warning;
@@ -3208,11 +3290,10 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
      * native last words, so a crash inside the GPU delegate leaves them
      * behind. The network's thread.
      */
-    private void sayBeforeFirstNet(DepthSize padded, int w, int h) {
-        int side = Math.min(w, h);
+    private void sayBeforeFirstNet(DepthSize padded, int side) {
         String words = String.format(java.util.Locale.US,
-                "inpaint net first run at %s (picture %dx%d, short %d, rate %s), gpu first",
-                padded, w, h, side, InpaintNet.rateName(netRate));
+                "inpaint net building %s (short %d, rate %s), gpu first",
+                padded, side, InpaintNet.rateName(netRate));
         Context context = prefsContext;
         if (DepthDetailGuard.isSide(side) && !netProven.contains(side) && side != netTrialSide
                 && context != null) {
@@ -3312,6 +3393,16 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
     // Before a side's first maps, written at once, since what it guards
     // against ends the process. Depth thread.
     private void markDetailTrial(int side, String words) {
+        synchronized (guardLock) {
+            markDetailTrialLocked(side, words);
+        }
+    }
+
+    // Size builds call this from their own threads now, the depth thread
+    // the map count, so the two share a lock
+    private final Object guardLock = new Object();
+
+    private void markDetailTrialLocked(int side, String words) {
         Context context = guardContext;
         if (!DepthDetailGuard.isSide(side) || detailProven.contains(side) || side == trialSide
                 || context == null) {
@@ -3327,6 +3418,12 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
     // A map made at a side; enough of them and it is off trial and counts as
     // one that runs here. Depth thread.
     private void detailTrialMap(int side) {
+        synchronized (guardLock) {
+            detailTrialMapLocked(side);
+        }
+    }
+
+    private void detailTrialMapLocked(int side) {
         if (side != trialSide || ++trialMaps < DepthDetailGuard.PROVEN_MAPS) {
             return;
         }
@@ -3418,8 +3515,10 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
         detailMapsSeen = made;
         detailInferenceSeen = spent;
 
-        int cap = rateCap();
-        int target = nativeGetDepthTarget(nativeCtx);
+        // Judged against what the model can be asked for: one map a new
+        // frame at most, so a rate past the display's is the display's
+        float cap = DepthRates.reachable(rateCap(), nativeGetDisplayRate(nativeCtx));
+        float target = DepthRates.reachable(nativeGetDepthTarget(nativeCtx), cap);
         int before = detailGovernor.detail();
         int move = detailGovernor.window(now / 1000000L, maps, inferenceMs, cap, target);
         if (move == DepthDetailGovernor.HOLD) {
@@ -3431,9 +3530,10 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
             nativeRestoreDepthRate(nativeCtx);
         }
         FileLog.event(String.format(Locale.US,
-                "depth detail %s from %s to %s: %d maps, inference %.1f ms, rate %d of %d%s",
+                "depth detail %s from %s to %s: %d maps, inference %.1f ms, rate %s of %s%s",
                 move == DepthDetailGovernor.UP ? "up" : "down", DepthDetail.side(before),
-                detailRunning, maps, inferenceMs, target, cap,
+                detailRunning, maps, inferenceMs, DepthRates.format(target),
+                DepthRates.format(cap),
                 forRate ? ", rate given back" : ""));
     }
 
@@ -3444,6 +3544,43 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
      * it only queues work: the stage thread waits for the pixels itself, in
      * nativeFinishDepthCapture.
      */
+    /**
+     * The size to capture at: the crop's own shape at the short side
+     * running, held back until it has stayed a while and snapped so jitter
+     * makes no new shape, and only once the model has that size built. Until
+     * then the new crop is captured into the size running, stretched, and
+     * the model keeps making maps while the new size builds in the
+     * background. Frame loop.
+     */
+    private DepthSize captureShape() {
+        MidasDepthSource model = depthModel;
+        if (captureSize == null) {
+            captureSize = model != null ? model.size()
+                    : DepthInput.next(null, detailRunning, shownAspect());
+        }
+        DepthSize want = shapeHold.next(captureSize,
+                DepthInput.next(captureSize, detailRunning, shownAspect()),
+                System.nanoTime() / 1000000L);
+        if (model == null || want.equals(captureSize)) {
+            return captureSize;
+        }
+        int state = model.requestShape(want);
+        if (state == ShapedModelPool.READY) {
+            captureSize = want;
+            shapeFailedSaid = null;
+        }
+        else if (state == ShapedModelPool.FAILED && !want.equals(shapeFailedSaid)) {
+            shapeFailedSaid = want;
+            FileLog.event("depth model would not build " + want + ", staying at " + captureSize);
+            // Another short side that will not load is out of Auto's reach;
+            // another shape at the same side only keeps the stretch
+            if (DepthInput.shortSide(want) != DepthInput.shortSide(captureSize)) {
+                detailDropped = DepthInput.shortSide(want);
+            }
+        }
+        return captureSize;
+    }
+
     private void startDepthCapture() {
         int pair;
         synchronized (depthLock) {
@@ -3459,8 +3596,7 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
         // In the picture's own shape at the short side running
         DepthSize size = null;
         if (detailSteps) {
-            size = DepthInput.next(captureSize, detailRunning, shownAspect());
-            captureSize = size;
+            size = captureShape();
         }
         pairSize[pair] = size;
         pairCaptureNs[pair] = nativeCaptureDepthInput(nativeCtx, texMatrix, pair,
@@ -3498,8 +3634,9 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
             overlayCanvas = new Canvas(overlayBitmap);
             overlayPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
             overlayPaint.setTypeface(Typeface.MONOSPACE);
-            overlayPaint.setTextSize(OVERLAY_TEXT_SIZE);
+            overlayPaint.setTextSize(OverlayLayout.TEXT_SIZE);
             overlayPaint.setColor(Color.WHITE);
+            overlayAdvance = overlayPaint.measureText("M") / OverlayLayout.TEXT_SIZE;
             overlayBuffers = new ByteBuffer[2];
             for (int i = 0; i < overlayBuffers.length; i++) {
                 overlayBuffers[i] = ByteBuffer.allocateDirect(OVERLAY_WIDTH * OVERLAY_HEIGHT * 4);
@@ -3507,25 +3644,34 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
             }
         }
 
-        // Dark backing so the text stays readable over any content
-        overlayCanvas.drawColor(0xB0000000, PorterDuff.Mode.SRC);
+        // The time and the battery first, so a long session has both in view
+        XrClock now = clock;
+        String first = now != null ? now.line(System.currentTimeMillis()) + '\n' : "";
+        // Every line shown: long ones wrapped, the size stepped down if the
+        // lines outgrow the texture, the panel as big as they are
+        OverlayLayout.Result layout = OverlayLayout.layout(first + text + '\n' + rendererStats(),
+                overlayAdvance, OVERLAY_WIDTH, OVERLAY_HEIGHT);
+        overlayPaint.setTextSize(layout.textSize);
+        overlayCanvas.drawColor(0, PorterDuff.Mode.CLEAR);
+        // Centred on the texture's height, so the native side's sub image is
+        // the same rect whichever way up the runtime reads the texture
+        float top = (OVERLAY_HEIGHT - layout.height) / 2;
         // Texture rows run bottom up, so draw mirrored and let the upload put
         // it back the right way round
         overlayCanvas.save();
         overlayCanvas.translate(0.0f, OVERLAY_HEIGHT);
         overlayCanvas.scale(1.0f, -1.0f);
-        float y = OVERLAY_LINE_HEIGHT;
-        // The time and the battery first, so a long session has both in view
-        XrClock now = clock;
-        String first = now != null ? now.line(System.currentTimeMillis()) + '\n' : "";
-        for (String line : (first + text + '\n' + rendererStats()).split("\n")) {
-            overlayCanvas.drawText(line, 8.0f, y, overlayPaint);
-            y += OVERLAY_LINE_HEIGHT;
-            if (y > OVERLAY_HEIGHT) {
-                break;
-            }
+        // Dark backing so the text stays readable over any content
+        overlayPaint.setColor(0xB0000000);
+        overlayCanvas.drawRect(0.0f, top, layout.width, top + layout.height, overlayPaint);
+        overlayPaint.setColor(Color.WHITE);
+        for (int i = 0; i < layout.lines.size(); i++) {
+            overlayCanvas.drawText(layout.lines.get(i), OverlayLayout.PAD, top + layout.baseline(i),
+                    overlayPaint);
         }
         overlayCanvas.restore();
+        overlayUsedW = layout.width;
+        overlayUsedH = layout.height;
 
         ByteBuffer buf = overlayBuffers[overlayBufferIndex];
         overlayBufferIndex = (overlayBufferIndex + 1) % overlayBuffers.length;
@@ -3537,7 +3683,8 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
 
     private String rendererStats() {
         float warpMs, displayHz, askedHz, dilateMs;
-        int depthTarget, inpaintSize, netShown;
+        float depthTarget;
+        int inpaintSize, netShown;
         synchronized (nativeLock) {
             if (nativeCtx == 0) {
                 return "";
@@ -3572,7 +3719,12 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                         modelRuntime));
                 long switchMs = modelSwitchMs;
                 if (switchMs >= 0) {
-                    sb.append(String.format(Locale.US, ", resized in %d ms", switchMs));
+                    sb.append(String.format(Locale.US, ", moved in %d ms", switchMs));
+                }
+                MidasDepthSource model = depthModel;
+                String cache = model != null ? model.cacheLine() : null;
+                if (cache != null) {
+                    sb.append('\n').append(cache);
                 }
                 String warning = sideWarning;
                 if (warning != null) {
@@ -3584,6 +3736,11 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
             if (holeFill == HOLE_FILL_NET) {
                 sb.append('\n').append(InpaintNet.overlayLine(netSize, netRunMs,
                         netPairsPerSecond, netRate, netRuntime, netShown));
+                InpaintNetSource net = netSource;
+                String netCache = net != null ? net.cacheLine() : null;
+                if (netCache != null) {
+                    sb.append('\n').append(netCache);
+                }
                 String warning = netWarning;
                 if (warning != null) {
                     sb.append('\n').append("Warning: ").append(warning);
@@ -3599,18 +3756,13 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
             sb.append('\n').append(depthReady ? "3D: off, depth model idle" : "3D: off");
         }
         else if (depthReady) {
-            sb.append('\n').append(depthRateLine(lastMapsPerSecond, depthTarget))
+            sb.append('\n').append(DepthRates.overlayLine(lastMapsPerSecond, depthTarget))
                     .append(rateAuto ? " auto" : "");
             sb.append('\n').append(String.format("Depth inference: %.1f ms", lastInferenceMs));
             sb.append('\n').append(String.format("Depth age: %.0f ms", lastDepthAgeMs));
             sb.append('\n').append("Depth frames skipped: ").append(lastDepthSkips);
         }
         return sb.toString();
-    }
-
-    /** The overlay's depth rate line: maps a second as measured, and the governor's target. */
-    static String depthRateLine(float mapsPerSecond, int target) {
-        return String.format(Locale.US, "Depth %.1f/s (target %d)", mapsPerSecond, target);
     }
 
     private static String msPer(long totalNs, long count) {

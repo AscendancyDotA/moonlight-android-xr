@@ -278,7 +278,7 @@ Java_com_limelight_binding_video_XrRenderer_nativeUnbindNetContext(JNIEnv* env, 
 JNIEXPORT void JNICALL
 Java_com_limelight_binding_video_XrRenderer_nativeNetFillSet(JNIEnv* env, jobject thiz,
                                                              jlong handle, jint shortSide,
-                                                             jint rate, jlong staleNs) {
+                                                             jfloat rate, jlong staleNs) {
     NetFill* n = netOf(handle);
     if (n == NULL) {
         return;

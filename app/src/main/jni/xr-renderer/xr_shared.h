@@ -83,7 +83,9 @@
 #define NET_FILL_SHORT_DEFAULT 256
 #define NET_FILL_MOD 64
 #define NET_FILL_RATE_DEPTH 0
-#define NET_FILL_RATE_MAX 1000
+// Pairs a second, fractions allowed, the depth rate's range
+#define NET_FILL_RATE_MIN 0.25f
+#define NET_FILL_RATE_MAX 240.0f
 // Where the warp's stretch marks a pixel as a hole for the network, the
 // same threshold the fills start at
 #define NET_FILL_HOLE_STRETCH 1.6f
@@ -137,14 +139,27 @@
 // How many depth maps a second the model may make, the setting's range and
 // its starting points: 20 is what every third frame of a 60 fps stream gave,
 // 12 every sixth of a Gen 1 headset's 72
-#define DEPTH_RATE_MIN 5
-#define DEPTH_RATE_MAX 45
+// Depth maps a second: any number from a map every four seconds to more than
+// any display shows, fractions included. Over the display's rate it is one
+// map a new frame at most, as fast as the pipeline goes.
+#define DEPTH_RATE_MIN 0.25f
+#define DEPTH_RATE_MAX 240.0f
 #define DEPTH_RATE_DEFAULT 20
 #define DEPTH_RATE_GEN1 12
+// The governor's cuts for the frame budget stop here (or at the setting, if
+// that is lower) and step the display rate instead: a map every few seconds
+// is a choice, not something to drift into
+#define DEPTH_CUT_FLOOR 5.0f
 
-// Enough for a dozen lines of stats without being big enough to matter
-#define OVERLAY_WIDTH 768
-#define OVERLAY_HEIGHT 512
+// The stats overlay's texture, room for every line at the normal text size
+// with the depth, inpaint, crop, capture and guard lines all up; the panel
+// shows only the part its lines take (OverlayLayout), so it grows with them
+#define OVERLAY_WIDTH 1280
+#define OVERLAY_HEIGHT 1024
+// The texture width that spans OVERLAY_SCREEN_SHARE of the screen, which sets
+// how big a pixel of the panel is: the text keeps the size it always had
+#define OVERLAY_REF_WIDTH 768
+#define OVERLAY_SCREEN_SHARE 0.30f
 
 // The sheet the launch splash shows: the logo over the app's name, drawn once
 // per number of the logo's wedges open, none to all six, one under the other,
@@ -604,12 +619,17 @@
 #define NET_CELL_RATE_DOWN 3
 #define NET_CELL_RATE_UP 4
 #define NET_CELLS 5
-// The rate row's cells: Auto, then DEPTH_RATE_CELL0 maps a second and up by
-// DEPTH_RATE_CELL_STEP a cell
+// The rate row's cells: Auto, a step down and up, and three quick rates
 #define DEPTH_RATE_CELLS 6
 #define DEPTH_RATE_CELL_AUTO 0
+// A step down and up the ladder of rates (DepthRates), then quick rates
+#define DEPTH_RATE_CELL_DOWN 1
+#define DEPTH_RATE_CELL_UP 2
+#define DEPTH_RATE_CELL_PRESET0 3
+// Auto's own range, in steps of DEPTH_RATE_CELL_STEP (DepthRateGovernor)
 #define DEPTH_RATE_CELL0 10
 #define DEPTH_RATE_CELL_STEP 5
+#define DEPTH_RATE_AUTO_MAX 30
 #define COG_STEREO_CELLS 2
 // The presets, in the order their cells are drawn. Each is a separation on the
 // depth track: Balanced is the running model's default, and Comfort and Strong

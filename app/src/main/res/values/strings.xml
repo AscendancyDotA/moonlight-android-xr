@@ -468,6 +468,9 @@
     <string name="title_seekbar_vr_inference_cadence">Depth updates per second</string>
     <string name="summary_seekbar_vr_inference_cadence">How many depth maps the 3D makes each second. Fewer is lighter on the headset but depth lags further behind. When the headset cannot keep up, this is halved for a while before the display rate is lowered.</string>
     <string name="suffix_seekbar_vr_inference_cadence">per second</string>
+    <string name="title_vr_model_cache">Model sizes kept</string>
+    <string name="summary_vr_model_cache">How many input sizes the depth model and the inpaint network each keep compiled (1 to 32, empty is 10). A crop or detail change back to a kept size is instant; a new size compiles in the background while the old one keeps running. Each kept size holds GPU memory.</string>
+    <string name="summary_vr_depth_rate_text">How many depth maps the 3D makes each second: any number from 0.25 (one every 4 seconds) to 240, fractions allowed. Past the display\'s rate it makes one for every new frame, as fast as the headset goes. Fewer is lighter on the headset but depth lags further behind. Empty keeps 20 (12 on Quest 2). Also on the 3D tab, which has Auto.</string>
     <string name="title_seekbar_vr_separation">Stereo separation</string>
     <string name="summary_seekbar_vr_separation">How far apart the two eye views are, as a percent of frame width. Above about 0.5 the picture does not look any deeper but is harder on the eyes.</string>
     <string name="suffix_seekbar_vr_percent">%</string>
@@ -569,7 +572,7 @@
     <string name="title_vr_inpaint_net_short">Inpaint (Netz), short side</string>
     <string name="summary_vr_inpaint_net_short">Any short side from 32 to 1440 for iw3\'s inpainting network; it keeps the picture\'s shape and is padded to multiples of 64 for the network. Sizes that have not run here are only warned about. Empty is 256.</string>
     <string name="title_vr_inpaint_net_rate">Inpaint (Netz), eye pairs a second</string>
-    <string name="summary_vr_inpaint_net_rate">How often the network fills both eyes again, any number from 1 to 1000 a second (it runs as often as it can); empty or 0 is once with every depth map</string>
+    <string name="summary_vr_inpaint_net_rate">How often the network fills both eyes again, any number from 0.25 (one pair every 4 seconds) to 240 a second, fractions allowed (it runs as often as it can); empty or 0 is once with every depth map</string>
     <string name="title_vr_hole_merge">Merge the fill softly</string>
     <string name="summary_vr_hole_merge">Blend the fill into the picture by how far each pixel is stretched, the way iw3\'s multi layer warp blends, and mirror the background instead of repeating its edge</string>
     <string name="title_vr_edge_dilation">3D edge dilation</string>
@@ -615,6 +618,7 @@
     <string name="summary_checkbox_vr_capture_input">Pointer, clicks, drags, scrolling and keyboard text go to the captured app, through an accessibility service you turn on once in Android settings</string>
     <string name="capture_input_dialog_title">Input to the captured app</string>
     <string name="capture_input_dialog_text">To click and type in the captured app, turn on \"Moonlight XR input to captured apps\" once in Android\'s accessibility settings, then start the capture again.</string>
-    <string name="capture_input_open_settings">Open settings</string>
+    <string name="capture_input_open_settings">Accessibility page</string>
+    <string name="capture_input_app_info">App info</string>
     <string name="capture_input_without">Start without input</string>
 </resources>

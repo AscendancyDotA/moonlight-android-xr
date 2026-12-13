@@ -115,7 +115,8 @@ void rateBudgetMissed(RateBudget* b, long refreshes);
 // the log until the next one is full.
 int rateBudgetTick(RateBudget* b, int64_t nowNs, float hz);
 
-// The depth model's rate, in maps a second, DEPTH_RATE_MIN to DEPTH_RATE_MAX.
+// The depth model's rate, in maps a second, DEPTH_RATE_MIN to DEPTH_RATE_MAX,
+// fractions included.
 // The preference sets the most it may run at, and the frame loop captures by
 // time rather than by frame count, so a 120 fps stream costs the model what a
 // 60 fps one does.
@@ -131,7 +132,7 @@ int rateBudgetTick(RateBudget* b, int64_t nowNs, float hz);
 #define DEPTH_RAISE_HELD_NS 120000000000LL
 
 // The preference's value in range
-int depthRateClamp(int perSecond);
+float depthRateClamp(float perSecond);
 
 // When the next capture is due, and when the gate last saw a new frame
 typedef struct {
@@ -144,11 +145,11 @@ typedef struct {
 // from when it was taken, so the rate holds on average whatever the frame
 // rate, and the frame nearest the due time is the one taken. A gate more than
 // a period behind starts again from now rather than catching up in a burst.
-int depthGateDue(DepthGate* g, int64_t nowNs, int perSecond);
+int depthGateDue(DepthGate* g, int64_t nowNs, float perSecond);
 
 // A capture taken at nowNs regardless of the gate, as when the 3D comes back
 // on, which the next one is then counted from
-void depthGateTaken(DepthGate* g, int64_t nowNs, int perSecond);
+void depthGateTaken(DepthGate* g, int64_t nowNs, float perSecond);
 
 // What the governor did with a judged window or a notice from the runtime
 #define DEPTH_MOVE_NONE    0
@@ -176,8 +177,8 @@ void depthGateTaken(DepthGate* g, int64_t nowNs, int perSecond);
 // so a rate the headset cannot hold is not tried again and again.
 typedef struct {
     // The preference and what the gate runs at now, maps a second
-    int cap;
-    int target;
+    float cap;
+    float target;
     // When the target was last cut, 0 for never
     int64_t cutNs;
     // Since when every judged window has held, 0 for not holding
@@ -187,7 +188,7 @@ typedef struct {
     int throttled;
     // The last target the budget failed at, 0 for none. A throttle is the
     // runtime's doing and does not count.
-    int failedTarget;
+    float failedTarget;
     // The held budget the next step up waits for, and when the last step up
     // was, 0 once it has been judged
     int64_t recoverNs;
@@ -196,16 +197,22 @@ typedef struct {
     int cappedSaid;
 } DepthGovernor;
 
-void depthGovernorStart(DepthGovernor* g, int cap);
+void depthGovernorStart(DepthGovernor* g, float cap);
 
 // A new preference, mid session or at its start. A different one starts the
 // governor again at it, the failed target and the recovery wait forgotten,
 // and returns 1; the same one changes nothing and returns 0.
-int depthGovernorSetCap(DepthGovernor* g, int cap);
+int depthGovernorSetCap(DepthGovernor* g, float cap);
 
 // The most the target climbs back to: the preference, or half the failed
 // target if there is one, though never under DEPTH_RATE_MIN
-int depthGovernorCeiling(const DepthGovernor* g);
+float depthGovernorCeiling(const DepthGovernor* g);
+
+// Where cuts stop: DEPTH_CUT_FLOOR, or the setting when it is lower
+float depthGovernorFloor(const DepthGovernor* g);
+
+// Half a rate: whole maps from 2 up, as it always was, exact halves below
+float depthRateHalf(float perSecond);
 
 // The recovery wait after a step up fails: doubled, up to DEPTH_RECOVER_MAX_NS
 int64_t depthRecoverBackoff(int64_t waitNs);

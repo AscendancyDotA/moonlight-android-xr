@@ -89,16 +89,28 @@ public class CogRowsTest {
     }
 
     @Test
-    public void theRateRowsCellsAreAutoAndFiveRates() {
+    public void theRateRowsCellsAreAutoStepsAndQuickRates() {
         String[] words = XrPanels.rateCellWords("Auto");
         assertEquals(DEPTH_RATE_CELLS, words.length);
         assertEquals("Auto", words[0]);
-        assertEquals("10", words[1]);
+        assertEquals("\u2212/s", words[DEPTH_RATE_CELL_DOWN]);
+        assertEquals("+/s", words[DEPTH_RATE_CELL_UP]);
+        assertEquals("1", words[DEPTH_RATE_CELL_PRESET0]);
         assertEquals("30", words[DEPTH_RATE_CELLS - 1]);
-        assertEquals(0, XrPanels.rateForCell(DEPTH_RATE_CELL_AUTO));
-        assertEquals(4, XrPanels.cellForRate(25));
-        // A rate the 2d settings set between the cells rings none
+        assertEquals(0, XrPanels.rateForCell(DEPTH_RATE_CELL_AUTO), 0f);
+        assertEquals(0, XrPanels.rateForCell(DEPTH_RATE_CELL_UP), 0f);
+        assertEquals(DEPTH_RATE_CELLS - 1, XrPanels.cellForRate(30));
+        // A rate the 2d settings or the steps set between the cells rings none
         assertEquals(-1, XrPanels.cellForRate(12));
+        assertEquals(-1, XrPanels.cellForRate(0.25f));
+        // The steps walk the ladder, fractions and past the display included
+        assertEquals(0.5f, XrPanels.applyRateCell(DEPTH_RATE_CELL_DOWN, 1), 0f);
+        assertEquals(0.25f, XrPanels.applyRateCell(DEPTH_RATE_CELL_DOWN, 0.5f), 0f);
+        assertEquals(0.25f, XrPanels.applyRateCell(DEPTH_RATE_CELL_DOWN, 0.25f), 0f);
+        assertEquals(25f, XrPanels.applyRateCell(DEPTH_RATE_CELL_UP, 22.5f), 0f);
+        assertEquals(240f, XrPanels.applyRateCell(DEPTH_RATE_CELL_UP, 180), 0f);
+        assertEquals(240f, XrPanels.applyRateCell(DEPTH_RATE_CELL_UP, 240), 0f);
+        assertEquals(10f, XrPanels.applyRateCell(DEPTH_RATE_CELL_PRESET0 + 1, 0.25f), 0f);
     }
 
     @Test

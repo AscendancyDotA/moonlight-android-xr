@@ -301,7 +301,7 @@ static int depthLive(XrCtx* ctx) {
 // Where the depth rate stands, for the display's own step down line
 static void depthWords(XrCtx* ctx, char* buf, size_t size) {
     if (depthLive(ctx)) {
-        snprintf(buf, size, "depth already down to %d maps/s", ctx->depthGov.target);
+        snprintf(buf, size, "depth already down to %g maps/s", ctx->depthGov.target);
     }
     else {
         snprintf(buf, size, "no depth model running");
@@ -310,7 +310,7 @@ static void depthWords(XrCtx* ctx, char* buf, size_t size) {
 
 // Each move of the depth target in the log, with what the budget measured
 // and what the governor decided about climbing back
-static void sayDepthMove(XrCtx* ctx, int move, int was, int64_t recoverWas, int64_t now) {
+static void sayDepthMove(XrCtx* ctx, int move, float was, int64_t recoverWas, int64_t now) {
     const RateBudget* b = &ctx->rateBudget;
     const DepthGovernor* g = &ctx->depthGov;
     char hz[16];
@@ -318,12 +318,12 @@ static void sayDepthMove(XrCtx* ctx, int move, int was, int64_t recoverWas, int6
     long overS = (long)RATE_OVER_WINDOWS * (RATE_WINDOW_NS / 1000000000L);
     if (move == DEPTH_MOVE_CUT) {
         LOGEV("depth rate: %s Hz frame time %.2f ms (GPU %.2f, CPU %.2f, pace %.2f with %ld "
-              "of %ld refreshes missed) over its %.2f ms period for %ld s, depth target %d to "
-              "%d maps/s, the display stays on %s Hz for at least %lld s",
+              "of %ld refreshes missed) over its %.2f ms period for %ld s, depth target %g to "
+              "%g maps/s, the display stays on %s Hz for at least %lld s",
               hz, b->frameMs, b->gpuMs, b->cpuMs, b->paceMs, b->lastMissed,
               b->lastFrames + b->lastMissed, 1000.0f / ctx->displayRate, overS, was, g->target,
               hz, DEPTH_HOLD_NS / 1000000000LL);
-        LOGEV("depth rate: %d failed, so it climbs back no higher than %d maps/s this session "
+        LOGEV("depth rate: %g failed, so it climbs back no higher than %g maps/s this session "
               "unless the setting changes", g->failedTarget, depthGovernorCeiling(g));
         if (g->recoverNs != recoverWas) {
             LOGEV("depth rate: the step up before this failed, the next one waits for %lld s "
@@ -332,25 +332,25 @@ static void sayDepthMove(XrCtx* ctx, int move, int was, int64_t recoverWas, int6
         }
     }
     else if (move == DEPTH_MOVE_CAPPED) {
-        LOGEV("depth rate: %s Hz held for %lld s at %d maps/s, staying there: %d failed this "
-              "session, so %d is as high as it climbs back until the setting (%d) changes",
+        LOGEV("depth rate: %s Hz held for %lld s at %g maps/s, staying there: %g failed this "
+              "session, so %g is as high as it climbs back until the setting (%g) changes",
               hz, g->recoverNs / 1000000000LL, g->target, g->failedTarget,
               depthGovernorCeiling(g), g->cap);
     }
     else if (move == DEPTH_MOVE_RAISE_HELD) {
-        LOGEV("depth rate: the step up to %d maps/s held for %lld s, the wait before the next "
+        LOGEV("depth rate: the step up to %g maps/s held for %lld s, the wait before the next "
               "goes back to %lld s (was %lld s)", g->target, DEPTH_RAISE_HELD_NS / 1000000000LL,
               g->recoverNs / 1000000000LL, recoverWas / 1000000000LL);
     }
     else if (move == DEPTH_MOVE_HOLDING) {
         LOGEV("depth rate: %s Hz frame time %.2f ms still over its %.2f ms period %.1f s after "
-              "the cut to %d maps/s, held until %lld s have passed",
+              "the cut to %g maps/s, held until %lld s have passed",
               hz, b->frameMs, 1000.0f / ctx->displayRate, (now - g->cutNs) / 1e9, g->target,
               DEPTH_HOLD_NS / 1000000000LL);
     }
     else if (move == DEPTH_MOVE_RAISED) {
-        LOGEV("depth rate: %s Hz held for %lld s, frame time %.2f ms, depth target %d to %d "
-              "maps/s (preference %d, ceiling %d), judged over the next %lld s",
+        LOGEV("depth rate: %s Hz held for %lld s, frame time %.2f ms, depth target %g to %g "
+              "maps/s (preference %g, ceiling %g), judged over the next %lld s",
               hz, recoverWas / 1000000000LL, b->frameMs, was, g->target, g->cap,
               depthGovernorCeiling(g), DEPTH_RAISE_HELD_NS / 1000000000LL);
     }
@@ -435,7 +435,7 @@ void displayFrameEnded(XrCtx* ctx) {
     if (verdict == RATE_WINDOW_FILLING) {
         return;
     }
-    int depthWas = ctx->depthGov.target;
+    float depthWas = ctx->depthGov.target;
     int64_t recoverWas = ctx->depthGov.recoverNs;
     int move = depthGovernorWindow(&ctx->depthGov, now, verdict, depthLive(ctx));
     if (verdict == RATE_WINDOW_SETTLING) {
@@ -573,19 +573,19 @@ void perfNotice(XrCtx* ctx, const XrEventDataPerfSettingsEXT* notice) {
     int worse = notice->toLevel > notice->fromLevel
             && notice->toLevel >= XR_PERF_SETTINGS_NOTIF_LEVEL_WARNING_EXT;
     int64_t now = nowNs();
-    int was = ctx->depthGov.target;
+    float was = ctx->depthGov.target;
     int wasThrottled = ctx->depthGov.throttled;
     int move = depthGovernorThrottle(&ctx->depthGov, now, worse, throttled, depthLive(ctx));
     if (move == DEPTH_MOVE_CUT) {
-        LOGEV("depth rate: throttle notice, depth target %d to %d maps/s", was,
+        LOGEV("depth rate: throttle notice, depth target %g to %g maps/s", was,
               ctx->depthGov.target);
     }
     else if (move == DEPTH_MOVE_HOLDING) {
-        LOGEV("depth rate: throttle notice %.1f s after the cut to %d maps/s, held",
+        LOGEV("depth rate: throttle notice %.1f s after the cut to %g maps/s, held",
               (now - ctx->depthGov.cutNs) / 1e9, ctx->depthGov.target);
     }
     else if (worse) {
-        LOGEV("depth rate: throttle notice, depth target left at %d maps/s (%s)",
+        LOGEV("depth rate: throttle notice, depth target left at %g maps/s (%s)",
               ctx->depthGov.target, depthLive(ctx) ? "its floor" : "no depth model running");
     }
     else if (wasThrottled && !throttled) {
@@ -595,15 +595,15 @@ void perfNotice(XrCtx* ctx, const XrEventDataPerfSettingsEXT* notice) {
 
 // A new setting of the depth rate mid session, which starts the governor
 // again there, forgetting the failed target and the recovery wait. Frame loop.
-void setDepthRate(XrCtx* ctx, int perSecond, const char* why) {
-    int was = ctx->depthGov.cap;
+void setDepthRate(XrCtx* ctx, float perSecond, const char* why) {
+    float was = ctx->depthGov.cap;
     if (depthGovernorSetCap(&ctx->depthGov, perSecond)) {
-        LOGEV("depth rate: setting %d to %d maps/s (%s), the failed target and the recovery "
-              "wait forgotten, running at %d", was, ctx->depthGov.cap, why,
+        LOGEV("depth rate: setting %g to %g maps/s (%s), the failed target and the recovery "
+              "wait forgotten, running at %g", was, ctx->depthGov.cap, why,
               ctx->depthGov.target);
     }
     else {
-        LOGEV("depth rate: setting %d maps/s (%s) unchanged, running at %d", ctx->depthGov.cap,
+        LOGEV("depth rate: setting %g maps/s (%s) unchanged, running at %g", ctx->depthGov.cap,
               why, ctx->depthGov.target);
     }
 }
@@ -612,14 +612,14 @@ void setDepthRate(XrCtx* ctx, int perSecond, const char* why) {
 // goes over. Once, before the frame loop starts.
 JNIEXPORT void JNICALL
 Java_com_limelight_binding_video_XrRenderer_nativeSetDepthRate(JNIEnv* env, jobject thiz,
-                                                               jlong handle, jint perSecond) {
+                                                               jlong handle, jfloat perSecond) {
     XrCtx* ctx = (XrCtx*)(intptr_t)handle;
     if (ctx == NULL) {
         return;
     }
     ctx->depthRateSetting = perSecond;
     depthGovernorStart(&ctx->depthGov, perSecond);
-    LOGEV("depth rate: %d maps a second at most (asked for %d), cut before the display rate",
+    LOGEV("depth rate: %g maps a second at most (asked for %g), cut before the display rate",
           ctx->depthGov.cap, perSecond);
 }
 
@@ -628,7 +628,7 @@ Java_com_limelight_binding_video_XrRenderer_nativeSetDepthRate(JNIEnv* env, jobj
 // Frame loop.
 JNIEXPORT void JNICALL
 Java_com_limelight_binding_video_XrRenderer_nativeSetDepthRateLive(JNIEnv* env, jobject thiz,
-                                                                   jlong handle, jint perSecond,
+                                                                   jlong handle, jfloat perSecond,
                                                                    jboolean byAuto) {
     XrCtx* ctx = (XrCtx*)(intptr_t)handle;
     if (ctx == NULL) {
@@ -649,10 +649,10 @@ Java_com_limelight_binding_video_XrRenderer_nativeRestoreDepthRate(JNIEnv* env, 
         return;
     }
     int throttled = ctx->depthGov.throttled;
-    int was = ctx->depthGov.target;
+    float was = ctx->depthGov.target;
     depthGovernorStart(&ctx->depthGov, ctx->depthRateSetting);
     ctx->depthGov.throttled = throttled;
-    LOGEV("depth rate back to %d maps a second from %d, the detail stepped down instead",
+    LOGEV("depth rate back to %g maps a second from %g, the detail stepped down instead",
           ctx->depthGov.target, was);
 }
 
@@ -674,11 +674,11 @@ Java_com_limelight_binding_video_XrRenderer_nativeDepthDue(JNIEnv* env, jobject 
 }
 
 // What the governor has the depth model running at, maps a second
-JNIEXPORT jint JNICALL
+JNIEXPORT jfloat JNICALL
 Java_com_limelight_binding_video_XrRenderer_nativeGetDepthTarget(JNIEnv* env, jobject thiz,
                                                                  jlong handle) {
     XrCtx* ctx = (XrCtx*)(intptr_t)handle;
-    return ctx != NULL ? ctx->depthGov.target : 0;
+    return ctx != NULL ? ctx->depthGov.target : 0.0f;
 }
 
 // The rate the display is on for the stats: the runtime's word where it has

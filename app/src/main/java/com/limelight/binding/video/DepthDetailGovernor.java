@@ -134,7 +134,7 @@ public final class DepthDetailGovernor {
      * mean time; rateCap is the maps a second the settings ask for and
      * rateTarget what the native governor runs at now.
      */
-    public int window(long nowMs, int maps, float inferenceMs, int rateCap, int rateTarget) {
+    public int window(long nowMs, int maps, float inferenceMs, float rateCap, float rateTarget) {
         if (nowMs - changedMs < SETTLE_MS) {
             shortWindows = 0;
             headroomSinceMs = -1;
@@ -152,7 +152,7 @@ public final class DepthDetailGovernor {
             headroomSinceMs = -1;
             return HOLD;
         }
-        float periodMs = 1000.0f / Math.max(1, rateCap);
+        float periodMs = 1000.0f / Math.max(XrShared.DEPTH_RATE_MIN, rateCap);
         boolean slow = maps >= MIN_MAPS && inferenceMs > SHORT_SHARE * periodMs;
         if (rateCut || slow) {
             headroomSinceMs = -1;

@@ -53,10 +53,17 @@ public final class DepthInput {
     }
 
     /**
-     * The input to run next: the one running when it is the same short side
-     * and only a step of 32 off the picture's shape, so a crop the bar
-     * detector moves by a few pixels does not rebuild the model every time,
-     * else the picture's own.
+     * How far the picture's shape may drift from the input running before it
+     * is a new input: 5 % of its width over height. A crop the bar detector
+     * moves by a few pixels, or a caption it half sees, never makes a new
+     * shape to build.
+     */
+    public static final float ASPECT_KEEP = 0.05f;
+
+    /**
+     * The input to run next: the one running when it is the same short side,
+     * the same way round and within ASPECT_KEEP of the picture's shape, else
+     * the picture's own, snapped to steps of 32.
      */
     public static DepthSize next(DepthSize running, int shortSide, float widthOverHeight) {
         DepthSize want = forPicture(shortSide, widthOverHeight);
@@ -66,11 +73,18 @@ public final class DepthInput {
         int runShort = Math.min(running.width, running.height);
         boolean sameWay = (running.width >= running.height) == (want.width >= want.height);
         if (runShort == Math.min(want.width, want.height) && sameWay
-                && Math.abs(running.pixels() - want.pixels()) <= STEP * Math.min(want.width,
-                        want.height)) {
+                && sameShape(running, widthOverHeight)) {
             return running;
         }
         return want;
+    }
+
+    /** Whether an input is within ASPECT_KEEP of a picture's width over height. */
+    static boolean sameShape(DepthSize input, float widthOverHeight) {
+        float a = widthOverHeight > 0.0f && !Float.isInfinite(widthOverHeight)
+                ? widthOverHeight : WIDE;
+        float have = input.width / (float)input.height;
+        return Math.abs(have / a - 1.0f) <= ASPECT_KEEP;
     }
 
     /** The short side of a size. */

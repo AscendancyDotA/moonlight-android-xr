@@ -33,7 +33,7 @@ public final class DepthRateGovernor {
 
     public static final int MIN = XrShared.DEPTH_RATE_CELL0;
     public static final int STEP = XrShared.DEPTH_RATE_CELL_STEP;
-    public static final int MAX = MIN + (XrShared.DEPTH_RATE_CELLS - 2) * STEP;
+    public static final int MAX = XrShared.DEPTH_RATE_AUTO_MAX;
 
     static final float SHORT_SHARE = 0.9f;
     static final float HEADROOM_SHARE = 0.75f;
@@ -51,8 +51,9 @@ public final class DepthRateGovernor {
     private long raisedMs = -1;
     private long upWaitMs = UP_WAIT_MS;
 
-    public DepthRateGovernor(int start) {
-        rate = clamp(start);
+    /** Starts at a setting, which may be any rate: Auto's range takes the step at or below it. */
+    public DepthRateGovernor(float start) {
+        rate = clamp((int)Math.floor(start));
     }
 
     /** A rate in range and on a step, rounding down between steps. */
@@ -80,7 +81,7 @@ public final class DepthRateGovernor {
      * the native governor runs at now, and whether the detail governor can
      * still step down or up (false for both with a fixed detail).
      */
-    public int window(long nowMs, int maps, float inferenceMs, int nativeTarget,
+    public int window(long nowMs, int maps, float inferenceMs, float nativeTarget,
                       boolean detailCanDrop, boolean detailCanRise) {
         if (nowMs - changedMs < SETTLE_MS) {
             shortWindows = 0;

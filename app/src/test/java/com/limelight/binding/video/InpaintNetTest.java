@@ -26,14 +26,22 @@ public class InpaintNetTest {
 
     @Test
     public void anyRateIsKeptAndNothingIsRefused() {
-        assertEquals(InpaintNet.RATE_DEPTH, InpaintNet.clampRate(0));
-        assertEquals(InpaintNet.RATE_DEPTH, InpaintNet.clampRate(-3));
-        assertEquals(1, InpaintNet.clampRate(1));
-        assertEquals(7, InpaintNet.clampRate(7));
-        assertEquals(333, InpaintNet.clampRate(333));
-        assertEquals(InpaintNet.RATE_MAX, InpaintNet.clampRate(5000));
+        assertEquals(InpaintNet.RATE_DEPTH, InpaintNet.clampRate(0), 0f);
+        assertEquals(InpaintNet.RATE_DEPTH, InpaintNet.clampRate(-3), 0f);
+        assertEquals(InpaintNet.RATE_DEPTH, InpaintNet.clampRate(Float.NaN), 0f);
+        assertEquals(1, InpaintNet.clampRate(1), 0f);
+        assertEquals(7, InpaintNet.clampRate(7), 0f);
+        assertEquals(0.25f, InpaintNet.clampRate(0.25f), 0f);
+        assertEquals(0.25f, InpaintNet.clampRate(0.1f), 0f);
+        assertEquals(2.5f, InpaintNet.clampRate(2.5f), 0f);
+        assertEquals(240, InpaintNet.clampRate(240), 0f);
+        assertEquals(InpaintNet.RATE_MAX, InpaintNet.clampRate(5000), 0f);
         assertEquals("with the depth", InpaintNet.rateName(0));
         assertEquals("7/s", InpaintNet.rateName(7));
+        assertEquals("0.25/s", InpaintNet.rateName(0.25f));
+        assertEquals(0.5f, InpaintNet.parseRate("0,5", 0), 0f);
+        assertEquals(0f, InpaintNet.parseRate("", 0), 0f);
+        assertEquals(3f, InpaintNet.parseRate("x", 3), 0f);
     }
 
     @Test
@@ -64,29 +72,33 @@ public class InpaintNetTest {
 
     @Test
     public void theRateStepsWalkTheLadderFromAnyRate() {
-        assertEquals(6, InpaintNet.rateStep(5, true));
-        assertEquals(4, InpaintNet.rateStep(5, false));
+        assertEquals(6, InpaintNet.rateStep(5, true), 0f);
+        assertEquals(4, InpaintNet.rateStep(5, false), 0f);
         // A typed rate between the steps goes to the next one either way
-        assertEquals(8, InpaintNet.rateStep(7, true));
-        assertEquals(6, InpaintNet.rateStep(7, false));
-        assertEquals(1, InpaintNet.rateStep(1, false));
-        assertEquals(120, InpaintNet.rateStep(90, true));
-        assertEquals(500, InpaintNet.rateStep(500, true));
+        assertEquals(8, InpaintNet.rateStep(7, true), 0f);
+        assertEquals(6, InpaintNet.rateStep(7, false), 0f);
+        assertEquals(0.5f, InpaintNet.rateStep(1, false), 0f);
+        assertEquals(0.25f, InpaintNet.rateStep(0.5f, false), 0f);
+        assertEquals(0.25f, InpaintNet.rateStep(0.25f, false), 0f);
+        assertEquals(1f, InpaintNet.rateStep(0.75f, true), 0f);
+        assertEquals(120, InpaintNet.rateStep(90, true), 0f);
+        assertEquals(240, InpaintNet.rateStep(180, true), 0f);
+        assertEquals(240, InpaintNet.rateStep(240, true), 0f);
         // From with the depth, the steps start around 5
-        assertEquals(6, InpaintNet.rateStep(0, true));
-        assertEquals(4, InpaintNet.rateStep(0, false));
+        assertEquals(6, InpaintNet.rateStep(0, true), 0f);
+        assertEquals(4, InpaintNet.rateStep(0, false), 0f);
     }
 
     @Test
     public void theRowsCellsMoveSideAndRate() {
         assertEquals(NET_CELLS, InpaintNet.cellWords("Depth").length);
         assertEquals("Depth", InpaintNet.cellWords("Depth")[NET_CELL_RATE_DEPTH]);
-        assertArrayEquals(new int[] { 224, 5 }, InpaintNet.applyCell(NET_CELL_SIDE_DOWN, 256, 5));
-        assertArrayEquals(new int[] { 288, 5 }, InpaintNet.applyCell(NET_CELL_SIDE_UP, 256, 5));
-        assertArrayEquals(new int[] { 256, 0 }, InpaintNet.applyCell(NET_CELL_RATE_DEPTH, 256, 5));
-        assertArrayEquals(new int[] { 256, 4 }, InpaintNet.applyCell(NET_CELL_RATE_DOWN, 256, 5));
-        assertArrayEquals(new int[] { 256, 6 }, InpaintNet.applyCell(NET_CELL_RATE_UP, 256, 5));
-        assertArrayEquals(new int[] { 256, 5 }, InpaintNet.applyCell(99, 256, 5));
+        assertArrayEquals(new float[] { 224, 5 }, InpaintNet.applyCell(NET_CELL_SIDE_DOWN, 256, 5), 0f);
+        assertArrayEquals(new float[] { 288, 5 }, InpaintNet.applyCell(NET_CELL_SIDE_UP, 256, 5), 0f);
+        assertArrayEquals(new float[] { 256, 0 }, InpaintNet.applyCell(NET_CELL_RATE_DEPTH, 256, 5), 0f);
+        assertArrayEquals(new float[] { 256, 4 }, InpaintNet.applyCell(NET_CELL_RATE_DOWN, 256, 5), 0f);
+        assertArrayEquals(new float[] { 256, 6 }, InpaintNet.applyCell(NET_CELL_RATE_UP, 256, 5), 0f);
+        assertArrayEquals(new float[] { 256, 5 }, InpaintNet.applyCell(99, 256, 5), 0f);
         assertEquals(NET_CELL_RATE_DEPTH, InpaintNet.cellInForce(0));
         assertEquals(-1, InpaintNet.cellInForce(12));
     }
@@ -142,8 +154,22 @@ public class InpaintNetTest {
         assertTrue(s.due(10 * S, 4));
         // A rate set live takes over
         s.setRate(2);
-        assertEquals(2, s.rate());
+        assertEquals(2, s.rate(), 0f);
         assertTrue(s.due(10 * S, 3));
+    }
+
+    @Test
+    public void aQuarterRateIsAPairEveryFourSeconds() {
+        InpaintNet.Schedule s = new InpaintNet.Schedule(0.25f);
+        assertEquals(0, s.start(0, 0));
+        s.finished(true);
+        assertEquals(1, s.start(1, 0));
+        s.finished(true);
+        assertFalse(s.due(3 * S, 0));
+        assertEquals(S, s.waitNs(3 * S, 0));
+        assertTrue(s.due(4 * S, 0));
+        // And its fill stays shown until the next is up: a period and a half
+        assertEquals(6 * S, InpaintNet.fillStaleNs(0.25f, 0, 0));
     }
 
     @Test

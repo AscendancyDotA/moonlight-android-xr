@@ -22,8 +22,9 @@ public final class InpaintNet {
 
     public static final int SHORT_DEFAULT = NET_FILL_SHORT_DEFAULT;
     /** The rate meaning one eye pair with every depth map. */
-    public static final int RATE_DEPTH = NET_FILL_RATE_DEPTH;
-    public static final int RATE_MAX = NET_FILL_RATE_MAX;
+    public static final float RATE_DEPTH = NET_FILL_RATE_DEPTH;
+    public static final float RATE_MIN = NET_FILL_RATE_MIN;
+    public static final float RATE_MAX = NET_FILL_RATE_MAX;
     public static final int MOD = NET_FILL_MOD;
 
     public static final String ASSET = "light_inpaint_v1_fp16.tflite";
@@ -34,10 +35,10 @@ public final class InpaintNet {
     public static final int CHANNELS = 4;
 
     /** The 3D tab's rate steps; a typed rate between them steps to the next. */
-    static final int[] RATE_STEPS = { 1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 50, 60, 90,
-            120 };
+    static final float[] RATE_STEPS = { 0.25f, 0.5f, 1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30,
+            40, 50, 60, 90, 120, 180, 240 };
     /** Where the steps start from one pair with every depth map. */
-    static final int RATE_FROM_DEPTH = 5;
+    static final float RATE_FROM_DEPTH = 5;
 
     /** A capture older than this when the thread takes it is dropped. */
     public static final long JOB_STALE_NS = 250_000_000L;
@@ -50,32 +51,52 @@ public final class InpaintNet {
     private InpaintNet() {
     }
 
-    /** A rate as stored: 0 for one pair with every depth map, else 1 to RATE_MAX a second. */
-    public static int clampRate(int rate) {
-        return rate <= 0 ? RATE_DEPTH : Math.min(RATE_MAX, rate);
+    /**
+     * A rate as stored: 0 (or less, or not a number) for one pair with every
+     * depth map, else RATE_MIN to RATE_MAX a second, fractions kept.
+     */
+    public static float clampRate(float rate) {
+        return !(rate > 0.0f) ? RATE_DEPTH : Math.max(RATE_MIN, Math.min(RATE_MAX, rate));
     }
 
-    public static String rateName(int rate) {
-        return rate <= 0 ? "with the depth" : rate + "/s";
+    /** A number field's text as a rate, a comma or a point for the fraction. */
+    public static float parseRate(String text, float fallback) {
+        if (text == null || text.trim().isEmpty()) {
+            return fallback;
+        }
+        try {
+            return clampRate(Float.parseFloat(text.trim().replace(',', '.')));
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
+    public static String rateName(float rate) {
+        return rate <= 0 ? "with the depth" : DepthRates.format(rate) + "/s";
     }
 
     /** The next of the 3D tab's rate steps below or above a rate. */
-    public static int rateStep(int rate, boolean up) {
-        int from = rate <= 0 ? RATE_FROM_DEPTH : rate;
+    public static float rateStep(float rate, boolean up) {
+        float from = rate <= 0 ? RATE_FROM_DEPTH : rate;
         if (up) {
-            for (int step : RATE_STEPS) {
-                if (step > from) {
+            for (float step : RATE_STEPS) {
+                if (step > from + 1e-4f) {
                     return step;
                 }
             }
-            return Math.min(RATE_MAX, Math.max(from, RATE_STEPS[RATE_STEPS.length - 1]));
+            return RATE_MAX;
         }
         for (int i = RATE_STEPS.length - 1; i >= 0; i--) {
-            if (RATE_STEPS[i] < from) {
+            if (RATE_STEPS[i] < from - 1e-4f) {
                 return RATE_STEPS[i];
             }
         }
         return RATE_STEPS[0];
+    }
+
+    /** A rate's period, ns, for a rate above 0. */
+    static long periodNs(float rate) {
+        return (long)(1e9 / rate + 0.5);
     }
 
     /** A short side a step of 32 down or up, kept to 32..1440. */
@@ -118,11 +139,14 @@ public final class InpaintNet {
      * which is the rate's, or twice a run where the network cannot keep that,
      * between 0.4 and 4 s. With the depth it is the depth's period.
      */
-    public static long fillStaleNs(int rate, long runNs, long depthPeriodNs) {
-        long period = rate > 0 ? 1_000_000_000L / rate
+    public static long fillStaleNs(float rate, long runNs, long depthPeriodNs) {
+        long period = rate > 0 ? periodNs(rate)
                 : (depthPeriodNs > 0 ? depthPeriodNs : DEPTH_PERIOD_GUESS_NS);
         long base = Math.max(period, 2 * Math.max(0, runNs));
-        return Math.max(FILL_STALE_MIN_NS, Math.min(FILL_STALE_MAX_NS, 4 * base));
+        // A rate slower than a pair every few seconds still keeps its fill
+        // until the next one is up
+        long most = Math.max(FILL_STALE_MAX_NS, period + period / 2 + 2 * Math.max(0, runNs));
+        return Math.max(FILL_STALE_MIN_NS, Math.min(most, 4 * base));
     }
 
     /** Whether a capture this old when taken is dropped rather than run. */
@@ -131,25 +155,25 @@ public final class InpaintNet {
     }
 
     /** What a cell of the 3D tab's network row makes of a short side and rate: {side, rate}. */
-    public static int[] applyCell(int cell, int side, int rate) {
+    public static float[] applyCell(int cell, int side, float rate) {
         switch (cell) {
             case NET_CELL_SIDE_DOWN:
-                return new int[] { sideStep(side, false), rate };
+                return new float[] { sideStep(side, false), rate };
             case NET_CELL_SIDE_UP:
-                return new int[] { sideStep(side, true), rate };
+                return new float[] { sideStep(side, true), rate };
             case NET_CELL_RATE_DEPTH:
-                return new int[] { side, RATE_DEPTH };
+                return new float[] { side, RATE_DEPTH };
             case NET_CELL_RATE_DOWN:
-                return new int[] { side, rateStep(rate, false) };
+                return new float[] { side, rateStep(rate, false) };
             case NET_CELL_RATE_UP:
-                return new int[] { side, rateStep(rate, true) };
+                return new float[] { side, rateStep(rate, true) };
             default:
-                return new int[] { side, rate };
+                return new float[] { side, rate };
         }
     }
 
     /** The cell of the network row that rings: the rate with the depth, or none. */
-    public static int cellInForce(int rate) {
+    public static int cellInForce(float rate) {
         return rate <= 0 ? NET_CELL_RATE_DEPTH : -1;
     }
 
@@ -164,7 +188,7 @@ public final class InpaintNet {
      * made a second against the rate asked, where it runs and the share of
      * frames that showed its fill.
      */
-    public static String overlayLine(DepthSize size, float runMs, float pairsPerSecond, int rate,
+    public static String overlayLine(DepthSize size, float runMs, float pairsPerSecond, float rate,
                                      String runtime, int shownPercent) {
         StringBuilder sb = new StringBuilder("Inpaint net: ");
         if (size == null) {
@@ -191,21 +215,21 @@ public final class InpaintNet {
      * dropped is asked for again, for the same eye.
      */
     public static final class Schedule {
-        private int rate;
+        private float rate;
         private int nextEye;
         private boolean busy;
         private long pairStartNs = -1;
         private long pairDepthMaps = -1;
 
-        public Schedule(int rate) {
+        public Schedule(float rate) {
             this.rate = clampRate(rate);
         }
 
-        public void setRate(int rate) {
+        public void setRate(float rate) {
             this.rate = clampRate(rate);
         }
 
-        public int rate() {
+        public float rate() {
             return rate;
         }
 
@@ -224,7 +248,7 @@ public final class InpaintNet {
             if (rate <= 0) {
                 return depthMaps != pairDepthMaps;
             }
-            return pairStartNs < 0 || nowNs - pairStartNs >= 1_000_000_000L / rate;
+            return pairStartNs < 0 || nowNs - pairStartNs >= periodNs(rate);
         }
 
         /** How long until due, ns, for the thread's wait; 0 when it is. */
@@ -235,7 +259,7 @@ public final class InpaintNet {
             if (rate <= 0) {
                 return DEPTH_PERIOD_GUESS_NS / 5;
             }
-            return Math.max(0, pairStartNs + 1_000_000_000L / rate - nowNs);
+            return Math.max(0, pairStartNs + periodNs(rate) - nowNs);
         }
 
         /** Starts the due job and says its eye. */

@@ -1,5 +1,6 @@
 // The display refresh rate choice and the frame budget behind it, against the
 // rate lists the headsets actually offer
+#include <math.h>
 #include "check.h"
 #include "xr_rate.h"
 
@@ -496,7 +497,77 @@ static void testDepthRateClamp(void) {
     CHECK(depthRateClamp(5) == 5);
     CHECK(depthRateClamp(20) == 20);
     CHECK(depthRateClamp(45) == 45);
-    CHECK(depthRateClamp(60) == DEPTH_RATE_MAX);
+    CHECK(depthRateClamp(60) == 60);
+    CHECK(depthRateClamp(0.25f) == 0.25f);
+    CHECK(depthRateClamp(0.1f) == DEPTH_RATE_MIN);
+    CHECK(depthRateClamp(2.5f) == 2.5f);
+    CHECK(depthRateClamp(240) == 240);
+    CHECK(depthRateClamp(1000) == DEPTH_RATE_MAX);
+    CHECK(depthRateClamp(NAN) == DEPTH_RATE_MIN);
+}
+
+#define SEC_ 1000000000LL
+
+// A map every 4 s on a 90 Hz picture: one capture every 4 s, never a burst
+static void testDepthGateSlow(void) {
+    int64_t minGap, maxGap;
+    int taken = gateRun(90.0f, 0, 0.0f, 0, &minGap, &maxGap);
+    CHECK(taken == 0);
+    DepthGate g = { 0, 0 };
+    int64_t frame = 1000000000LL / 90;
+    int got = 0;
+    int64_t last = -1, worst = 0, least = INT64_MAX;
+    for (int i = 0; i < 90 * 40; i++) {
+        int64_t t = 1000000000LL + i * frame;
+        if (depthGateDue(&g, t, 0.25f)) {
+            if (last >= 0) {
+                worst = t - last > worst ? t - last : worst;
+                least = t - last < least ? t - last : least;
+            }
+            last = t;
+            got++;
+        }
+    }
+    // 40 s at one every 4 s
+    CHECK(got == 10);
+    CHECK(least >= 4 * SEC_ - frame && worst <= 4 * SEC_ + frame);
+    // Half a map a second, the same way
+    DepthGate h = { 0, 0 };
+    got = 0;
+    for (int i = 0; i < 90 * 20; i++) {
+        got += depthGateDue(&h, 1000000000LL + i * frame, 0.5f);
+    }
+    CHECK(got == 10);
+}
+
+// Past the frame rate: every new frame, and never more than one a frame
+static void testDepthGateFast(void) {
+    DepthGate g = { 0, 0 };
+    int64_t frame = 1000000000LL / 72;
+    int got = 0;
+    for (int i = 0; i < 72 * 10; i++) {
+        got += depthGateDue(&g, 1000000000LL + i * frame, 240.0f);
+    }
+    CHECK(got == 720);
+}
+
+// Halving keeps whole maps from 2 up, and the governor never cuts a setting
+// past DEPTH_CUT_FLOOR or below the setting when that is lower
+static void testDepthCutFloor(void) {
+    CHECK(depthRateHalf(45) == 22);
+    CHECK(depthRateHalf(3) == 1);
+    CHECK(depthRateHalf(1.5f) == 0.75f);
+    CHECK(depthRateHalf(0.5f) == 0.25f);
+    DepthGovernor g;
+    depthGovernorStart(&g, 2.5f);
+    CHECK(g.cap == 2.5f && g.target == 2.5f);
+    CHECK(depthGovernorFloor(&g) == 2.5f);
+    CHECK(depthGovernorWindow(&g, 10 * SEC_, RATE_WINDOW_OVER, 1) == DEPTH_MOVE_DISPLAY);
+    CHECK(g.target == 2.5f);
+    depthGovernorStart(&g, 240.0f);
+    CHECK(depthGovernorWindow(&g, 10 * SEC_, RATE_WINDOW_OVER, 1) == DEPTH_MOVE_CUT);
+    CHECK(g.target == 120.0f);
+    CHECK(depthGovernorCeiling(&g) == 120.0f);
 }
 
 #define SEC 1000000000LL
@@ -716,7 +787,13 @@ static void testGovernorSettingChangeForgets(void) {
     CHECK(g.failedTarget == 44 && g.recoverNs == 2 * DEPTH_RECOVER_NS);
     // The same setting again changes nothing
     CHECK(depthGovernorSetCap(&g, 45) == 0);
-    CHECK(depthGovernorSetCap(&g, 60) == 0);
+    CHECK(depthGovernorSetCap(&g, 999) == 1);
+    CHECK(g.cap == 240 && g.target == 240 && g.failedTarget == 0);
+    depthGovernorStart(&g, 45);
+    throttleCut(&g, now);
+    heldUntilMove(&g, &now, 20);
+    now += RATE_WINDOW_NS;
+    depthGovernorWindow(&g, now, RATE_WINDOW_OVER, 1);
     CHECK(g.target == 22 && g.failedTarget == 44);
     // A new one starts there, everything learnt forgotten
     CHECK(depthGovernorSetCap(&g, 20) == 1);
@@ -834,10 +911,12 @@ static void testGovernorFloorAndCap(void) {
     depthGovernorWindow(&g, 20 * SEC, RATE_WINDOW_OVER, 1);
     CHECK(g.target == 5);
     // Out of range preferences come in range
-    depthGovernorStart(&g, 99);
-    CHECK(g.cap == 45 && g.target == 45);
+    depthGovernorStart(&g, 999);
+    CHECK(g.cap == 240 && g.target == 240);
+    depthGovernorStart(&g, 0);
+    CHECK(g.cap == 0.25f && g.target == 0.25f);
     depthGovernorStart(&g, 1);
-    CHECK(g.cap == 5 && g.target == 5);
+    CHECK(g.cap == 1 && g.target == 1);
 }
 
 static void testGovernorOnAThrottle(void) {
@@ -904,6 +983,9 @@ int main(void) {
     testGateFollowsATargetChange();
     testGateCountsFromAForcedCapture();
     testDepthRateClamp();
+    testDepthGateSlow();
+    testDepthGateFast();
+    testDepthCutFloor();
     testGovernorCutsBeforeTheDisplay();
     testGovernorLadderTiming();
     testGovernorRecoveryNeedsAnUnbrokenRun();

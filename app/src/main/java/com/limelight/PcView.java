@@ -7,6 +7,7 @@ import java.net.UnknownHostException;
 import com.limelight.binding.PlatformBinding;
 import com.limelight.binding.crypto.AndroidCryptoProvider;
 import com.limelight.capture.CaptureInputService;
+import com.limelight.capture.CaptureInputSetup;
 import com.limelight.capture.CaptureService;
 import com.limelight.capture.CaptureSource;
 import com.limelight.computers.ComputerManagerListener;
@@ -257,33 +258,34 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
     private static final int REQUEST_CAPTURE = 0x3d;
 
     // With input to the captured app wanted but its accessibility service not
-    // on yet, a word first on where to turn it on; it cannot be turned on
-    // from here, only in the system's settings
+    // on yet, a word first on how to turn it on: Android's own accessibility
+    // page and the app info page (for "Allow restricted settings", which a
+    // sideloaded app needs on Android 13+), or three adb commands; it cannot
+    // be turned on from here
     private void offerCaptureInput() {
         boolean wanted = PreferenceManager.getDefaultSharedPreferences(this)
                 .getBoolean(PreferenceConfiguration.VR_CAPTURE_INPUT_PREF_STRING, true);
-        if (!wanted || Build.VERSION.SDK_INT < Build.VERSION_CODES.O
-                || CaptureInputService.isEnabled(this)) {
+        boolean enabled = CaptureInputService.isEnabled(this);
+        Boolean restricted = restrictedSettingsAllowed();
+        FileLog.event("capture input: " + CaptureInputSetup.status(enabled, restricted)
+                + ", component " + CaptureInputSetup.component(getPackageName()));
+        if (!wanted || Build.VERSION.SDK_INT < Build.VERSION_CODES.O || enabled) {
             askForCapture();
             return;
         }
         FileLog.event("capture: input wanted, accessibility service not on, asking");
-        new android.app.AlertDialog.Builder(this)
+        android.widget.TextView text = new android.widget.TextView(this);
+        text.setText(CaptureInputSetup.dialogText(getPackageName(), false, restricted));
+        text.setTextIsSelectable(true);
+        int pad = (int) (20 * getResources().getDisplayMetrics().density);
+        text.setPadding(pad, pad / 2, pad, 0);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.addView(text);
+        final android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
                 .setTitle(R.string.capture_input_dialog_title)
-                .setMessage(R.string.capture_input_dialog_text)
-                .setPositiveButton(R.string.capture_input_open_settings,
-                        new android.content.DialogInterface.OnClickListener() {
-                            @Override
-                            public void onClick(android.content.DialogInterface d, int which) {
-                                try {
-                                    startActivity(new Intent(
-                                            android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));
-                                } catch (ActivityNotFoundException e) {
-                                    FileLog.event("capture: no accessibility settings: " + e);
-                                    askForCapture();
-                                }
-                            }
-                        })
+                .setView(scroll)
+                .setPositiveButton(R.string.capture_input_open_settings, null)
+                .setNeutralButton(R.string.capture_input_app_info, null)
                 .setNegativeButton(R.string.capture_input_without,
                         new android.content.DialogInterface.OnClickListener() {
                             @Override
@@ -291,7 +293,101 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
                                 askForCapture();
                             }
                         })
-                .show();
+                .create();
+        dialog.setOnShowListener(new android.content.DialogInterface.OnShowListener() {
+            @Override
+            public void onShow(android.content.DialogInterface d) {
+                // Both stay on the dialog, so the other can be tried next
+                dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(
+                        new OnClickListener() {
+                            @Override
+                            public void onClick(View v) {
+                                openAccessibilityPage();
+                            }
+                        });
+                dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener(
+                        new OnClickListener() {
+                            @Override
+                            public void onClick(View v) {
+                                openCaptureSetup(CaptureInputSetup.TRY_APP_INFO);
+                            }
+                        });
+            }
+        });
+        dialog.show();
+        // The adb block on the clipboard too, for pasting on the PC
+        android.content.ClipboardManager clip =
+                (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (clip != null) {
+            clip.setPrimaryClip(android.content.ClipData.newPlainText("adb",
+                    CaptureInputSetup.adbBlock(getPackageName())));
+        }
+    }
+
+    // Android's own accessibility page by explicit intents, the Quest's
+    // settings app only as the last resort
+    private void openAccessibilityPage() {
+        for (int which : new int[] { CaptureInputSetup.TRY_ANDROID_ACTION,
+                CaptureInputSetup.TRY_ANDROID_COMPONENT, CaptureInputSetup.TRY_ANY_ACTION }) {
+            if (openCaptureSetup(which)) {
+                return;
+            }
+        }
+        FileLog.event("capture input: no accessibility page would open, adb it is");
+    }
+
+    // One of the ways to the switch, saying in the log which one opened what
+    private boolean openCaptureSetup(int which) {
+        Intent intent;
+        switch (which) {
+            case CaptureInputSetup.TRY_ANDROID_ACTION:
+                intent = new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                        .setPackage(CaptureInputSetup.ANDROID_SETTINGS);
+                break;
+            case CaptureInputSetup.TRY_ANDROID_COMPONENT:
+                intent = new Intent(Intent.ACTION_MAIN).setComponent(new android.content.ComponentName(
+                        CaptureInputSetup.ANDROID_SETTINGS,
+                        CaptureInputSetup.ANDROID_ACCESSIBILITY_ACTIVITY));
+                break;
+            case CaptureInputSetup.TRY_APP_INFO:
+                intent = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.fromParts("package", getPackageName(), null));
+                break;
+            default:
+                intent = new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS);
+                break;
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        android.content.ComponentName target = intent.resolveActivity(getPackageManager());
+        try {
+            startActivity(intent);
+        } catch (ActivityNotFoundException | SecurityException e) {
+            FileLog.event("capture input: " + CaptureInputSetup.tryName(which) + " would not open: "
+                    + e);
+            return false;
+        }
+        FileLog.event("capture input: opened " + CaptureInputSetup.tryName(which) + " -> "
+                + (target != null ? target.flattenToShortString() : "unresolved"));
+        return true;
+    }
+
+    // "Allow restricted settings" for this app, null where Android does not say
+    private Boolean restrictedSettingsAllowed() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return null;
+        }
+        try {
+            android.app.AppOpsManager ops =
+                    (android.app.AppOpsManager) getSystemService(Context.APP_OPS_SERVICE);
+            int mode = ops.unsafeCheckOpNoThrow(CaptureInputSetup.RESTRICTED_OP,
+                    android.os.Process.myUid(), getPackageName());
+            if (mode == android.app.AppOpsManager.MODE_ALLOWED) {
+                return true;
+            }
+            return mode == android.app.AppOpsManager.MODE_DEFAULT ? null : false;
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     // The system's consent dialog for a screen capture, offering a single app

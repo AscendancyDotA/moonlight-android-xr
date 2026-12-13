@@ -998,7 +998,8 @@ Java_com_limelight_binding_video_XrRenderer_nativeSetEnvironment(JNIEnv* env, jo
 JNIEXPORT void JNICALL
 Java_com_limelight_binding_video_XrRenderer_nativeUploadOverlay(JNIEnv* env, jobject thiz,
                                                                 jlong handle, jobject buffer,
-                                                                jint width, jint height) {
+                                                                jint width, jint height,
+                                                                jint usedW, jint usedH) {
     XrCtx* ctx = (XrCtx*)(intptr_t)handle;
     if (ctx == NULL || ctx->overlaySwapchain == XR_NULL_HANDLE) {
         return;
@@ -1013,5 +1014,7 @@ Java_com_limelight_binding_video_XrRenderer_nativeUploadOverlay(JNIEnv* env, job
 
     if (uploadArt(ctx, ctx->overlaySwapchain, ctx->overlayImages, pixels, width, height)) {
         ctx->overlayHasContent = 1;
+        ctx->overlayUsedW = usedW > 0 && usedW <= width ? usedW : width;
+        ctx->overlayUsedH = usedH > 0 && usedH <= height ? usedH : height;
     }
 }

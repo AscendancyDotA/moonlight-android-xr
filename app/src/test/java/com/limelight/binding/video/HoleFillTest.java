@@ -13,8 +13,8 @@ public class HoleFillTest {
             assertEquals(f, HoleFill.parse(HoleFill.value(f)));
         }
         // Inpaint, merged, is what looked cleanest in tools/round3_lab.py
-        assertEquals(HoleFill.INPAINT, HoleFill.parse(null));
-        assertEquals(HoleFill.INPAINT, HoleFill.parse("junk"));
+        assertEquals(HoleFill.OFF, HoleFill.parse(null));
+        assertEquals(HoleFill.OFF, HoleFill.parse("junk"));
         assertEquals(XrShared.HOLE_FILL_COUNT, HoleFill.cellWords("Off").length);
         assertEquals("Inpaint", HoleFill.cellWords("Off")[HoleFill.INPAINT]);
         // The network is the fourth, stored as inpaint_net

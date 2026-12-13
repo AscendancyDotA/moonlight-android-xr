@@ -116,13 +116,18 @@ public final class DepthSelfTest {
     };
 
     private static void runInpaintNet(Context context) {
-        InpaintNetSource source = new InpaintNetSource(context);
+        InpaintNetSource source = new InpaintNetSource(context,
+                ShapedModelPool.CAPACITY_DEFAULT, null);
         try {
-            for (DepthSize size : NET_SIZES) {
-                if (!source.ensure(size)) {
+            for (int k = 0; k <= NET_SIZES.length; k++) {
+                // The first size again at the end: kept, so a cache hit
+                DepthSize size = NET_SIZES[k % NET_SIZES.length];
+                long asked = android.os.SystemClock.elapsedRealtime();
+                if (!source.ensure(size, 120_000)) {
                     FileLog.event("inpaint net selftest: would not load at " + size);
                     continue;
                 }
+                long readyMs = android.os.SystemClock.elapsedRealtime() - asked;
                 FloatBuffer in = source.input().duplicate().order(ByteOrder.nativeOrder())
                         .asFloatBuffer();
                 for (int y = 0; y < size.height; y++) {
@@ -137,7 +142,7 @@ public final class DepthSelfTest {
                 float total = 0.0f;
                 int runs = 0;
                 for (int r = 0; r < 6; r++) {
-                    if (!source.run()) {
+                    if (!source.run(size)) {
                         break;
                     }
                     if (r > 0) {
@@ -149,9 +154,9 @@ public final class DepthSelfTest {
                         .asFloatBuffer();
                 int mid = ((size.height / 2) * size.width + size.width / 2) * 4;
                 FileLog.event(String.format(Locale.US,
-                        "inpaint net selftest: %s on %s, load %d ms, run avg %.1f ms over %d,"
-                                + " hole centre %.3f %.3f %.3f mask %.2f", size,
-                        source.runtimeLabel(), source.loadMs(), runs > 0 ? total / runs : -1.0f,
+                        "inpaint net selftest: %s on %s, ready in %d ms (built in %d ms), run avg"
+                                + " %.1f ms over %d, hole centre %.3f %.3f %.3f mask %.2f", size,
+                        source.runtimeLabel(), readyMs, source.buildMs(size), runs > 0 ? total / runs : -1.0f,
                         runs, out.get(mid), out.get(mid + 1), out.get(mid + 2), out.get(mid + 3)));
             }
         } finally {

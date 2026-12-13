@@ -513,8 +513,13 @@ static void addOverlayLayer(XrCtx* ctx, const FrameView* view, FrameLayers* laye
     // along to overwrite it.
     if (ctx->overlayHasContent && ctx->overlayVisible
             && ctx->overlaySwapchain != XR_NULL_HANDLE) {
-        float overlayW = view->screenWidth * 0.30f;
-        float overlayH = overlayW * (float)OVERLAY_HEIGHT / (float)OVERLAY_WIDTH;
+        // Sized by what the lines take, a texture pixel the size it always
+        // was, so a longer line or more of them grow the panel
+        int usedW = ctx->overlayUsedW > 0 ? ctx->overlayUsedW : OVERLAY_WIDTH;
+        int usedH = ctx->overlayUsedH > 0 ? ctx->overlayUsedH : OVERLAY_HEIGHT;
+        float pixel = view->screenWidth * OVERLAY_SCREEN_SHARE / (float)OVERLAY_REF_WIDTH;
+        float overlayW = usedW * pixel;
+        float overlayH = usedH * pixel;
         float margin = view->screenWidth * 0.02f;
 
         // Pinned to the top left of the screen in the screen's own frame,
@@ -523,10 +528,10 @@ static void addOverlayLayer(XrCtx* ctx, const FrameView* view, FrameLayers* laye
                             view->screenHeight * 0.5f - overlayH * 0.5f - margin,
                             // A little in front so the two never z fight
                             0.01f };
-        quadLayer(&layers->overlay, layers->settingsChain,
-                  XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT, ctx->overlaySwapchain,
-                  OVERLAY_WIDTH, OVERLAY_HEIGHT, view->space,
-                  poseOffset(view->screenPose, statsLocal), overlayW, overlayH);
+        quadLayerRect(&layers->overlay, layers->settingsChain,
+                      XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT, ctx->overlaySwapchain,
+                      0, (OVERLAY_HEIGHT - usedH) / 2, usedW, usedH, view->space,
+                      poseOffset(view->screenPose, statsLocal), overlayW, overlayH);
         pushLayer(ctx, layers, &layers->overlay);
     }
 }

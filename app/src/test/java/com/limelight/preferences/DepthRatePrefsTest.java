@@ -22,8 +22,8 @@ public class DepthRatePrefsTest {
         // Every third frame of 60 fps, and every sixth of a Gen 1 headset's 72
         assertEquals(20, PreferenceConfiguration.DEFAULT_VR_DEPTH_RATE);
         assertEquals(12, PreferenceConfiguration.GEN1_DEPTH_RATE);
-        assertEquals(5, XrShared.DEPTH_RATE_MIN);
-        assertEquals(45, XrShared.DEPTH_RATE_MAX);
+        assertEquals(0.25f, XrShared.DEPTH_RATE_MIN, 0.0f);
+        assertEquals(240.0f, XrShared.DEPTH_RATE_MAX, 0.0f);
     }
 
     @Test
@@ -77,15 +77,39 @@ public class DepthRatePrefsTest {
     @Test
     public void theStoredRateIsReadInRange() {
         FakePrefs prefs = new FakePrefs();
-        assertEquals(20, PreferenceConfiguration.storedDepthRate(prefs, false));
-        assertEquals(12, PreferenceConfiguration.storedDepthRate(prefs, true));
+        assertEquals(20, PreferenceConfiguration.storedDepthRate(prefs, false), 0.0f);
+        assertEquals(12, PreferenceConfiguration.storedDepthRate(prefs, true), 0.0f);
         prefs.values.put("seekbar_vr_inference_cadence", 30);
-        assertEquals(30, PreferenceConfiguration.storedDepthRate(prefs, false));
-        assertEquals(30, PreferenceConfiguration.storedDepthRate(prefs, true));
+        assertEquals(30, PreferenceConfiguration.storedDepthRate(prefs, false), 0.0f);
+        assertEquals(30, PreferenceConfiguration.storedDepthRate(prefs, true), 0.0f);
+        // Any whole number in range stays as it is now
         prefs.values.put("seekbar_vr_inference_cadence", 2);
-        assertEquals(5, PreferenceConfiguration.storedDepthRate(prefs, false));
+        assertEquals(2, PreferenceConfiguration.storedDepthRate(prefs, false), 0.0f);
         prefs.values.put("seekbar_vr_inference_cadence", 90);
-        assertEquals(45, PreferenceConfiguration.storedDepthRate(prefs, false));
+        assertEquals(90, PreferenceConfiguration.storedDepthRate(prefs, false), 0.0f);
+        prefs.values.put("seekbar_vr_inference_cadence", 999);
+        assertEquals(240, PreferenceConfiguration.storedDepthRate(prefs, false), 0.0f);
+    }
+
+    @Test
+    public void aTypedRateWinsAndTakesFractions() {
+        FakePrefs prefs = new FakePrefs();
+        prefs.values.put("seekbar_vr_inference_cadence", 30);
+        prefs.values.put("edit_vr_depth_rate", "0.25");
+        assertEquals(0.25f, PreferenceConfiguration.storedDepthRate(prefs, false), 0.0f);
+        prefs.values.put("edit_vr_depth_rate", "2,5");
+        assertEquals(2.5f, PreferenceConfiguration.storedDepthRate(prefs, false), 0.0f);
+        prefs.values.put("edit_vr_depth_rate", "240");
+        assertEquals(240f, PreferenceConfiguration.storedDepthRate(prefs, false), 0.0f);
+        prefs.values.put("edit_vr_depth_rate", "0.01");
+        assertEquals(0.25f, PreferenceConfiguration.storedDepthRate(prefs, false), 0.0f);
+        prefs.values.put("edit_vr_depth_rate", "500");
+        assertEquals(240f, PreferenceConfiguration.storedDepthRate(prefs, false), 0.0f);
+        // Empty or junk falls back to the whole number
+        prefs.values.put("edit_vr_depth_rate", "");
+        assertEquals(30, PreferenceConfiguration.storedDepthRate(prefs, false), 0.0f);
+        prefs.values.put("edit_vr_depth_rate", "fast");
+        assertEquals(30, PreferenceConfiguration.storedDepthRate(prefs, false), 0.0f);
     }
 
     @Test

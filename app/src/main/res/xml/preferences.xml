@@ -127,7 +127,7 @@
             android:entries="@array/vr_hole_fill_names"
             android:entryValues="@array/vr_hole_fill_values"
             android:summary="@string/summary_vr_hole_fill"
-            android:defaultValue="inpaint" />
+            android:defaultValue="off" />
         <CheckBoxPreference
             android:key="checkbox_vr_hole_merge"
             android:title="@string/title_vr_hole_merge"
@@ -158,8 +158,15 @@
             android:key="edit_vr_inpaint_net_rate"
             android:title="@string/title_vr_inpaint_net_rate"
             android:summary="@string/summary_vr_inpaint_net_rate"
+            android:inputType="numberDecimal"
+            android:maxLength="6"
+            android:defaultValue="" />
+        <EditTextPreference
+            android:key="edit_vr_model_cache"
+            android:title="@string/title_vr_model_cache"
+            android:summary="@string/summary_vr_model_cache"
             android:inputType="number"
-            android:maxLength="4"
+            android:maxLength="2"
             android:defaultValue="" />
         <ListPreference
             android:key="list_vr_crop"
@@ -256,14 +263,15 @@
     <PreferenceCategory android:title="@string/category_vr_debug"
         android:key="category_vr_debug">
         <!-- Depth maps a second, under the old cadence key -->
-        <com.limelight.preferences.SeekBarPreference
-            android:key="seekbar_vr_inference_cadence"
-            android:defaultValue="20"
-            seekbar:min="5"
-            android:max="45"
-            android:summary="@string/summary_seekbar_vr_inference_cadence"
-            android:text="@string/suffix_seekbar_vr_inference_cadence"
-            android:title="@string/title_seekbar_vr_inference_cadence"/>
+        <!-- Typed, any number with a fraction; the whole number under the old
+             cadence key stands in while this is empty -->
+        <EditTextPreference
+            android:key="edit_vr_depth_rate"
+            android:title="@string/title_seekbar_vr_inference_cadence"
+            android:summary="@string/summary_vr_depth_rate_text"
+            android:inputType="numberDecimal"
+            android:maxLength="6"
+            android:defaultValue="" />
         <CheckBoxPreference
             android:key="checkbox_vr_depth_debug"
             android:title="@string/title_vr_depth_debug"

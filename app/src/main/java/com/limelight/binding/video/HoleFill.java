@@ -44,11 +44,13 @@ public final class HoleFill {
                 return i;
             }
         }
-        return INPAINT;
+        // Off by default: in the owner's headset tests the plain warp looked
+        // best, so a new install and a value this build does not know start there
+        return OFF;
     }
 
     public static String value(int fill) {
-        return fill >= 0 && fill < VALUES.length ? VALUES[fill] : VALUES[INPAINT];
+        return fill >= 0 && fill < VALUES.length ? VALUES[fill] : VALUES[OFF];
     }
 
     public static String name(int fill) {

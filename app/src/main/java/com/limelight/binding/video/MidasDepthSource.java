@@ -155,7 +155,10 @@ public class MidasDepthSource implements DepthSource {
     private static final String KERNEL_CACHE_DIR = "depth-kernels";
     // A resizable route caches kernels per size, so the folder would grow
     // with every short side ever tried; the oldest go past this many
-    static final int KERNEL_CACHE_FILES = 24;
+    static final int KERNEL_CACHE_FILES = 48;
+    // How long a session's first size may take to build before the session
+    // gives up on the model; later sizes build in the background
+    private static final long FIRST_BUILD_MS = 120_000;
 
     private static final int WARMUP_RUNS = 3;
     private static final int BENCHMARK_RUNS = 10;
@@ -199,6 +202,11 @@ public class MidasDepthSource implements DepthSource {
     private int cpuThreads;
     private long loadMs;
     private long lastInferenceNs;
+    // The sizes of a resizable GPU route, each built once on its own thread
+    // and kept (ShapedModelPool); null for a route with one size
+    private volatile ShapedModelPool pool;
+    private int poolCapacity = ShapedModelPool.CAPACITY_DEFAULT;
+    private ShapedModelPool.Listener buildListener;
 
     public MidasDepthSource(Route route) {
         this.route = route;
@@ -231,6 +239,47 @@ public class MidasDepthSource implements DepthSource {
     /** The size the model runs at now. */
     public DepthSize size() {
         return route.size;
+    }
+
+    /** How many sizes the pool keeps built; set before initialize. */
+    public void setCacheCapacity(int sizes) {
+        poolCapacity = ShapedModelPool.clampCapacity(sizes);
+    }
+
+    /** Told on the build thread before each size is built; set before initialize. */
+    public void setBuildListener(ShapedModelPool.Listener listener) {
+        buildListener = listener;
+    }
+
+    /** Whether this source keeps its sizes in a pool, built in the background. */
+    public boolean pooled() {
+        return pool != null;
+    }
+
+    /**
+     * A size wanted next, from any thread, never waiting: READY when it can
+     * run now, else it builds in the background (BUILDING or QUEUED) or would
+     * not load (FAILED). Without a pool every size is READY, as before.
+     */
+    public int requestShape(DepthSize size) {
+        ShapedModelPool p = pool;
+        if (p == null) {
+            return ShapedModelPool.READY;
+        }
+        p.request(size);
+        return p.state(size);
+    }
+
+    /** Whether a size can run at once. */
+    public boolean shapeReady(DepthSize size) {
+        ShapedModelPool p = pool;
+        return p == null || p.ready(size);
+    }
+
+    /** The overlay's cache line, or null without a pool. */
+    public String cacheLine() {
+        ShapedModelPool p = pool;
+        return p != null ? p.overlayLine() : null;
     }
 
     /** The model a list_vr_depth_source value names, ZipDepth for anything but MiDaS. */
@@ -279,7 +328,60 @@ public class MidasDepthSource implements DepthSource {
                 return false;
             }
         }
+        if (hasDetailSteps(route)) {
+            return startPool(start);
+        }
         return load(start, 0, true);
+    }
+
+    // A resizable GPU route: the session's first size built on its own
+    // thread and waited for, every later one built there in the background
+    private boolean startPool(long start) {
+        try {
+            model = loadModel(context, route.asset);
+            modelAsset = route.asset;
+        } catch (IOException e) {
+            LimeLog.severe("Depth model asset unreadable: "+route.asset+": "+e.getMessage());
+            return false;
+        }
+        final LiteRtShapedModel.Spec spec = new LiteRtShapedModel.Spec("Depth model",
+                route.asset, model, new File(context.getCacheDir(), KERNEL_CACHE_DIR),
+                KERNEL_CACHE_FILES, FALLBACK_CPU_THREADS,
+                new LiteRtShapedModel.Shaper() {
+                    @Override
+                    public int shape(ByteBuffer copy, DepthSize size) {
+                        int found = ModelShape.setInputSize(copy, RESIZABLE_BASE_H,
+                                RESIZABLE_BASE_W, size.height, size.width);
+                        if (found == 0) {
+                            LimeLog.warning("Depth model: no "+RESIZABLE_BASE_W+"x"
+                                    +RESIZABLE_BASE_H+" input in "+route.asset
+                                    +", resizing it after the build instead");
+                        }
+                        return found > 0 ? 1 : 0;
+                    }
+                },
+                new LiteRtShapedModel.Fits() {
+                    @Override
+                    public boolean fits(int[] input, int[] output, DepthSize size) {
+                        return inputFits(input, size) && outputFits(output, size);
+                    }
+                }, 3, 1);
+        pool = new ShapedModelPool("Depth model", poolCapacity,
+                new ShapedModelPool.Builder() {
+                    @Override
+                    public ShapedModelPool.Model build(DepthSize size) {
+                        return LiteRtShapedModel.build(spec, size);
+                    }
+                }, buildListener);
+        pool.request(route.size);
+        boolean ok = pool.await(route.size, FIRST_BUILD_MS);
+        loadMs = SystemClock.elapsedRealtime() - start;
+        String label = pool.runtimeLabel(route.size);
+        gpuAccelerated = label != null && label.startsWith("gpu");
+        LimeLog.info("Depth model "+(ok ? "loaded" : "would not load")+" in "+loadMs+" ms, "
+                +route.asset+" at "+route.size+" on "+label+", sizes kept up to "
+                +pool.capacity()+", built in the background");
+        return ok;
     }
 
     // The route's asset into a new interpreter, its shapes checked and warmed
@@ -360,6 +462,29 @@ public class MidasDepthSource implements DepthSource {
      * back.
      */
     public boolean switchTo(Route next, int pair) {
+        ShapedModelPool p = pool;
+        if (p != null && next.asset.equals(route.asset)) {
+            // A size the pool has is a swap; one it has not is built on its
+            // own thread and waited for here (the self test; the renderer
+            // only switches to sizes that are ready)
+            long start = SystemClock.elapsedRealtime();
+            if (!p.ready(next.size)) {
+                p.request(next.size);
+                if (!p.await(next.size, FIRST_BUILD_MS)) {
+                    LimeLog.warning("Depth model would not move to "+next.label()+", staying at "
+                            +route.size);
+                    return false;
+                }
+            }
+            DepthSize was = route.size;
+            route = next;
+            switchMs = SystemClock.elapsedRealtime() - start;
+            String label = p.runtimeLabel(next.size);
+            gpuAccelerated = label != null && label.startsWith("gpu");
+            LimeLog.info("Depth model moved from "+was+" to "+next.size+" in "+switchMs
+                    +" ms (built in "+p.buildMs(next.size)+" ms) on "+label);
+            return true;
+        }
         if (next.asset.equals(route.asset) && next.size.equals(route.size) && interpreter != null) {
             return true;
         }
@@ -699,6 +824,16 @@ public class MidasDepthSource implements DepthSource {
     }
 
     private boolean estimate() {
+        ShapedModelPool p = pool;
+        if (p != null) {
+            boolean ok = p.run(route.size, input, output);
+            if (ok) {
+                lastInferenceNs = p.lastRunNs();
+                String label = p.runtimeLabel(route.size);
+                gpuAccelerated = label != null && label.startsWith("gpu");
+            }
+            return ok;
+        }
         if (interpreter == null) {
             return false;
         }
@@ -727,6 +862,11 @@ public class MidasDepthSource implements DepthSource {
 
     /** gpu, or cpu with its thread count, whichever the model really runs on. */
     public String runtimeLabel() {
+        ShapedModelPool p = pool;
+        if (p != null) {
+            String label = p.runtimeLabel(route.size);
+            return label != null ? label : "building";
+        }
         return gpuAccelerated ? "gpu" : "cpu ("+threadCount(cpuThreads)+")"
                 +(gpuRefused ? ", gpu refused this size" : "");
     }
@@ -746,7 +886,8 @@ public class MidasDepthSource implements DepthSource {
      * that will not build either.
      */
     public boolean fallBackToCpu(int pair) {
-        if (!gpuAccelerated) {
+        // A pooled size moves itself to the cpu on its own thread
+        if (pool != null || !gpuAccelerated) {
             return false;
         }
         long start = SystemClock.elapsedRealtime();
@@ -779,6 +920,11 @@ public class MidasDepthSource implements DepthSource {
 
     @Override
     public void release() {
+        ShapedModelPool p = pool;
+        if (p != null) {
+            pool = null;
+            p.close();
+        }
         if (interpreter != null) {
             interpreter.close();
             interpreter = null;

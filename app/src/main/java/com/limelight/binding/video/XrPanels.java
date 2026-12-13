@@ -771,25 +771,43 @@ final class XrPanels {
         return COG_ROW_V0 + row * COG_ROW_STEP;
     }
 
-    // The rate row's words: Auto, then the maps a second of each cell
+    // The rate row's quick rates, after Auto, − and +
+    static final float[] RATE_PRESETS = { 1, 10, 30 };
+
+    // The rate row's words: Auto, a step down and up the ladder, then the
+    // maps a second of each preset
     static String[] rateCellWords(String auto) {
         String[] out = new String[DEPTH_RATE_CELLS];
         out[DEPTH_RATE_CELL_AUTO] = auto;
-        for (int i = 1; i < DEPTH_RATE_CELLS; i++) {
-            out[i] = String.valueOf(rateForCell(i));
+        out[DEPTH_RATE_CELL_DOWN] = "\u2212/s";
+        out[DEPTH_RATE_CELL_UP] = "+/s";
+        for (int i = DEPTH_RATE_CELL_PRESET0; i < DEPTH_RATE_CELLS; i++) {
+            out[i] = DepthRates.format(rateForCell(i));
         }
         return out;
     }
 
-    /** The maps a second a rate cell stands for, 0 for Auto. */
-    static int rateForCell(int cell) {
-        return cell <= DEPTH_RATE_CELL_AUTO || cell >= DEPTH_RATE_CELLS ? 0
-                : DEPTH_RATE_CELL0 + (cell - 1) * DEPTH_RATE_CELL_STEP;
+    /** The maps a second a preset cell stands for, 0 for Auto and the steps. */
+    static float rateForCell(int cell) {
+        return cell < DEPTH_RATE_CELL_PRESET0 || cell >= DEPTH_RATE_CELLS ? 0.0f
+                : RATE_PRESETS[cell - DEPTH_RATE_CELL_PRESET0];
     }
 
-    /** The cell a fixed rate rings, or -1 for a rate between them. */
-    static int cellForRate(int perSecond) {
-        for (int i = 1; i < DEPTH_RATE_CELLS; i++) {
+    /** What a cell makes of the fixed rate running now: a step, a preset, or it as it is. */
+    static float applyRateCell(int cell, float perSecond) {
+        if (cell == DEPTH_RATE_CELL_DOWN) {
+            return DepthRates.step(perSecond, false);
+        }
+        if (cell == DEPTH_RATE_CELL_UP) {
+            return DepthRates.step(perSecond, true);
+        }
+        float preset = rateForCell(cell);
+        return preset > 0.0f ? preset : perSecond;
+    }
+
+    /** The preset cell a fixed rate rings, or -1 for a rate between them. */
+    static int cellForRate(float perSecond) {
+        for (int i = DEPTH_RATE_CELL_PRESET0; i < DEPTH_RATE_CELLS; i++) {
             if (rateForCell(i) == perSecond) {
                 return i;
             }
