@@ -623,6 +623,24 @@ Java_com_limelight_binding_video_XrRenderer_nativeSetDepthRate(JNIEnv* env, jobj
           ctx->depthGov.cap, perSecond);
 }
 
+// The detail governor in Java took a step down in the model's size instead,
+// so the depth rate goes back to the setting, the cut it made undone and its
+// recovery wait forgotten. A runtime throttle is the runtime's, and stays.
+JNIEXPORT void JNICALL
+Java_com_limelight_binding_video_XrRenderer_nativeRestoreDepthRate(JNIEnv* env, jobject thiz,
+                                                                   jlong handle) {
+    XrCtx* ctx = (XrCtx*)(intptr_t)handle;
+    if (ctx == NULL) {
+        return;
+    }
+    int throttled = ctx->depthGov.throttled;
+    int was = ctx->depthGov.target;
+    depthGovernorStart(&ctx->depthGov, ctx->depthRateSetting);
+    ctx->depthGov.throttled = throttled;
+    LOGEV("depth rate back to %d maps a second from %d, the detail stepped down instead",
+          ctx->depthGov.target, was);
+}
+
 // Frame loop, with a new frame in hand: whether to capture it for the depth
 // model. force takes it whatever the gate says, as when the 3D comes back.
 JNIEXPORT jboolean JNICALL

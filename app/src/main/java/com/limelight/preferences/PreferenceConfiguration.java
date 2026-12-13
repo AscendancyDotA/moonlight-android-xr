@@ -8,8 +8,10 @@ import android.preference.PreferenceManager;
 import android.view.Display;
 
 import com.limelight.FileLog;
+import com.limelight.binding.video.DepthDetail;
 import com.limelight.binding.video.DepthPresets;
 import com.limelight.binding.video.MidasDepthSource;
+import com.limelight.binding.video.XrCrop;
 import com.limelight.binding.video.XrShared;
 import com.limelight.nvstream.jni.MoonBridge;
 
@@ -80,6 +82,15 @@ public class PreferenceConfiguration {
     static final String VR_HAND_LOCK_HINT_SEEN_PREF_STRING = "checkbox_vr_hand_lock_hint_seen";
     public static final String VR_POINTER_SLEEP_PREF_STRING = "checkbox_vr_pointer_sleep";
     public static final String VR_CLICK_SOUND_PREF_STRING = "checkbox_vr_click_sound";
+    // The guardian's boundary hidden while passthrough shows, ZipDepth's
+    // detail, and what of the stream is picture
+    public static final String VR_HIDE_BOUNDARY_PREF_STRING = "checkbox_vr_hide_boundary";
+    public static final String VR_DEPTH_DETAIL_PREF_STRING = "list_vr_depth_detail";
+    public static final String VR_CROP_PREF_STRING = "list_vr_crop";
+    public static final String[] VR_CROP_EDGE_PREF_STRINGS = {
+        "seekbar_vr_crop_left", "seekbar_vr_crop_top", "seekbar_vr_crop_right",
+        "seekbar_vr_crop_bottom"
+    };
     public static final String VR_DOFF_GRACE_PREF_STRING = "checkbox_vr_doff_grace";
     public static final String VR_SHOW_RAY_PREF_STRING = "checkbox_vr_show_ray";
     public static final String VR_CONTROLLER_MODEL_PREF_STRING = "checkbox_vr_controller_model";
@@ -230,6 +241,9 @@ public class PreferenceConfiguration {
     // A press on the headset panels ticks, since a pinch or a look has nothing
     // under a finger to say it landed
     static final boolean DEFAULT_VR_CLICK_SOUND = true;
+    static final boolean DEFAULT_VR_HIDE_BOUNDARY = true;
+    static final String DEFAULT_VR_DEPTH_DETAIL = "auto";
+    static final String DEFAULT_VR_CROP = "off";
     // A headset taken off for a moment keeps the stream for a minute, muted,
     // rather than ending it as the activity stops
     static final boolean DEFAULT_VR_DOFF_GRACE = true;
@@ -364,6 +378,12 @@ public class PreferenceConfiguration {
     public boolean vrHandLockHintSeen;
     public boolean vrPointerSleep;
     public boolean vrClickSound;
+    public boolean vrHideBoundary;
+    // DepthDetail's and XrCrop's numbers, and the custom crop's four edges
+    // in percent, left, top, right, bottom
+    public int vrDepthDetail;
+    public int vrCropMode;
+    public int[] vrCropCustom;
     // Whether a removed headset holds the stream for a minute, see XrDoffGrace
     public boolean vrDoffGrace;
     // Whether a session starts with the controller ray drawn
@@ -642,6 +662,16 @@ public class PreferenceConfiguration {
 
     public static boolean checkUpdatesOn(SharedPreferences prefs) {
         return prefs.getBoolean(CHECK_UPDATES_PREF_STRING, DEFAULT_CHECK_UPDATES);
+    }
+
+    /** The custom crop's four edges in percent, left, top, right, bottom, each held in range. */
+    public static int[] readCropCustom(SharedPreferences prefs) {
+        int[] edges = new int[VR_CROP_EDGE_PREF_STRINGS.length];
+        for (int i = 0; i < edges.length; i++) {
+            edges[i] = Math.max(0, Math.min(XrCrop.CUSTOM_MAX_PERCENT,
+                    prefs.getInt(VR_CROP_EDGE_PREF_STRINGS[i], 0)));
+        }
+        return edges;
     }
 
     static boolean clickSoundOn(SharedPreferences prefs) {
@@ -1433,6 +1463,12 @@ public class PreferenceConfiguration {
         config.vrHandLockHintSeen = handLockHintSeen(prefs);
         config.vrPointerSleep = pointerSleepOn(prefs);
         config.vrClickSound = clickSoundOn(prefs);
+        config.vrHideBoundary = prefs.getBoolean(VR_HIDE_BOUNDARY_PREF_STRING,
+                DEFAULT_VR_HIDE_BOUNDARY);
+        config.vrDepthDetail = DepthDetail.parse(
+                prefs.getString(VR_DEPTH_DETAIL_PREF_STRING, DEFAULT_VR_DEPTH_DETAIL));
+        config.vrCropMode = XrCrop.parse(prefs.getString(VR_CROP_PREF_STRING, DEFAULT_VR_CROP));
+        config.vrCropCustom = readCropCustom(prefs);
         config.vrDoffGrace = doffGraceOn(prefs);
         config.vrShowRay = rayShown(prefs);
         config.vrControllerModel = controllerModelOn(prefs);

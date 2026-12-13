@@ -38,6 +38,36 @@
 #include "xr_math.h"
 #include "xr_shared.h"
 #include "xr_depthmap.h"
+#include "xr_boundary.h"
+#include "xr_crop.h"
+
+// XR_META_boundary_visibility arrived in the Khronos headers after the 1.1.49
+// loader this app builds against, so its few definitions are spelled out here
+// as the registry has them (extension 529)
+#ifndef XR_META_boundary_visibility
+#define XR_META_boundary_visibility 1
+#define XR_META_BOUNDARY_VISIBILITY_EXTENSION_NAME "XR_META_boundary_visibility"
+typedef enum XrBoundaryVisibilityMETA {
+    XR_BOUNDARY_VISIBILITY_NOT_SUPPRESSED_META = 1,
+    XR_BOUNDARY_VISIBILITY_SUPPRESSED_META = 2,
+    XR_BOUNDARY_VISIBILITY_MAX_ENUM_META = 0x7FFFFFFF
+} XrBoundaryVisibilityMETA;
+typedef struct XrSystemBoundaryVisibilityPropertiesMETA {
+    XrStructureType type;
+    void* XR_MAY_ALIAS next;
+    XrBool32 supportsBoundaryVisibility;
+} XrSystemBoundaryVisibilityPropertiesMETA;
+typedef struct XrEventDataBoundaryVisibilityChangedMETA {
+    XrStructureType type;
+    const void* XR_MAY_ALIAS next;
+    XrBoundaryVisibilityMETA boundaryVisibility;
+} XrEventDataBoundaryVisibilityChangedMETA;
+typedef XrResult (XRAPI_PTR *PFN_xrRequestBoundaryVisibilityMETA)(XrSession session,
+        XrBoundaryVisibilityMETA boundaryVisibility);
+#define XR_BOUNDARY_VISIBILITY_SUPPRESSION_NOT_ALLOWED_META ((XrResult)1000528000)
+#define XR_TYPE_SYSTEM_BOUNDARY_VISIBILITY_PROPERTIES_META ((XrStructureType)1000528000)
+#define XR_TYPE_EVENT_DATA_BOUNDARY_VISIBILITY_CHANGED_META ((XrStructureType)1000528001)
+#endif
 #include "xr_roommesh.h"
 #include "xr_layout.h"
 #include "xr_rate.h"
@@ -528,8 +558,28 @@ typedef struct {
     int drawnEyes;
     // The depth map's size for this session, which is the model input's.
     // Set by nativeInit before any GL init and fixed from then on.
+    // The largest map the session can make, which everything the depth path
+    // allocates is sized for. The map itself can be any size up to it: each
+    // capture is taken at the size Java asks for, which the pair carries to
+    // the model and the upload, and each texture slot is respecified when a
+    // map of another size lands in it, its size going out with the index.
     int depthTexW;
     int depthTexH;
+    int depthPairW[DEPTH_PAIRS];
+    int depthPairH[DEPTH_PAIRS];
+    int depthSlotW[DEPTH_TEX_COUNT];
+    int depthSlotH[DEPTH_TEX_COUNT];
+    // The size of the last map uploaded, stage thread only. Its per texel
+    // averages mean nothing at another size, so a change starts them again.
+    int depthMapW;
+    int depthMapH;
+    // Each pair's readback kept as it came, bottom row first, which is the
+    // upload's guide colour without a trip through floats and back
+    unsigned char* guideRgba[DEPTH_PAIRS];
+    GLint upsampleDepthSizeUniform;
+    GLint downscaleTexelUniform;
+    int upsampleDepthW;
+    int upsampleDepthH;
     // Triple buffered: the frame loop samples one slot while the stage thread
     // rotates through the rest, so neither ever blocks on the other. Which
     // slot the frame loop reads is its own to write.
@@ -1023,6 +1073,29 @@ typedef struct {
     // offer it, but Meta only turns the cameras on if the manifest asks.
     int alphaBlendSupported;
     int passthrough;
+    // XR_META_boundary_visibility: the guardian's boundary hidden while the
+    // room shows through, as Virtual Desktop does. Offered and asked for
+    // here, the state of it in xr_boundary.c.
+    int boundaryExtOffered;
+    PFN_xrRequestBoundaryVisibilityMETA pfnRequestBoundaryVisibility;
+    BoundaryState boundary;
+    int boundaryHidePref;
+    // What of the frame is picture, cut by hand or by the bar detector, and
+    // the uncropped sample that detector reads, in xr_bars.c
+    CropRect crop;
+    // What the 3D tab's detail and crop rows ring, set from Java and by a
+    // press. The detail row is live only where the model has more than one
+    // export to run.
+    int depthDetailCell;
+    int depthDetailLive;
+    int cropModeCell;
+    GLuint barsProgram;
+    GLint barsTexMatrixUniform;
+    GLuint barsTexture;
+    GLuint barsFbo;
+    GLuint barsPbo;
+    int barsPending;
+    int barsFailed;
     // Hand tracking arrives as another interaction profile rather than as a
     // separate input path, so the pointer does not know the difference
     int handsEnabled;
@@ -1704,6 +1777,8 @@ void renderVideoFrame(XrCtx* ctx, const float* texMatrix, float separation);
 
 // xr_depth.c: the depth model staging and the stage thread's uploads
 int initDepthModel(XrCtx* ctx);
+float pictureAspect(XrCtx* ctx);
+void croppedTexMatrix(XrCtx* ctx, const float in[16], float out[16]);
 void waitForDepthSlot(XrCtx* ctx);
 
 // xr_ambilight.c: the frame colour sample, letterbox detection and the glow

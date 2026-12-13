@@ -25,12 +25,9 @@ int initDepthModel(XrCtx* ctx) {
         return 0;
     }
     ctx->downscaleTexMatrixUniform = glGetUniformLocation(ctx->downscaleProgram, "u_texmatrix");
+    ctx->downscaleTexelUniform = glGetUniformLocation(ctx->downscaleProgram, "u_texel");
     glUseProgram(ctx->downscaleProgram);
     glUniform1i(glGetUniformLocation(ctx->downscaleProgram, "u_texture"), 0);
-    // One destination texel on each axis, so the box filter spans one texel
-    // of the map at any size. Fixed for the session, so set once here.
-    glUniform2f(glGetUniformLocation(ctx->downscaleProgram, "u_texel"),
-                1.0f / (float)w, 1.0f / (float)h);
 
     glGenTextures(1, &ctx->downscaleTexture);
     glBindTexture(GL_TEXTURE_2D, ctx->downscaleTexture);
@@ -98,7 +95,9 @@ int initDepthModel(XrCtx* ctx) {
     for (int i = 0; i < DEPTH_PAIRS; i++) {
         ctx->modelInput[i] = malloc(count * 3 * sizeof(float));
         ctx->modelOutput[i] = malloc(count * sizeof(float));
-        pairsOk = pairsOk && ctx->modelInput[i] != NULL && ctx->modelOutput[i] != NULL;
+        ctx->guideRgba[i] = malloc(count * 4);
+        pairsOk = pairsOk && ctx->modelInput[i] != NULL && ctx->modelOutput[i] != NULL
+                && ctx->guideRgba[i] != NULL;
     }
     ctx->depthUploadBuf = malloc(count * 4);
     ctx->depthNorm = malloc(count * sizeof(float));
@@ -119,6 +118,22 @@ int initDepthModel(XrCtx* ctx) {
 
 static int pairOk(jint pair) {
     return pair >= 0 && pair < DEPTH_PAIRS;
+}
+
+// What the 3D tab's detail and crop rows ring, and whether the detail row can
+// do anything with the model this session runs. Frame loop.
+JNIEXPORT void JNICALL
+Java_com_limelight_binding_video_XrRenderer_nativeSetDetailAndCrop(JNIEnv* env, jobject thiz,
+                                                                   jlong handle, jint detail,
+                                                                   jboolean detailLive,
+                                                                   jint cropMode) {
+    XrCtx* ctx = (XrCtx*)(intptr_t)handle;
+    if (ctx == NULL) {
+        return;
+    }
+    ctx->depthDetailCell = detail >= 0 && detail < DEPTH_DETAIL_COUNT ? detail : -1;
+    ctx->depthDetailLive = detailLive ? 1 : 0;
+    ctx->cropModeCell = cropMode >= 0 && cropMode < CROP_MODE_COUNT ? cropMode : 0;
 }
 
 JNIEXPORT jobject JNICALL
@@ -153,17 +168,27 @@ JNIEXPORT jlong JNICALL
 Java_com_limelight_binding_video_XrRenderer_nativeCaptureDepthInput(JNIEnv* env, jobject thiz,
                                                                     jlong handle,
                                                                     jfloatArray texMatrixArr,
-                                                                    jint pair) {
+                                                                    jint pair, jint mapW,
+                                                                    jint mapH) {
     XrCtx* ctx = (XrCtx*)(intptr_t)handle;
     if (ctx == NULL || ctx->depthPbos[0] == 0 || !pairOk(pair)) {
         return 0;
     }
-    const int w = ctx->depthTexW;
-    const int h = ctx->depthTexH;
+    // Any size the staging holds; anything else is the session's own
+    if (!depthSizeOk(mapW, mapH) || mapW > ctx->depthTexW || mapH > ctx->depthTexH) {
+        mapW = ctx->depthTexW;
+        mapH = ctx->depthTexH;
+    }
+    const int w = mapW;
+    const int h = mapH;
+    ctx->depthPairW[pair] = w;
+    ctx->depthPairH[pair] = h;
     int64_t startNs = nowNs();
 
-    float texMatrix[16];
-    (*env)->GetFloatArrayRegion(env, texMatrixArr, 0, 16, texMatrix);
+    // Only the picture the crop leaves goes to the model
+    float rawMatrix[16], texMatrix[16];
+    (*env)->GetFloatArrayRegion(env, texMatrixArr, 0, 16, rawMatrix);
+    croppedTexMatrix(ctx, rawMatrix, texMatrix);
 
     glBindFramebuffer(GL_FRAMEBUFFER, ctx->downscaleFbo);
     glViewport(0, 0, w, h);
@@ -175,6 +200,9 @@ Java_com_limelight_binding_video_XrRenderer_nativeCaptureDepthInput(JNIEnv* env,
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_EXTERNAL_OES, ctx->oesTexture);
     glUniformMatrix4fv(ctx->downscaleTexMatrixUniform, 1, GL_FALSE, texMatrix);
+    // One texel of the map on each axis, so the box filter spans one texel at
+    // whatever size this capture is
+    glUniform2f(ctx->downscaleTexelUniform, 1.0f / (float)w, 1.0f / (float)h);
 
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 16, VERTEX_DATA);
     glEnableVertexAttribArray(0);
@@ -284,8 +312,8 @@ Java_com_limelight_binding_video_XrRenderer_nativeFinishDepthCapture(JNIEnv* env
     if (ctx == NULL || ctx->depthPbos[0] == 0 || !pairOk(pair)) {
         return -1;
     }
-    const int w = ctx->depthTexW;
-    const int h = ctx->depthTexH;
+    const int w = ctx->depthPairW[pair];
+    const int h = ctx->depthPairH[pair];
     int64_t startNs = nowNs();
     const int slot = pair;
     // Nothing found yet, so a capture that cannot be mapped carries nothing
@@ -315,15 +343,8 @@ Java_com_limelight_binding_video_XrRenderer_nativeFinishDepthCapture(JNIEnv* env
         return -1;
     }
 
-    for (int y = 0; y < h; y++) {
-        const unsigned char* src = pixels + (size_t)(h - 1 - y) * w * 4;
-        float* dst = ctx->modelInput[pair] + (size_t)y * w * 3;
-        for (int x = 0; x < w; x++) {
-            dst[x * 3 + 0] = src[x * 4 + 0] * (1.0f / 255.0f);
-            dst[x * 3 + 1] = src[x * 4 + 1] * (1.0f / 255.0f);
-            dst[x * 3 + 2] = src[x * 4 + 2] * (1.0f / 255.0f);
-        }
-    }
+    memcpy(ctx->guideRgba[pair], pixels, (size_t)w * h * 4);
+    depthUnpackRgba(pixels, ctx->modelInput[pair], w, h);
 
     glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
     glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
@@ -462,13 +483,23 @@ Java_com_limelight_binding_video_XrRenderer_nativeUploadDepth(JNIEnv* env, jobje
     if (ctx == NULL || !pairOk(pair) || ctx->modelOutput[pair] == NULL) {
         return 0;
     }
-    const int w = ctx->depthTexW;
-    const int h = ctx->depthTexH;
+    const int w = ctx->depthPairW[pair];
+    const int h = ctx->depthPairH[pair];
     int64_t startNs = nowNs();
 
     // Whatever the cut check found on this map's capture, or on an earlier
     // one whose model run made no map
     int resets = depthResetsTake(&ctx->depthResets, pair);
+    // The averages are per texel of the last map, so a map of another size
+    // starts them again the way a scene cut does
+    if (w != ctx->depthMapW || h != ctx->depthMapH) {
+        if (ctx->depthMapW != 0) {
+            LOGEV("depth map now %dx%d, was %dx%d", w, h, ctx->depthMapW, ctx->depthMapH);
+        }
+        resets |= DEPTH_RESET_TEXEL | DEPTH_RESET_RANGE;
+        ctx->depthMapW = w;
+        ctx->depthMapH = h;
+    }
     if (resets & DEPTH_RESET_TEXEL) {
         ctx->depthTauValid = 0;
     }
@@ -485,19 +516,7 @@ Java_com_limelight_binding_video_XrRenderer_nativeUploadDepth(JNIEnv* env, jobje
     const float rangeLo = ctx->depthRange.lo;
     const float scale = depthRangeScale(&ctx->depthRange);
 
-    for (int y = 0; y < h; y++) {
-        const float* src = raw + (size_t)(h - 1 - y) * w;
-        float* norm = ctx->depthNorm + (size_t)y * w;
-        for (int x = 0; x < w; x++) {
-            // A NaN, from the model or from a texel of the average nothing
-            // finite has reached yet, would otherwise sail through the clamps
-            // below
-            float v = (depthRead(src[x], lo) - rangeLo) * scale;
-            if (v < 0.0f) v = 0.0f;
-            if (v > 1.0f) v = 1.0f;
-            norm[x] = v;
-        }
-    }
+    depthNormalize(raw, ctx->depthNorm, w, h, lo, rangeLo, scale);
 
     float kg = ctx->depthGlobal;
     float kl = ctx->depthLocal;
@@ -516,28 +535,24 @@ Java_com_limelight_binding_video_XrRenderer_nativeUploadDepth(JNIEnv* env, jobje
                 DEPTH_LOWPASS_RADIUS * h / DEPTH_TEX_SIZE_DEFAULT);
     }
 
-    for (int y = 0; y < h; y++) {
-        const float* guide = ctx->modelInput[pair] + (size_t)(h - 1 - y) * w * 3;
-        const float* norm = ctx->depthNorm + (size_t)y * w;
-        const float* low = ctx->depthLow + (size_t)y * w;
-        unsigned char* dst = ctx->depthUploadBuf + (size_t)y * w * 4;
-        for (int x = 0; x < w; x++) {
-            float v = remapping ? conv + kg * (low[x] - conv) + kl * (norm[x] - low[x])
-                                : norm[x];
-            if (v < 0.0f) v = 0.0f;
-            if (v > 1.0f) v = 1.0f;
-
-            dst[x * 4 + 0] = (unsigned char)(guide[x * 3 + 0] * 255.0f + 0.5f);
-            dst[x * 4 + 1] = (unsigned char)(guide[x * 3 + 1] * 255.0f + 0.5f);
-            dst[x * 4 + 2] = (unsigned char)(guide[x * 3 + 2] * 255.0f + 0.5f);
-            dst[x * 4 + 3] = (unsigned char)(v * 255.0f + 0.5f);
-        }
-    }
+    depthPackBytes(ctx->guideRgba[pair], ctx->depthNorm, remapping ? ctx->depthLow : NULL,
+                   ctx->depthUploadBuf, w, h, conv, kg, kl);
 
     int writeIndex = ctx->depthWriteIndex;
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, ctx->depthTextures[writeIndex]);
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, ctx->depthUploadBuf);
+    if (ctx->depthSlotW[writeIndex] != w || ctx->depthSlotH[writeIndex] != h) {
+        // Never the slot the frame loop reads, so it can take new storage.
+        // Its size goes out with the index below.
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                     ctx->depthUploadBuf);
+        ctx->depthSlotW[writeIndex] = w;
+        ctx->depthSlotH[writeIndex] = h;
+    }
+    else {
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE,
+                        ctx->depthUploadBuf);
+    }
 
     if (ctx->depthFences[writeIndex] != NULL) {
         // The frame loop normally takes a slot's fence the frame after it is

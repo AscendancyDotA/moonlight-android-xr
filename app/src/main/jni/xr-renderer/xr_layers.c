@@ -1402,6 +1402,42 @@ static void addSplashLayers(XrCtx* ctx, FrameLayers* layers, int64_t now) {
     pushLayer(ctx, layers, &layers->splashSheet);
 }
 
+// Asks the runtime to hide the guardian's boundary while the room shows
+// through, and to show it again when it stops. The runtime only allows the
+// hide with passthrough up and puts the boundary back by itself when it goes,
+// so this follows the blend mode of the frame about to be submitted. Every
+// answer worth knowing goes to the event log.
+static void updateBoundary(XrCtx* ctx, int passthroughShown) {
+    int64_t now = nowNs();
+    int ask = boundaryRequest(&ctx->boundary, passthroughShown, now);
+    if (ask == BOUNDARY_NONE || ctx->pfnRequestBoundaryVisibility == NULL) {
+        return;
+    }
+    XrResult res = ctx->pfnRequestBoundaryVisibility(ctx->session,
+            ask == BOUNDARY_HIDDEN ? XR_BOUNDARY_VISIBILITY_SUPPRESSED_META
+                                   : XR_BOUNDARY_VISIBILITY_NOT_SUPPRESSED_META);
+    int accepted = res == XR_SUCCESS;
+    if (boundaryAnswered(&ctx->boundary, ask, accepted, now)) {
+        LOGEV("boundary %s %s by the runtime (%d)%s", ask == BOUNDARY_HIDDEN ? "hide" : "show",
+              accepted ? "accepted" : "refused", (int)res,
+              !accepted && ctx->boundary.refusals >= BOUNDARY_MAX_REFUSALS
+              ? ", not asked again this session" : "");
+    }
+}
+
+JNIEXPORT void JNICALL
+Java_com_limelight_binding_video_XrRenderer_nativeSetBoundaryHide(JNIEnv* env, jobject thiz,
+                                                                  jlong handle, jboolean hide) {
+    XrCtx* ctx = (XrCtx*)(intptr_t)handle;
+    if (ctx == NULL) {
+        return;
+    }
+    ctx->boundaryHidePref = hide ? 1 : 0;
+    ctx->boundary.hideWanted = ctx->boundaryHidePref;
+    LOGEV("boundary in passthrough: %s by preference, extension %s",
+          hide ? "hidden" : "shown", ctx->boundary.offered ? "usable" : "not usable here");
+}
+
 JNIEXPORT void JNICALL
 Java_com_limelight_binding_video_XrRenderer_nativeEndFrame(JNIEnv* env, jobject thiz, jlong handle,
                                                            jboolean newFrame, jfloatArray texMatrixArr,
@@ -1456,8 +1492,9 @@ Java_com_limelight_binding_video_XrRenderer_nativeEndFrame(JNIEnv* env, jobject 
     if ((newFrame || redraw) && ctx->shouldRender) {
         int64_t startNs = nowNs();
 
-        float texMatrix[16];
-        (*env)->GetFloatArrayRegion(env, texMatrixArr, 0, 16, texMatrix);
+        float rawMatrix[16], texMatrix[16];
+        (*env)->GetFloatArrayRegion(env, texMatrixArr, 0, 16, rawMatrix);
+        croppedTexMatrix(ctx, rawMatrix, texMatrix);
         renderVideoFrame(ctx, texMatrix, separation);
 
         int64_t elapsed = nowNs() - startNs;
@@ -1468,8 +1505,9 @@ Java_com_limelight_binding_video_XrRenderer_nativeEndFrame(JNIEnv* env, jobject 
     }
     else if (ctx->shouldRender && ctx->everRendered && glowStale(ctx)) {
         // The glow's level or switch moved with nothing new from the decoder
-        float texMatrix[16];
-        (*env)->GetFloatArrayRegion(env, texMatrixArr, 0, 16, texMatrix);
+        float rawMatrix[16], texMatrix[16];
+        (*env)->GetFloatArrayRegion(env, texMatrixArr, 0, 16, rawMatrix);
+        croppedTexMatrix(ctx, rawMatrix, texMatrix);
         redrawGlow(ctx, texMatrix);
         LOGI("glow redrawn on a still picture at %.2f", ctx->glowDrawnLevel);
     }
@@ -1481,7 +1519,7 @@ Java_com_limelight_binding_video_XrRenderer_nativeEndFrame(JNIEnv* env, jobject 
     }
 
     FrameView view;
-    view.aspect = (float)ctx->videoHeight / (float)ctx->videoWidth;
+    view.aspect = pictureAspect(ctx);
     view.stereo = ctx->stereoMode != DEPTH_MODE_OFF;
     int roomStyle = roomEffective(ctx);
     view.roomOn = roomStyle > 0;
@@ -1552,6 +1590,7 @@ Java_com_limelight_binding_video_XrRenderer_nativeEndFrame(JNIEnv* env, jobject 
     if (ctx->sessionState == XR_SESSION_STATE_FOCUSED) {
         ctx->focusedFrames++;
     }
+    updateBoundary(ctx, blendNow);
 
     FrameLayers layers;
     layers.count = 0;

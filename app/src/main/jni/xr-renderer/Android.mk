@@ -16,6 +16,9 @@ LOCAL_SRC_FILES := xr_log.c \
                    xr_glow.c \
                    xr_grade.c \
                    xr_keys.c \
+                   xr_boundary.c \
+                   xr_crop.c \
+                   xr_bars.c \
                    xr_controller.c \
                    xr_headaim.c \
                    xr_gamepad.c \

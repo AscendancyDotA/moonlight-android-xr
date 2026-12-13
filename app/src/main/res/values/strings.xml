@@ -558,4 +558,26 @@
     <string name="vr_file_log_off">Off</string>
     <string name="vr_file_log_basic">Warnings and errors</string>
     <string name="vr_file_log_verbose">Verbose</string>
+    <!-- Tuning: the boundary in passthrough, ZipDepth's detail and the picture's crop -->
+    <string name="title_vr_hide_boundary">Hide the boundary in passthrough</string>
+    <string name="summary_vr_hide_boundary">While passthrough shows the room, asks the headset to keep the guardian\'s boundary out of the way, as Virtual Desktop does. Only headsets whose system offers it honour it; it comes back on its own when passthrough is off.</string>
+    <string name="title_vr_depth_detail">3D detail</string>
+    <string name="summary_vr_depth_detail">The size the ZipDepth model looks at the picture at. More detail costs the GPU more time per depth map. Auto starts at Medium and moves up or down to hold the depth maps a second set below. XR2 Gen 2 headsets only.</string>
+    <string name="title_vr_crop">Picture crop</string>
+    <string name="summary_vr_crop">Shows only part of the stream, and runs the 3D on that part alone. Auto finds black bars around the picture, 4:3 and Cinema cut a fixed shape, Custom uses the four edges below.</string>
+    <string name="title_seekbar_vr_crop_left">Custom crop: left</string>
+    <string name="title_seekbar_vr_crop_top">Custom crop: top</string>
+    <string name="title_seekbar_vr_crop_right">Custom crop: right</string>
+    <string name="title_seekbar_vr_crop_bottom">Custom crop: bottom</string>
+    <string name="summary_seekbar_vr_crop_edge">How much of the stream\'s width or height this edge loses when the crop is Custom</string>
+    <string name="vr_panel_detail">Detail</string>
+    <string name="vr_panel_auto">Auto</string>
+    <string name="vr_panel_low">Low</string>
+    <string name="vr_panel_medium">Medium</string>
+    <string name="vr_panel_high">High</string>
+    <string name="vr_panel_ultra">Ultra</string>
+    <string name="vr_panel_crop">Crop</string>
+    <string name="vr_panel_crop_4_3" translatable="false">4:3</string>
+    <string name="vr_panel_crop_cinema">Cinema</string>
+    <string name="vr_panel_crop_custom">Custom</string>
 </resources>

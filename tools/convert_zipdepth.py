@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 #
 # Rebuilds app/src/main/assets/zipdepth_512x288_fp16.tflite, the depth model
-# an XR2 Gen 2 headset runs on the GPU delegate.
+# an XR2 Gen 2 headset runs on the GPU delegate, and with --width and --height
+# the other three detail steps beside it (384x224, 640x352, 768x448).
 #
 # Source model is ZipDepth, MIT License, Copyright (c) 2026 Fabio Tosi,
 # https://github.com/fabiotosi92/ZipDepth, fetched as a shallow clone at
@@ -74,8 +75,13 @@ if WIDTH % 32 != 0 or HEIGHT % 32 != 0:
     raise SystemExit("the size has to be a multiple of 32")
 # "256" for a square, "512x288" for a rectangle, as the asset names have it
 SHAPE = "%d" % WIDTH if SQUARE else "%dx%d" % (WIDTH, HEIGHT)
-# The fp16 exports the app loads, so the ones written to the assets
-SHIPPED = ("512x288",)
+# The fp16 exports the app loads, so the ones written to the assets: the
+# four steps of the 3D tab's detail row, Low to Ultra. Every side is a
+# multiple of 32, so the 16:9 sizes in between (384x216, 640x360, 768x432)
+# are the nearest rows of 32 instead. Same weights in each, only the shapes
+# differ, which onnx2tf bakes into the graph: LiteRT cannot resize the input
+# of one export, its reshapes are static.
+SHIPPED = ("384x224", "512x288", "640x352", "768x448")
 HEAD = ARGS.head
 VARIANT = "base"
 GLOBAL_MODE = "balanced"

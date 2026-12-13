@@ -257,8 +257,8 @@ void writeCapture(XrCtx* ctx, const char* what, const void* data, size_t bytes) 
 // captured warp can be reproduced exactly rather than approximately. Depth is
 // the alpha channel, the rgb alongside it is the guide.
 void writeCaptureDepthTexture(XrCtx* ctx) {
-    const int w = ctx->depthTexW;
-    const int h = ctx->depthTexH;
+    const int w = ctx->depthSlotW[ctx->depthReadIndex];
+    const int h = ctx->depthSlotH[ctx->depthReadIndex];
     const int count = w * h;
     unsigned char* rgba = malloc((size_t)count * 4);
     unsigned char* red = malloc((size_t)count);

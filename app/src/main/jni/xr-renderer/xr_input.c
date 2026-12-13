@@ -1097,7 +1097,7 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
         }
         // Hung now rather than at the end of the frame, so the ray and the
         // bracket it ends on move with the picture
-        applyRoomPlacement(ctx, roomStyle, (float)ctx->videoHeight / (float)ctx->videoWidth, 0);
+        applyRoomPlacement(ctx, roomStyle, pictureAspect(ctx), 0);
         return;
     }
 
@@ -3634,7 +3634,7 @@ Java_com_limelight_binding_video_XrRenderer_nativeUpdateInput(JNIEnv* env, jobje
     // and flattens it whatever the preference and the panel say.
     f.roomOn = roomEffective(ctx) > 0;
     f.xform.toHead = headLocked && !f.roomOn;
-    f.height = ctx->screenWidth * (float)ctx->videoHeight / (float)ctx->videoWidth;
+    f.height = ctx->screenWidth * pictureAspect(ctx);
     f.curved = !f.roomOn && effectiveCurvature(ctx) > 0.01f && ctx->cylinderSupported;
     f.radius = ctx->screenRadius;
     f.cornerSide = cornerSide(ctx);
@@ -3713,7 +3713,7 @@ Java_com_limelight_binding_video_XrRenderer_nativeUpdateInput(JNIEnv* env, jobje
     applyGrab(ctx, f.aimPoses, f.aimValid, f.grab, f.hand, f.hover, ctx->hoverCorner,
               offPicture, f.height, f.curved);
     f.screenPose = ctx->screenPose;
-    f.height = ctx->screenWidth * (float)ctx->videoHeight / (float)ctx->videoWidth;
+    f.height = ctx->screenWidth * pictureAspect(ctx);
     f.radius = ctx->screenRadius;
     f.bar = barFrame(ctx);
 

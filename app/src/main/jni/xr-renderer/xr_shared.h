@@ -48,8 +48,34 @@
 // Gen 1 ZipDepth. The default is what a size out of range falls back to, and
 // the maxima are the largest map any route runs at.
 #define DEPTH_TEX_SIZE_DEFAULT 256
-#define DEPTH_TEX_W_MAX 512
-#define DEPTH_TEX_H_MAX 288
+#define DEPTH_TEX_W_MAX 768
+#define DEPTH_TEX_H_MAX 448
+
+// ZipDepth's detail on a Gen 2 headset: which of its exports the model runs,
+// chosen on the 3D tab or in the settings. Auto starts on Medium and steps
+// between them to hold the depth rate the settings ask for. The order is the
+// cells' and the preference's.
+#define DEPTH_DETAIL_AUTO   0
+#define DEPTH_DETAIL_LOW    1
+#define DEPTH_DETAIL_MEDIUM 2
+#define DEPTH_DETAIL_HIGH   3
+#define DEPTH_DETAIL_ULTRA  4
+#define DEPTH_DETAIL_COUNT  5
+
+// What of the stream is picture: all of it, what the black bar detector finds,
+// a 4:3 picture pillarboxed in the frame, a cinema picture letterboxed in it,
+// or the four edges stored in the settings. The order is the cells' and the
+// preference's.
+#define CROP_MODE_OFF    0
+#define CROP_MODE_AUTO   1
+#define CROP_MODE_4_3    2
+#define CROP_MODE_CINEMA 3
+#define CROP_MODE_CUSTOM 4
+#define CROP_MODE_COUNT  5
+
+// The bar detector's sample of the uncropped frame
+#define BARS_W 160
+#define BARS_H 90
 
 // Sets of depth staging a capture travels in: the readback, the model input
 // it is turned into and the output the model writes. Two, so one capture can
@@ -268,6 +294,9 @@
 // HEAD_AIM_ lanes below
 #define SETTING_HEAD_AIM_SENSITIVITY 22
 #define SETTING_HEAD_AIM_DEADZONE 23
+// The 3D tab's detail and crop cells, by DEPTH_DETAIL_ and CROP_MODE_ value
+#define SETTING_DEPTH_DETAIL 24
+#define SETTING_CROP_MODE 25
 
 // The lanes the Room tab's rows move along, in the units the preferences
 // hold. Brightness is the room's own in hundredths of the room as baked, from
@@ -478,7 +507,11 @@
 #define COG_ROW3D_SEPARATION 1
 #define COG_ROW3D_CONVERGENCE 2
 #define COG_ROW3D_SWITCH 3
-#define COG_ROW3D_COUNT 4
+// ZipDepth's detail and the picture's crop, rows of cells under the switch.
+// The crop row is live with the 3D off too, since it is the picture's.
+#define COG_ROW3D_DETAIL 4
+#define COG_ROW3D_CROP 5
+#define COG_ROW3D_COUNT 6
 #define COG_STEREO_CELLS 2
 // The presets, in the order their cells are drawn. Each is a separation on the
 // depth track: Balanced is the running model's default, and Comfort and Strong

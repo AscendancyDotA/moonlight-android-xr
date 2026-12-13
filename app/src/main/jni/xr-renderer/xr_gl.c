@@ -86,6 +86,8 @@ static int fillSyntheticDepth(XrCtx* ctx) {
     for (int i = 0; i < DEPTH_TEX_COUNT; i++) {
         glBindTexture(GL_TEXTURE_2D, ctx->depthTextures[i]);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, buf);
+        ctx->depthSlotW[i] = w;
+        ctx->depthSlotH[i] = h;
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -147,9 +149,8 @@ static int initUpsample(XrCtx* ctx) {
     glUseProgram(ctx->upsampleProgram);
     glUniform1i(glGetUniformLocation(ctx->upsampleProgram, "u_texture"), 0);
     glUniform1i(glGetUniformLocation(ctx->upsampleProgram, "u_depth"), 1);
-    // The map's size is the session's, so it is set once here
-    glUniform2f(glGetUniformLocation(ctx->upsampleProgram, "u_depthSize"),
-                (float)ctx->depthTexW, (float)ctx->depthTexH);
+    // The map's size goes with the slot it is in, so it is set per frame
+    ctx->upsampleDepthSizeUniform = glGetUniformLocation(ctx->upsampleProgram, "u_depthSize");
 
     glGenTextures(1, &ctx->upsampleTexture);
     glBindTexture(GL_TEXTURE_2D, ctx->upsampleTexture);
@@ -341,6 +342,13 @@ static void runUpsample(XrCtx* ctx, const float* texMatrix) {
     glActiveTexture(GL_TEXTURE1);
     waitForDepthSlot(ctx);
     glBindTexture(GL_TEXTURE_2D, ctx->depthTextures[ctx->depthReadIndex]);
+    int mapW = ctx->depthSlotW[ctx->depthReadIndex];
+    int mapH = ctx->depthSlotH[ctx->depthReadIndex];
+    if (mapW != ctx->upsampleDepthW || mapH != ctx->upsampleDepthH) {
+        glUniform2f(ctx->upsampleDepthSizeUniform, (float)mapW, (float)mapH);
+        ctx->upsampleDepthW = mapW;
+        ctx->upsampleDepthH = mapH;
+    }
     glUniformMatrix4fv(ctx->upsampleTexMatrixUniform, 1, GL_FALSE, texMatrix);
     glUniform1f(ctx->upsampleSigmaUniform, ctx->upsampleSigmaR);
     glUniform1f(ctx->upsampleSharpUniform, ctx->depthSharp);
@@ -617,9 +625,9 @@ void renderVideoFrame(XrCtx* ctx, const float* texMatrix, float separation) {
         // above is the exact one this frame sampled.
         int pair = atomic_load_explicit(&ctx->depthLastPair, memory_order_relaxed);
         writeCapture(ctx, "modelinput", ctx->modelInput[pair],
-                     (size_t)ctx->depthTexW * ctx->depthTexH * 3 * sizeof(float));
+                     (size_t)ctx->depthPairW[pair] * ctx->depthPairH[pair] * 3 * sizeof(float));
         writeCapture(ctx, "depthraw", ctx->modelOutput[pair],
-                     (size_t)ctx->depthTexW * ctx->depthTexH * sizeof(float));
+                     (size_t)ctx->depthPairW[pair] * ctx->depthPairH[pair] * sizeof(float));
         ctx->captureRequested = 0;
     }
 

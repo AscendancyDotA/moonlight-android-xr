@@ -143,7 +143,10 @@ public class MidasDepthSource implements DepthSource {
     // has been made (183 to 265 ms CPU against 13.5 ms GPU).
     private static final boolean BENCHMARK_CPU = false;
 
-    private final Route route;
+    // The route running now. ZipDepth on a Gen 2 headset moves between the
+    // exports of its detail steps mid session, see switchTo.
+    private Route route;
+    private Context context;
     // The interpreter reads the model for as long as it lives
     private MappedByteBuffer model;
     private Interpreter interpreter;
@@ -163,6 +166,26 @@ public class MidasDepthSource implements DepthSource {
 
     public MidasDepthSource(Route route) {
         this.route = route;
+    }
+
+    /** The route that runs one of ZipDepth's detail steps on a Gen 2 headset. */
+    public static Route detailRoute(int detail) {
+        return new Route(DepthDetail.asset(detail), DepthDetail.size(detail), true, CPU_THREADS);
+    }
+
+    /**
+     * Whether a session on this route can move between detail steps: ZipDepth
+     * on the GPU, the export a Gen 2 headset runs. MiDaS and the Gen 1 int8
+     * copy have one size each.
+     */
+    public static boolean hasDetailSteps(Route route) {
+        return route.gpu && route.asset.startsWith("zipdepth_")
+                && DepthDetail.stepFor(route.size) >= 0;
+    }
+
+    /** The size the model runs at now. */
+    public DepthSize size() {
+        return route.size;
     }
 
     /** The model a list_vr_depth_source value names, ZipDepth for anything but MiDaS. */
@@ -194,6 +217,7 @@ public class MidasDepthSource implements DepthSource {
     public boolean initialize(Context context, ByteBuffer[] inputBuffers,
                               ByteBuffer[] outputBuffers) {
         long start = SystemClock.elapsedRealtime();
+        this.context = context;
         int pairs = Math.min(inputBuffers.length, outputBuffers.length);
         if (pairs == 0) {
             LimeLog.severe("No depth staging handed over");
@@ -210,8 +234,17 @@ public class MidasDepthSource implements DepthSource {
                 return false;
             }
         }
-        usePair(0);
+        return load(start, 0, true);
+    }
 
+    // The route's asset into a new interpreter, its shapes checked and warmed
+    // up. Nothing is held when it fails.
+    // The warmup runs on warmPair, which has to be one nothing else is using.
+    // A switch mid session warms up once and skips the benchmark, since the
+    // maps wait on it.
+    private boolean load(long start, int warmPair, boolean full) {
+        // The staging's front, at this route's size, for the warmup
+        usePair(warmPair);
         try {
             model = loadModel(context, route.asset);
         } catch (IOException e) {
@@ -236,11 +269,14 @@ public class MidasDepthSource implements DepthSource {
             return false;
         }
 
-        for (int i = 0; i < WARMUP_RUNS; i++) {
+        for (int i = 0; i < (full ? WARMUP_RUNS : 1); i++) {
             if (!estimate()) {
                 release();
                 return false;
             }
+        }
+        if (!full) {
+            return true;
         }
         LimeLog.info("Depth model warmup done, "+runtimeLabel()+" inference "
                 +String.format("%.1f", benchmark(interpreter, BENCHMARK_RUNS))
@@ -250,6 +286,36 @@ public class MidasDepthSource implements DepthSource {
             benchmarkCpuForComparison();
         }
         return true;
+    }
+
+    /**
+     * Moves the model to another export, on the thread that runs it, since
+     * the GPU delegate binds to that thread's context. The interpreter in use
+     * goes first, so two never hold GPU memory at once; the maps already up
+     * stay on screen while the new one is built, which from the kernel cache
+     * is a fraction of a second and the first time a few seconds. When the
+     * new one will not load the old route is built again and false comes
+     * back.
+     */
+    public boolean switchTo(Route next, int pair) {
+        if (next.asset.equals(route.asset) && interpreter != null) {
+            return true;
+        }
+        Route previous = route;
+        long start = SystemClock.elapsedRealtime();
+        release();
+        route = next;
+        if (load(start, pair, false)) {
+            LimeLog.info("Depth model moved from "+previous.size+" to "+next.size+" in "
+                    +loadMs+" ms");
+            return true;
+        }
+        LimeLog.warning("Depth model would not move to "+next.label()+", back to "
+                +previous.label());
+        release();
+        route = previous;
+        load(SystemClock.elapsedRealtime(), pair, false);
+        return false;
     }
 
     /**
@@ -418,9 +484,22 @@ public class MidasDepthSource implements DepthSource {
         return count == 2 && kept[0] == size.height && kept[1] == size.width;
     }
 
-    /** Whether the staging the renderer handed over holds a map of this size. */
+    /**
+     * Whether the staging the renderer handed over holds a map of this size.
+     * It is allocated for the largest map the session can make, so a smaller
+     * one runs on the front of it.
+     */
     static boolean stagingFits(int inputBytes, int outputBytes, DepthSize size) {
-        return inputBytes == size.pixels() * 3 * 4 && outputBytes == size.pixels() * 4;
+        return inputBytes >= size.pixels() * 3 * 4 && outputBytes >= size.pixels() * 4;
+    }
+
+    // The front of a staging buffer, exactly the size of a map: the
+    // interpreter checks a buffer's capacity against its tensor's bytes
+    static ByteBuffer front(ByteBuffer buffer, int bytes) {
+        ByteBuffer view = buffer.duplicate();
+        view.clear();
+        view.limit(bytes);
+        return view.slice().order(ByteOrder.nativeOrder());
     }
 
     private void benchmarkCpuForComparison() {
@@ -482,8 +561,8 @@ public class MidasDepthSource implements DepthSource {
     }
 
     private void usePair(int pair) {
-        input = inputs[pair];
-        output = outputs[pair];
+        input = front(inputs[pair], route.size.pixels() * 3 * 4);
+        output = front(outputs[pair], route.size.pixels() * 4);
     }
 
     /**

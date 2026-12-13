@@ -543,4 +543,25 @@
     <string name="vr_file_log_off">Aus</string>
     <string name="vr_file_log_basic">Warnungen und Fehler</string>
     <string name="vr_file_log_verbose">Ausführlich</string>
+    <!-- Tuning: the boundary in passthrough, ZipDepth's detail and the picture's crop -->
+    <string name="title_vr_hide_boundary">Begrenzung im Passthrough ausblenden</string>
+    <string name="summary_vr_hide_boundary">Solange Passthrough den Raum zeigt, bittet die Brille, die Guardian-Begrenzung auszublenden, wie Virtual Desktop es tut. Nur Brillen, deren System das anbietet, halten sich daran; ohne Passthrough kommt sie von selbst zurück.</string>
+    <string name="title_vr_depth_detail">3D-Detail</string>
+    <string name="summary_vr_depth_detail">Die Auflösung, in der das ZipDepth-Modell das Bild ansieht. Mehr Detail kostet die GPU mehr Zeit pro Tiefenkarte. Auto beginnt bei Mittel und geht hoch oder runter, um die unten eingestellten Tiefenkarten pro Sekunde zu halten. Nur XR2-Gen-2-Brillen.</string>
+    <string name="title_vr_crop">Bildzuschnitt</string>
+    <string name="summary_vr_crop">Zeigt nur einen Teil des Streams und rechnet das 3D nur auf diesem Teil. Auto findet schwarze Balken um das Bild, 4:3 und Kino schneiden eine feste Form zu, Eigen nimmt die vier Ränder unten.</string>
+    <string name="title_seekbar_vr_crop_left">Eigener Zuschnitt: links</string>
+    <string name="title_seekbar_vr_crop_top">Eigener Zuschnitt: oben</string>
+    <string name="title_seekbar_vr_crop_right">Eigener Zuschnitt: rechts</string>
+    <string name="title_seekbar_vr_crop_bottom">Eigener Zuschnitt: unten</string>
+    <string name="summary_seekbar_vr_crop_edge">Wie viel der Breite oder Höhe des Streams dieser Rand beim Zuschnitt Eigen verliert</string>
+    <string name="vr_panel_detail">Detail</string>
+    <string name="vr_panel_auto">Auto</string>
+    <string name="vr_panel_low">Niedrig</string>
+    <string name="vr_panel_medium">Mittel</string>
+    <string name="vr_panel_high">Hoch</string>
+    <string name="vr_panel_ultra">Ultra</string>
+    <string name="vr_panel_crop">Zuschnitt</string>
+    <string name="vr_panel_crop_cinema">Kino</string>
+    <string name="vr_panel_crop_custom">Eigen</string>
 </resources>

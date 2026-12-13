@@ -152,6 +152,71 @@ float depthTauAlpha(float dtSec, float tauSec) {
     return 1.0f - expf(-dt / tauSec);
 }
 
+void depthUnpackRgba(const unsigned char* rgba, float* rgb, int w, int h) {
+    for (int y = 0; y < h; y++) {
+        const unsigned char* src = rgba + (size_t)(h - 1 - y) * w * 4;
+        float* dst = rgb + (size_t)y * w * 3;
+        for (int x = 0; x < w; x++) {
+            dst[x * 3 + 0] = src[x * 4 + 0] * (1.0f / 255.0f);
+            dst[x * 3 + 1] = src[x * 4 + 1] * (1.0f / 255.0f);
+            dst[x * 3 + 2] = src[x * 4 + 2] * (1.0f / 255.0f);
+        }
+    }
+}
+
+void depthNormalize(const float* raw, float* norm, int w, int h, float lo, float rangeLo,
+                    float scale) {
+    for (int y = 0; y < h; y++) {
+        const float* src = raw + (size_t)(h - 1 - y) * w;
+        float* row = norm + (size_t)y * w;
+        for (int x = 0; x < w; x++) {
+            // A NaN, from the model or from a texel of the average nothing
+            // finite has reached yet, would otherwise sail through the clamps
+            // below
+            float v = (depthRead(src[x], lo) - rangeLo) * scale;
+            if (v < 0.0f) v = 0.0f;
+            if (v > 1.0f) v = 1.0f;
+            row[x] = v;
+        }
+    }
+}
+
+void depthPack(const float* guide, const float* norm, const float* low, unsigned char* dst,
+               int w, int h, float conv, float kg, float kl) {
+    for (int y = 0; y < h; y++) {
+        const float* g = guide + (size_t)(h - 1 - y) * w * 3;
+        const float* n = norm + (size_t)y * w;
+        const float* l = low != NULL ? low + (size_t)y * w : NULL;
+        unsigned char* out = dst + (size_t)y * w * 4;
+        for (int x = 0; x < w; x++) {
+            float v = l != NULL ? conv + kg * (l[x] - conv) + kl * (n[x] - l[x]) : n[x];
+            if (v < 0.0f) v = 0.0f;
+            if (v > 1.0f) v = 1.0f;
+
+            out[x * 4 + 0] = (unsigned char)(g[x * 3 + 0] * 255.0f + 0.5f);
+            out[x * 4 + 1] = (unsigned char)(g[x * 3 + 1] * 255.0f + 0.5f);
+            out[x * 4 + 2] = (unsigned char)(g[x * 3 + 2] * 255.0f + 0.5f);
+            out[x * 4 + 3] = (unsigned char)(v * 255.0f + 0.5f);
+        }
+    }
+}
+
+void depthPackBytes(const unsigned char* guideRgba, const float* norm, const float* low,
+                    unsigned char* dst, int w, int h, float conv, float kg, float kl) {
+    memcpy(dst, guideRgba, (size_t)w * h * 4);
+    for (int y = 0; y < h; y++) {
+        const float* n = norm + (size_t)y * w;
+        const float* l = low != NULL ? low + (size_t)y * w : NULL;
+        unsigned char* out = dst + (size_t)y * w * 4 + 3;
+        for (int x = 0; x < w; x++) {
+            float v = l != NULL ? conv + kg * (l[x] - conv) + kl * (n[x] - l[x]) : n[x];
+            if (v < 0.0f) v = 0.0f;
+            if (v > 1.0f) v = 1.0f;
+            out[x * 4] = (unsigned char)(v * 255.0f + 0.5f);
+        }
+    }
+}
+
 void depthTauBlend(float* avg, const float* v, int count, float alpha, int seed) {
     for (int i = 0; i < count; i++) {
         float x = v[i];

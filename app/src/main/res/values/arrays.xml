@@ -235,4 +235,32 @@
         <item>basic</item>
         <item>verbose</item>
     </string-array>
+    <string-array name="vr_depth_detail_names">
+        <item>Auto</item>
+        <item>Low (384x224)</item>
+        <item>Medium (512x288)</item>
+        <item>High (640x352)</item>
+        <item>Ultra (768x448)</item>
+    </string-array>
+    <string-array name="vr_depth_detail_values" translatable="false">
+        <item>auto</item>
+        <item>low</item>
+        <item>medium</item>
+        <item>high</item>
+        <item>ultra</item>
+    </string-array>
+    <string-array name="vr_crop_names">
+        <item>Off</item>
+        <item>Auto (black bars)</item>
+        <item>4:3</item>
+        <item>Cinema (2.39:1)</item>
+        <item>Custom</item>
+    </string-array>
+    <string-array name="vr_crop_values" translatable="false">
+        <item>off</item>
+        <item>auto</item>
+        <item>4_3</item>
+        <item>cinema</item>
+        <item>custom</item>
+    </string-array>
 </resources>

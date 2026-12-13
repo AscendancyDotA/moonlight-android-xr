@@ -120,6 +120,47 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
     private boolean depthExit;
     private int skippedFrames;
     private volatile boolean depthReady;
+    // The size each pair was captured at, set by the frame loop before the
+    // pair is handed on under the lock like the rest
+    private final DepthSize[] pairSize = new DepthSize[DEPTH_PAIRS];
+
+    // ZipDepth's detail. The choice is Auto or a step, from the settings or
+    // the 3D tab; the step running is what captures are taken at, which the
+    // depth thread follows by moving the model to that step's export. Auto
+    // is the governor's to move, judged every DETAIL_WINDOW_NS on the maps
+    // the stage thread counts. Only a session whose model has steps
+    // (ZipDepth on a Gen 2 headset) has any of this; the rest stay on their
+    // route's one size.
+    private static final long DETAIL_WINDOW_NS = 2000000000L;
+    private boolean detailSteps;
+    private volatile int detailChoice = DepthDetail.AUTO;
+    private volatile int detailRunning = DepthDetail.AUTO_START;
+    private DepthDetailGovernor detailGovernor;
+    // A step the model would not load, for the frame loop to take out of the
+    // governor's range, -1 for none
+    private volatile int detailDropped = -1;
+    private long detailWindowNs;
+    private long detailMapsSeen;
+    private long detailInferenceSeen;
+    // Counted by the stage thread for every map made, and the model's time
+    // spent on them, at the step running when it was made
+    private final java.util.concurrent.atomic.AtomicLong mapsMade =
+            new java.util.concurrent.atomic.AtomicLong();
+    private final java.util.concurrent.atomic.AtomicLong mapsInferenceNs =
+            new java.util.concurrent.atomic.AtomicLong();
+
+    // What of the stream is picture. Frame loop only, apart from the crop
+    // read for the pointer, which is a fresh array each change.
+    private static final long BARS_EVERY_NS = 2000000000L;
+    private int cropMode = XrCrop.OFF;
+    private int[] cropCustom;
+    private volatile float[] cropNow = XrCrop.none();
+    private BlackBarDetector barDetector;
+    private ByteBuffer barsBuffer;
+    private long barsLastNs;
+    private int cropVideoW;
+    private int cropVideoH;
+    private final float[] pointerOnFrame = new float[2];
 
     // How far behind the picture the depth map is. The map warping a frame was
     // computed from an earlier one, and then reused until the next inference
@@ -482,7 +523,14 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
     private native int nativeGetTexId(long ctx);
     private native ByteBuffer nativeGetModelInput(long ctx, int pair);
     private native ByteBuffer nativeGetModelOutput(long ctx, int pair);
-    private native long nativeCaptureDepthInput(long ctx, float[] texMatrix, int pair);
+    private native long nativeCaptureDepthInput(long ctx, float[] texMatrix, int pair, int mapW,
+                                                int mapH);
+    private native void nativeSetBoundaryHide(long ctx, boolean hide);
+    private native boolean nativeSampleBars(long ctx, float[] texMatrix, ByteBuffer dst);
+    private native void nativeSetCrop(long ctx, float left, float top, float right, float bottom);
+    private native void nativeSetDetailAndCrop(long ctx, int detail, boolean detailLive,
+                                               int cropMode);
+    private native void nativeRestoreDepthRate(long ctx);
     private native long nativeFinishDepthCapture(long ctx, int pair);
     private native long nativeUploadDepth(long ctx, int pair);
     private native void nativeDropDepth(long ctx, int pair);
@@ -625,6 +673,18 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                 MidasDepthSource.Route depthRoute =
                         depthSpec.route(PreferenceConfiguration.isXr2Gen1Headset());
                 DepthSize mapSize = depthRoute.size;
+                // ZipDepth on a Gen 2 headset can move between its detail
+                // steps mid session, so its staging is made for the largest
+                // and the model starts on the step chosen, Auto on Medium
+                detailSteps = MidasDepthSource.hasDetailSteps(depthRoute);
+                if (detailSteps) {
+                    detailChoice = prefs.vrDepthDetail;
+                    detailRunning = DepthDetail.isStep(detailChoice) ? detailChoice
+                            : DepthDetail.AUTO_START;
+                    detailGovernor = new DepthDetailGovernor(detailRunning);
+                    depthRoute = MidasDepthSource.detailRoute(detailRunning);
+                    mapSize = DepthDetail.largest();
+                }
                 nativeCtx = nativeInit(activity, videoWidth, videoHeight, prefs.fps,
                         prefs.vrDepthMode, mapSize.width, mapSize.height,
                         prefs.vrDepthDebug, prefs.vrConvergence, prefs.vrDepthScale,
@@ -661,6 +721,15 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                         DepthPresets.values(depthSpec.defaultSeparation));
                 nativeSetPicture(nativeCtx, prefs.vrPicture);
                 nativeSetDepthRate(nativeCtx, prefs.vrDepthRate);
+                nativeSetBoundaryHide(nativeCtx, prefs.vrHideBoundary);
+                cropVideoW = videoWidth;
+                cropVideoH = videoHeight;
+                cropMode = prefs.vrCropMode;
+                cropCustom = prefs.vrCropCustom;
+                barDetector = new BlackBarDetector(BARS_W, BARS_H);
+                applyCrop("session start");
+                nativeSetDetailAndCrop(nativeCtx, detailSteps ? detailChoice : -1, detailSteps,
+                        cropMode);
                 restoreScreenPose();
                 startEnvironment(prefs);
                 // A few milliseconds here, and the first frame has it
@@ -684,7 +753,9 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
 
                 if (prefs.vrDepthMode == DEPTH_MODE_MODEL) {
                     FileLog.event("depth model "+depthSpec.name+", "+depthRoute.label()
-                            +", map "+mapSize);
+                            +", map "+depthRoute.size
+                            +(detailSteps ? ", detail "+DepthDetail.name(detailChoice)
+                                    +", staging for "+mapSize : ""));
                     startDepthThread(activity, depthSpec, depthRoute);
                 }
 
@@ -823,11 +894,14 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                         nativeDepthGaveUp(nativeCtx);
                         return;
                     }
-                    depthLabel = spec.name+" "+route.size+" "+model.runtimeLabel();
+                    // With detail steps the size has a line of its own, since
+                    // it moves; a model with one size keeps it here
+                    depthLabel = spec.name+(detailSteps ? "" : " "+route.size)+" "
+                            +model.runtimeLabel();
 
                     startDepthStage(source);
                     depthReady = true;
-                    runDepthModel(source);
+                    runDepthModel(model);
                 } finally {
                     depthReady = false;
                     // The stage thread uses the native context too, so it is
@@ -898,7 +972,7 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
     }
 
     /** The depth thread's loop: the model, on whichever pair is staged. */
-    private void runDepthModel(DepthSource source) {
+    private void runDepthModel(MidasDepthSource source) {
         while (true) {
             int pair;
             synchronized (depthLock) {
@@ -919,7 +993,19 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                 }
             }
 
-            boolean ok = source.estimate(pair);
+            // A capture at another detail step moves the model to it first.
+            // One that will not load leaves the capture without a map and
+            // the step out of reach for the rest of the session.
+            boolean ok = true;
+            DepthSize wanted = pairSize[pair];
+            if (detailSteps && wanted != null && !wanted.equals(source.size())) {
+                int step = DepthDetail.stepFor(wanted);
+                if (step < 0 || !source.switchTo(MidasDepthSource.detailRoute(step), pair)) {
+                    detailDropped = step;
+                    ok = false;
+                }
+            }
+            ok = ok && source.estimate(pair);
             long inferenceNs = (long)(source.getLastInferenceMs() * 1000000.0f);
             if (ok) {
                 lastInferenceMs = source.getLastInferenceMs();
@@ -1018,6 +1104,8 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                 continue;
             }
 
+            mapsMade.incrementAndGet();
+            mapsInferenceNs.addAndGet(inference);
             long gap = lastMapNs == 0 ? 0 : end - lastMapNs;
             lastMapNs = end;
             captureNs += capture;
@@ -1203,6 +1291,12 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                 // Nothing new from the decoder, so the frame still latched
                 nativeDepthDue(nativeCtx, true);
                 startDepthCapture();
+            }
+            if (newFrame) {
+                sampleBars();
+            }
+            if (depthReady && stereoOn) {
+                stepDetail();
             }
             ByteBuffer splash = pendingSplash.getAndSet(null);
             if (splash != null) {
@@ -1415,8 +1509,9 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
         boolean stereoOk = prefConfig != null && prefConfig.vrDepthMode != DEPTH_MODE_OFF;
         MidasDepthSource.Spec spec = MidasDepthSource.specFor(
                 prefConfig != null ? prefConfig.vrDepthModel : null);
-        pendingCogSheets.set(panels.buildCogTabs(curveOk, stereoOk, spec.defaultSeparation,
-                spec.defaultConvergence));
+        pendingCogSheets.set(panels.buildCogTabs(curveOk, stereoOk,
+                stereoOk && prefConfig.vrDepthMode == DEPTH_MODE_MODEL && detailSteps,
+                spec.defaultSeparation, spec.defaultConvergence));
         pendingCogButton.set(panels.buildCogButton());
         // The 3D switch on the bar is left out altogether without stereo:
         // there is nothing for it to switch, and the 3D tab already says why
@@ -1598,7 +1693,10 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
         // only the host events need somewhere to go
         if (inputListener != null) {
             if (inputState[IN_HIT] != 0.0f) {
-                inputListener.onVrPointerMove(inputState[IN_U], inputState[IN_V]);
+                // The screen shows the crop, the host's mouse lives on the
+                // whole frame
+                XrCrop.mapPoint(cropNow, inputState[IN_U], inputState[IN_V], pointerOnFrame);
+                inputListener.onVrPointerMove(pointerOnFrame[0], pointerOnFrame[1]);
             }
             // Head aim's turn and the pointer's nudges while it is on, as one
             // relative move. The native side never sets a hit then.
@@ -2359,6 +2457,26 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                     .apply();
             FileLog.event("picture setting " + key + " = " + units + " saved");
         }
+        else if (setting == SETTING_DEPTH_DETAIL) {
+            setDetailChoice(value);
+        }
+        else if (setting == SETTING_CROP_MODE) {
+            int mode = value >= 0 && value < CROP_MODE_COUNT ? value : XrCrop.OFF;
+            cropMode = mode;
+            if (prefConfig != null) {
+                prefConfig.vrCropMode = mode;
+            }
+            PreferenceManager.getDefaultSharedPreferences(prefsContext).edit()
+                    .putString(PreferenceConfiguration.VR_CROP_PREF_STRING, XrCrop.value(mode))
+                    .apply();
+            if (mode == XrCrop.AUTO && barDetector != null) {
+                // Starts from the whole frame and finds the bars again
+                barDetector.reset();
+                barsLastNs = 0;
+            }
+            applyCrop("the 3D tab");
+            FileLog.event("picture crop " + XrCrop.name(mode) + " saved");
+        }
         else if (setting == SETTING_RESET_PICTURE) {
             // Back to nothing stored, which reads as the picture as streamed,
             // and which the 2d seekbars show as their defaults
@@ -2464,6 +2582,139 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
     }
 
     /**
+     * Works out the crop the mode gives and hands it to the renderer, which
+     * shapes the screen to it and runs the depth model on it alone. Frame
+     * loop only.
+     */
+    private void applyCrop(String from) {
+        float[] auto = barDetector != null && cropMode == XrCrop.AUTO ? barDetector.bars() : null;
+        float[] crop = XrCrop.forMode(cropMode, cropVideoW, cropVideoH, cropCustom, auto);
+        float[] was = cropNow;
+        cropNow = crop;
+        nativeSetCrop(nativeCtx, crop[0], crop[1], crop[2], crop[3]);
+        if (!java.util.Arrays.equals(was, crop)) {
+            LimeLog.info("Picture crop " + XrCrop.name(cropMode) + " from " + from + ": "
+                    + XrCrop.describe(crop));
+        }
+    }
+
+    /**
+     * With the crop on Auto, the uncropped sample taken last time goes to the
+     * bar detector and the next one is asked for, every BARS_EVERY_NS. Frame
+     * loop, with a new frame latched.
+     */
+    private void sampleBars() {
+        if (cropMode != XrCrop.AUTO || barDetector == null) {
+            return;
+        }
+        long now = System.nanoTime();
+        if (barsLastNs != 0 && now - barsLastNs < BARS_EVERY_NS) {
+            return;
+        }
+        barsLastNs = now;
+        if (barsBuffer == null) {
+            barsBuffer = ByteBuffer.allocateDirect(BARS_W * BARS_H * 4);
+        }
+        barsBuffer.clear();
+        if (nativeSampleBars(nativeCtx, texMatrix, barsBuffer)) {
+            barsBuffer.rewind();
+            if (barDetector.feed(barsBuffer)) {
+                applyCrop("the bar detector");
+            }
+        }
+    }
+
+    /**
+     * A detail picked on the 3D tab: a step runs from the next capture on,
+     * Auto hands the step running to a fresh governor. Stored for the next
+     * session too. Frame loop only.
+     */
+    private void setDetailChoice(int choice) {
+        if (choice < 0 || choice >= DEPTH_DETAIL_COUNT) {
+            return;
+        }
+        detailChoice = choice;
+        if (prefConfig != null) {
+            prefConfig.vrDepthDetail = choice;
+        }
+        PreferenceManager.getDefaultSharedPreferences(prefsContext).edit()
+                .putString(PreferenceConfiguration.VR_DEPTH_DETAIL_PREF_STRING,
+                        DepthDetail.value(choice))
+                .apply();
+        if (!detailSteps) {
+            return;
+        }
+        if (DepthDetail.isStep(choice)) {
+            detailRunning = choice;
+        }
+        else {
+            detailGovernor = new DepthDetailGovernor(detailRunning);
+            detailWindowNs = 0;
+        }
+        FileLog.event("depth detail " + DepthDetail.name(choice) + " saved, running "
+                + DepthDetail.size(detailRunning));
+    }
+
+    /**
+     * Auto's governor, a window every DETAIL_WINDOW_NS, and a step the model
+     * would not load taken out of its range whatever the choice. Frame loop,
+     * with the model running and the 3D on.
+     */
+    private void stepDetail() {
+        if (!detailSteps) {
+            return;
+        }
+        long now = System.nanoTime();
+        int dropped = detailDropped;
+        if (dropped >= 0) {
+            detailDropped = -1;
+            detailGovernor.dropStep(dropped, now / 1000000L);
+            if (detailRunning == dropped) {
+                detailRunning = detailGovernor.detail();
+            }
+            LimeLog.warning("Depth detail " + DepthDetail.name(dropped)
+                    + " would not load, running " + DepthDetail.size(detailRunning));
+        }
+        if (detailChoice != DepthDetail.AUTO) {
+            return;
+        }
+        if (detailWindowNs == 0) {
+            detailWindowNs = now;
+            detailMapsSeen = mapsMade.get();
+            detailInferenceSeen = mapsInferenceNs.get();
+            return;
+        }
+        if (now - detailWindowNs < DETAIL_WINDOW_NS) {
+            return;
+        }
+        long made = mapsMade.get();
+        long spent = mapsInferenceNs.get();
+        int maps = (int)(made - detailMapsSeen);
+        float inferenceMs = maps > 0 ? (spent - detailInferenceSeen) / 1e6f / maps : 0.0f;
+        detailWindowNs = now;
+        detailMapsSeen = made;
+        detailInferenceSeen = spent;
+
+        int cap = prefConfig != null ? prefConfig.vrDepthRate : DEPTH_RATE_DEFAULT;
+        int target = nativeGetDepthTarget(nativeCtx);
+        int before = detailGovernor.detail();
+        int move = detailGovernor.window(now / 1000000L, maps, inferenceMs, cap, target);
+        if (move == DepthDetailGovernor.HOLD) {
+            return;
+        }
+        detailRunning = detailGovernor.detail();
+        boolean forRate = move == DepthDetailGovernor.DOWN && detailGovernor.lastDownForRate();
+        if (forRate) {
+            nativeRestoreDepthRate(nativeCtx);
+        }
+        FileLog.event(String.format(Locale.US,
+                "depth detail %s from %s to %s: %d maps, inference %.1f ms, rate %d of %d%s",
+                move == DepthDetailGovernor.UP ? "up" : "down", DepthDetail.size(before),
+                DepthDetail.size(detailRunning), maps, inferenceMs, target, cap,
+                forRate ? ", rate given back" : ""));
+    }
+
+    /**
      * Asks the GPU for a downscaled copy of the frame just latched, into a
      * free pair, and wakes the stage thread. Only this stays on the frame
      * loop, since it has to sample the video texture this context owns, and
@@ -2482,7 +2733,10 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
 
         // Still free as far as the lock knows, but only this thread hands out
         // free pairs, so it is this capture's until it is marked below
-        pairCaptureNs[pair] = nativeCaptureDepthInput(nativeCtx, texMatrix, pair);
+        DepthSize size = detailSteps ? DepthDetail.size(detailRunning) : null;
+        pairSize[pair] = size;
+        pairCaptureNs[pair] = nativeCaptureDepthInput(nativeCtx, texMatrix, pair,
+                size != null ? size.width : 0, size != null ? size.height : 0);
         pairFrameIndex[pair] = videoFrameIndex;
         pairFrameNs[pair] = System.nanoTime();
 
@@ -2581,6 +2835,14 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                 && prefConfig.vrDepthMode != DEPTH_MODE_OFF;
         if (depthReady) {
             sb.append('\n').append("Depth model: ").append(depthLabel);
+            if (detailSteps) {
+                sb.append('\n').append(DepthDetail.overlayLine(detailChoice, detailRunning));
+            }
+        }
+        float[] crop = cropNow;
+        if (!XrCrop.isNone(crop)) {
+            sb.append('\n').append("Crop: ").append(XrCrop.name(cropMode)).append(' ')
+                    .append(XrCrop.describe(crop));
         }
         if (switchedOff) {
             sb.append('\n').append(depthReady ? "3D: off, depth model idle" : "3D: off");

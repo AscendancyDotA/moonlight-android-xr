@@ -25,7 +25,7 @@ float furnitureWidth(XrCtx* ctx) {
 // The same shape as the picture, so the furniture keeps the proportions it has
 // outside a room at the same size
 float furnitureHeight(XrCtx* ctx) {
-    return furnitureWidth(ctx) * (float)ctx->videoHeight / (float)ctx->videoWidth;
+    return furnitureWidth(ctx) * pictureAspect(ctx);
 }
 
 // The frame the bar's row is laid out in. In a room, under the room's picture
@@ -34,7 +34,7 @@ float furnitureHeight(XrCtx* ctx) {
 // cylinder held under a full turn that is smaller than the placement, and the
 // row follows it there too.
 BarFrame barFrame(XrCtx* ctx) {
-    float aspect = (float)ctx->videoHeight / (float)ctx->videoWidth;
+    float aspect = pictureAspect(ctx);
     if (roomEffective(ctx) > 0) {
         return roomBarFrame(ctx->screenPose, ctx->screenWidth * aspect, aspect);
     }
@@ -502,6 +502,12 @@ int cogRowCells(int face, int row) {
         return COG_ROOM_SWITCH_CELLS;
     }
     if (face == COG_TAB_3D) {
+        if (row == COG_ROW3D_DETAIL) {
+            return DEPTH_DETAIL_COUNT;
+        }
+        if (row == COG_ROW3D_CROP) {
+            return CROP_MODE_COUNT;
+        }
         return row == COG_ROW3D_PRESET ? COG_PRESET_CELLS : COG_STEREO_CELLS;
     }
     return cogOptionCells(row);
@@ -522,6 +528,13 @@ int cogRowLive(XrCtx* ctx, int face, int row) {
     }
     if (face == COG_TAB_DISPLAY && row == COG_OPTION_HEAD_AIM) {
         return headAimCanAct(ctx);
+    }
+    // The crop is the picture's, so it is live with or without the 3D
+    if (face == COG_TAB_3D && row == COG_ROW3D_CROP) {
+        return 1;
+    }
+    if (face == COG_TAB_3D && row == COG_ROW3D_DETAIL) {
+        return ctx->stereoMode == DEPTH_MODE_MODEL && ctx->depthDetailLive;
     }
     // With stereo off there is nothing for any 3D row to move or switch
     if (face == COG_TAB_3D) {
@@ -968,6 +981,12 @@ int cogCellInForce(XrCtx* ctx, int face, int row) {
     if (face == COG_TAB_3D && row == COG_ROW3D_SWITCH) {
         return ctx->stereoLive ? 1 : 0;
     }
+    if (face == COG_TAB_3D && row == COG_ROW3D_DETAIL) {
+        return ctx->depthDetailCell;
+    }
+    if (face == COG_TAB_3D && row == COG_ROW3D_CROP) {
+        return ctx->cropModeCell;
+    }
     return -1;
 }
 
@@ -981,6 +1000,22 @@ static void cogApply3dCell(XrCtx* ctx, int row, int cell, float* out) {
     };
     if (row == COG_ROW3D_SWITCH) {
         setStereoLive(ctx, cell != 0, "the 3D tab");
+        return;
+    }
+    // Both go to Java, which swaps the model's export or works the crop out
+    // and stores the choice; the ring moves here at once
+    if (row == COG_ROW3D_DETAIL && cell >= 0 && cell < DEPTH_DETAIL_COUNT) {
+        ctx->depthDetailCell = cell;
+        out[IN_SETTING] = (float)SETTING_DEPTH_DETAIL;
+        out[IN_SETTING_VALUE] = (float)cell;
+        LOGEV("depth detail %d from the panel", cell);
+        return;
+    }
+    if (row == COG_ROW3D_CROP && cell >= 0 && cell < CROP_MODE_COUNT) {
+        ctx->cropModeCell = cell;
+        out[IN_SETTING] = (float)SETTING_CROP_MODE;
+        out[IN_SETTING_VALUE] = (float)cell;
+        LOGEV("picture crop mode %d from the panel", cell);
         return;
     }
     if (row != COG_ROW3D_PRESET || cell < 0 || cell >= COG_PRESET_CELLS) {

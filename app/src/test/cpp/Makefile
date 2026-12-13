@@ -13,7 +13,8 @@ OUT := build
 TESTS := $(OUT)/test_math $(OUT)/test_depthmap $(OUT)/test_atlas $(OUT)/test_roommesh \
          $(OUT)/test_layout $(OUT)/test_audio $(OUT)/test_rate $(OUT)/test_gate \
          $(OUT)/test_pinch $(OUT)/test_notice $(OUT)/test_glow $(OUT)/test_grade \
-         $(OUT)/test_keys $(OUT)/test_controller $(OUT)/test_headaim $(OUT)/test_gamepad
+         $(OUT)/test_keys $(OUT)/test_controller $(OUT)/test_headaim $(OUT)/test_gamepad \
+         $(OUT)/test_crop $(OUT)/test_boundary $(OUT)/test_stagecost
 
 .PHONY: test clean
 
@@ -104,6 +105,24 @@ $(OUT)/test_headaim: test_headaim.c check.h $(SRC)/xr_headaim.c $(SRC)/xr_headai
 $(OUT)/test_gamepad: test_gamepad.c check.h $(SRC)/xr_gamepad.c $(SRC)/xr_gamepad.h $(SRC)/xr_shared.h
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) $(INCLUDES) -o $@ test_gamepad.c $(SRC)/xr_gamepad.c -lm
+
+# The picture crop: its limits, the texture matrix, the screen's shape and the
+# pointer mapped back onto the frame
+$(OUT)/test_crop: test_crop.c check.h $(SRC)/xr_crop.c $(SRC)/xr_crop.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) $(INCLUDES) -o $@ test_crop.c $(SRC)/xr_crop.c -lm
+
+# When the guardian's boundary is asked hidden or shown, and a refusal retried
+$(OUT)/test_boundary: test_boundary.c check.h $(SRC)/xr_boundary.c $(SRC)/xr_boundary.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) $(INCLUDES) -o $@ test_boundary.c $(SRC)/xr_boundary.c -lm
+
+# The depth stage thread's per map CPU work at each detail step, checked and
+# timed, built at -O2 the way the app builds it
+$(OUT)/test_stagecost: test_stagecost.c check.h $(SRC)/xr_depthmap.c $(SRC)/xr_depthmap.h \
+                       $(SRC)/xr_shared.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -O2 $(INCLUDES) -o $@ test_stagecost.c $(SRC)/xr_depthmap.c -lm
 
 # The audio module ships at -O2 and this test prints what its kernels cost, so
 # it is built the way the app builds it

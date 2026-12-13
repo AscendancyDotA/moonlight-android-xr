@@ -185,7 +185,7 @@ static int initEgl(XrCtx* ctx) {
 
 // Room for every extension this renderer knows how to ask for, with a little
 // to spare
-#define MAX_ENABLED_EXTS 16
+#define MAX_ENABLED_EXTS 20
 
 // Adds an extension to the list handed to xrCreateInstance, within the list's
 // own bound rather than past it
@@ -282,6 +282,7 @@ static int initXrInstance(XrCtx* ctx) {
         if (!strcmp(exts[i].extensionName, XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME)) ctx->refreshRateSupported = 1;
         if (!strcmp(exts[i].extensionName, XR_EXT_PERFORMANCE_SETTINGS_EXTENSION_NAME)) ctx->perfSettingsSupported = 1;
         if (!strcmp(exts[i].extensionName, XR_KHR_COMPOSITION_LAYER_COLOR_SCALE_BIAS_EXTENSION_NAME)) ctx->colorScaleSupported = 1;
+        if (!strcmp(exts[i].extensionName, XR_META_BOUNDARY_VISIBILITY_EXTENSION_NAME)) ctx->boundaryExtOffered = 1;
     }
     free(exts);
 
@@ -353,6 +354,9 @@ static int initXrInstance(XrCtx* ctx) {
     }
     if (ctx->colorScaleSupported) {
         enableExt(enabledExts, &enabledCount, XR_KHR_COMPOSITION_LAYER_COLOR_SCALE_BIAS_EXTENSION_NAME);
+    }
+    if (ctx->boundaryExtOffered) {
+        enableExt(enabledExts, &enabledCount, XR_META_BOUNDARY_VISIBILITY_EXTENSION_NAME);
     }
     if (startFailKnob("instance")) {
         enableExt(enabledExts, &enabledCount, "XR_MOONLIGHT_no_such_extension");
@@ -511,6 +515,31 @@ static int initXrInstance(XrCtx* ctx) {
         }
         LOGEV("hand joints %s", ctx->handTracking ? "available" : "not supported by this system");
     }
+
+    // The boundary can only be hidden where the extension is enabled, the
+    // system says it supports it and the entry point is there
+    int boundaryOk = 0;
+    if (ctx->boundaryExtOffered) {
+        XrSystemBoundaryVisibilityPropertiesMETA boundaryProps = {
+            XR_TYPE_SYSTEM_BOUNDARY_VISIBILITY_PROPERTIES_META
+        };
+        XrSystemProperties props = { XR_TYPE_SYSTEM_PROPERTIES };
+        props.next = &boundaryProps;
+        XrResult got = xrGetSystemProperties(ctx->instance, ctx->systemId, &props);
+        xrGetInstanceProcAddr(ctx->instance, "xrRequestBoundaryVisibilityMETA",
+                              (PFN_xrVoidFunction*)&ctx->pfnRequestBoundaryVisibility);
+        boundaryOk = !XR_FAILED(got) && boundaryProps.supportsBoundaryVisibility
+                && ctx->pfnRequestBoundaryVisibility != NULL;
+        LOGEV("boundary visibility %s (system says %d, entry point %s)",
+              boundaryOk ? "available (XR_META_boundary_visibility)" : "offered but not usable",
+              (int)boundaryProps.supportsBoundaryVisibility,
+              ctx->pfnRequestBoundaryVisibility != NULL ? "found" : "missing");
+    }
+    else {
+        LOGEV("boundary visibility not offered by this runtime, the guardian stays as the "
+              "system has it");
+    }
+    boundaryInit(&ctx->boundary, boundaryOk, ctx->boundaryHidePref);
 
     XrResult found = xrGetInstanceProcAddr(ctx->instance, "xrGetOpenGLESGraphicsRequirementsKHR",
                                            (PFN_xrVoidFunction*)&ctx->pfnGetGlesReqs);
@@ -686,6 +715,17 @@ static void pollEvents(XrCtx* ctx) {
         if (res != XR_SUCCESS) {
             break;
         }
+        // Not a member of this header's XrStructureType, so it cannot be a
+        // case of the switch without the compiler objecting
+        if ((int64_t)event.type == (int64_t)XR_TYPE_EVENT_DATA_BOUNDARY_VISIBILITY_CHANGED_META) {
+            XrEventDataBoundaryVisibilityChangedMETA* bv =
+                    (XrEventDataBoundaryVisibilityChangedMETA*)&event;
+            boundaryChanged(&ctx->boundary, (int)bv->boundaryVisibility);
+            LOGEV("boundary now %s, the runtime says",
+                  bv->boundaryVisibility == XR_BOUNDARY_VISIBILITY_SUPPRESSED_META
+                  ? "hidden" : "shown");
+            continue;
+        }
         switch (event.type) {
             case XR_TYPE_EVENT_DATA_SESSION_STATE_CHANGED: {
                 XrEventDataSessionStateChanged* sc = (XrEventDataSessionStateChanged*)&event;
@@ -751,7 +791,9 @@ static void destroyCtx(JNIEnv* env, XrCtx* ctx) {
     for (int i = 0; i < DEPTH_PAIRS; i++) {
         free(ctx->modelInput[i]);
         free(ctx->modelOutput[i]);
+        free(ctx->guideRgba[i]);
     }
+    glDeleteBuffers(1, &ctx->barsPbo);
     free(ctx->depthUploadBuf);
     free(ctx->depthNorm);
     free(ctx->depthTau);
@@ -884,6 +926,9 @@ Java_com_limelight_binding_video_XrRenderer_nativeInit(JNIEnv* env, jobject thiz
                                                        jint envResTier) {
     XrCtx* ctx = calloc(1, sizeof(XrCtx));
     ctx->handsEnabled = handTracking;
+    // Until Java hands over the preference, which is on by default
+    ctx->boundaryHidePref = 1;
+    cropInit(&ctx->crop);
     // EnvResTier: 0 low, 1 standard, 2 high, 3 ultra
     ctx->envResTier = envResTier;
     ctx->videoWidth = width;
@@ -910,6 +955,10 @@ Java_com_limelight_binding_video_XrRenderer_nativeInit(JNIEnv* env, jobject thiz
     }
     ctx->depthTexW = depthWidth;
     ctx->depthTexH = depthHeight;
+    for (int i = 0; i < DEPTH_PAIRS; i++) {
+        ctx->depthPairW[i] = depthWidth;
+        ctx->depthPairH[i] = depthHeight;
+    }
     ctx->depthDebug = depthDebug;
     ctx->sessionState = XR_SESSION_STATE_UNKNOWN;
     // The map is averaged per texel over 30 ms of real time, and the range it

@@ -29,6 +29,31 @@ static inline float depthRead(float v, float lo) {
     return isfinite(v) ? v : lo;
 }
 
+// The stage thread's per texel passes, here rather than beside the GL that
+// feeds them so the host tests can check and time them.
+//
+// A readback, RGBA with the bottom row first as GL gives it, into the model's
+// input: RGB floats in 0..1 with the top row first.
+void depthUnpackRgba(const unsigned char* rgba, float* rgb, int w, int h);
+
+// The model's map, top row first, into 0..1 against the range, bottom row
+// first as the texture wants it. A value not finite reads as lo.
+void depthNormalize(const float* raw, float* norm, int w, int h, float lo, float rangeLo,
+                    float scale);
+
+// The upload: guide colour from the model input (top row first) in RGB and
+// the depth in alpha, both bottom row first. With low, the map split into
+// shape and detail and remapped about conv by kg and kl; without, as it is.
+void depthPack(const float* guide, const float* norm, const float* low, unsigned char* dst,
+               int w, int h, float conv, float kg, float kl);
+
+// The same upload with the guide taken straight from the readback's bytes,
+// which are already bottom row first and RGBA: each row copied whole and the
+// depth written over its alpha. Measured at about a third of depthPack's time,
+// which spends most of its own turning the guide back from floats.
+void depthPackBytes(const unsigned char* guideRgba, const float* norm, const float* low,
+                    unsigned char* dst, int w, int h, float conv, float kg, float kl);
+
 // A w by h map, rx and ry the box radius across and down
 void lowPass(const float* src, float* dst, float* scratch, float* colSums, int w, int h,
              int rx, int ry);

@@ -139,6 +139,18 @@ final class XrPanels {
     private static final int[] COG_SLIDER3D_ROWS =
             { R.string.vr_panel_depth, R.string.vr_panel_convergence };
     private static final int COG_STEREO_ROW = R.string.vr_panel_3d;
+    // Under the switch: ZipDepth's detail, in DEPTH_DETAIL_ order, and the
+    // picture's crop, in CROP_MODE_ order
+    private static final int COG_DETAIL_ROW = R.string.vr_panel_detail;
+    private static final int[] COG_DETAIL_CELLS = {
+        R.string.vr_panel_auto, R.string.vr_panel_low, R.string.vr_panel_medium,
+        R.string.vr_panel_high, R.string.vr_panel_ultra
+    };
+    private static final int COG_CROP_ROW = R.string.vr_panel_crop;
+    private static final int[] COG_CROP_CELLS = {
+        R.string.vr_panel_off, R.string.vr_panel_auto, R.string.vr_panel_crop_4_3,
+        R.string.vr_panel_crop_cinema, R.string.vr_panel_crop_custom
+    };
     // Picture tab: a track for each of the grade's values, in the PICTURE_
     // order, each ticked where it leaves the picture as streamed
     private static final int[] COG_PICTURE_ROWS =
@@ -210,6 +222,10 @@ final class XrPanels {
     private final String[] presets;
     private final String[] slider3dRows;
     private final String stereoRow;
+    private final String detailRow;
+    private final String[] detailCells;
+    private final String cropRow;
+    private final String[] cropCells;
     private final String[] pictureRows;
     private final String resetWord;
     private final String exitQuestion;
@@ -236,6 +252,10 @@ final class XrPanels {
         presets = words(COG_PRESETS);
         slider3dRows = words(COG_SLIDER3D_ROWS);
         stereoRow = context.getString(COG_STEREO_ROW);
+        detailRow = context.getString(COG_DETAIL_ROW);
+        detailCells = words(COG_DETAIL_CELLS);
+        cropRow = context.getString(COG_CROP_ROW);
+        cropCells = words(COG_CROP_CELLS);
         pictureRows = words(COG_PICTURE_ROWS);
         resetWord = context.getString(R.string.vr_panel_reset);
         exitQuestion = context.getString(EXIT_QUESTION);
@@ -487,11 +507,11 @@ final class XrPanels {
      * 3D tab's ticks mark the running model's own pair, in the preferences'
      * units.
      */
-    ByteBuffer[] buildCogTabs(boolean curveOk, boolean stereoOk, int defaultSeparation,
-                              int defaultConvergence) {
+    ByteBuffer[] buildCogTabs(boolean curveOk, boolean stereoOk, boolean detailOk,
+                              int defaultSeparation, int defaultConvergence) {
         ByteBuffer[] sheets = new ByteBuffer[COG_ART_COUNT];
         for (int art = 0; art < COG_ART_COUNT; art++) {
-            Bitmap sheet = buildCogSheet(art, curveOk, stereoOk, defaultSeparation,
+            Bitmap sheet = buildCogSheet(art, curveOk, stereoOk, detailOk, defaultSeparation,
                     defaultConvergence);
             sheets[art] = toBuffer(sheet);
             sheet.recycle();
@@ -516,7 +536,7 @@ final class XrPanels {
     // Picture and About tabs with the Room tab's name over the first slot.
     // Last come the screen and display tabs for a screen not locked to the
     // head, with head aim's rows greyed, as the room's display tab has them.
-    private Bitmap buildCogSheet(int art, boolean curveOk, boolean stereoOk,
+    private Bitmap buildCogSheet(int art, boolean curveOk, boolean stereoOk, boolean detailOk,
                                  int defaultSeparation, int defaultConvergence) {
         Bitmap bitmap = Bitmap.createBitmap(COG_TEX_W, COG_TEX_H, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmap);
@@ -536,7 +556,7 @@ final class XrPanels {
             drawCogSliderRows(canvas, curveOk, aimLive);
         }
         else if (tab == COG_TAB_3D) {
-            drawCog3dRows(canvas, stereoOk, defaultSeparation, defaultConvergence);
+            drawCog3dRows(canvas, stereoOk, detailOk, defaultSeparation, defaultConvergence);
         }
         else if (tab == COG_TAB_PICTURE) {
             drawCogPictureRows(canvas);
@@ -1097,8 +1117,8 @@ final class XrPanels {
     // the running model's own pair, which is also where Balanced sits. Which
     // preset is in force, and which way the switch is set, are rings the
     // native side puts over their cells.
-    private void drawCog3dRows(Canvas canvas, boolean stereoOk, int defaultSeparation,
-                               int defaultConvergence) {
+    private void drawCog3dRows(Canvas canvas, boolean stereoOk, boolean detailOk,
+                               int defaultSeparation, int defaultConvergence) {
         Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
         text.setTextSize(22.0f);
         text.setTextAlign(Paint.Align.LEFT);
@@ -1167,6 +1187,19 @@ final class XrPanels {
                 switchY - (text.ascent() + text.descent()) * 0.5f, text);
         drawCogCells(canvas, roomSwitch, switchY, stereoOk);
 
+        // The model's detail, live only where it has more than one export,
+        // and the crop, live in every session since it is the picture's
+        float detailY = (COG_ROW_V0 + COG_ROW3D_DETAIL * COG_ROW_STEP) * COG_TEX_H;
+        text.setColor(detailOk ? Color.WHITE : 0x30FFFFFF);
+        canvas.drawText(detailRow, 0.06f * COG_TEX_W,
+                detailY - (text.ascent() + text.descent()) * 0.5f, text);
+        drawCogCells(canvas, detailCells, detailY, detailOk);
+        float cropY = (COG_ROW_V0 + COG_ROW3D_CROP * COG_ROW_STEP) * COG_TEX_H;
+        text.setColor(Color.WHITE);
+        canvas.drawText(cropRow, 0.06f * COG_TEX_W,
+                cropY - (text.ascent() + text.descent()) * 0.5f, text);
+        drawCogCells(canvas, cropCells, cropY, true);
+
         // A way back from a pair of values that turned out to be unwatchable
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         paint.setColor(0xEEFFFFFF);
@@ -1188,9 +1221,10 @@ final class XrPanels {
             hint.setTextSize(17.0f);
             hint.setTextAlign(Paint.Align.CENTER);
             hint.setColor(0x50FFFFFF);
+            // Between the last row and the reset button, the rows now reaching
+            // down to it
             canvas.drawText(context.getString(R.string.vr_panel_3d_off_in_settings),
-                    COG_TEX_W * 0.5f,
-                    (COG_ROW_V0 + COG_ROW3D_COUNT * COG_ROW_STEP) * COG_TEX_H, hint);
+                    COG_TEX_W * 0.5f, (COG_RESET_T - 0.012f) * COG_TEX_H, hint);
         }
     }
 

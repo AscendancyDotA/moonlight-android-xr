@@ -88,6 +88,11 @@
             android:entryValues="@array/vr_environment_values"
             android:summary="@string/summary_vr_environment"
             android:persistent="false" />
+        <CheckBoxPreference
+            android:key="checkbox_vr_hide_boundary"
+            android:title="@string/title_vr_hide_boundary"
+            android:summary="@string/summary_vr_hide_boundary"
+            android:defaultValue="true"/>
         <ListPreference
             android:key="list_vr_depth_source"
             android:title="@string/title_vr_depth_source"
@@ -95,6 +100,52 @@
             android:entryValues="@array/vr_depth_source_values"
             android:summary="@string/summary_vr_depth_source"
             android:defaultValue="zipdepth" />
+        <ListPreference
+            android:key="list_vr_depth_detail"
+            android:title="@string/title_vr_depth_detail"
+            android:entries="@array/vr_depth_detail_names"
+            android:entryValues="@array/vr_depth_detail_values"
+            android:summary="@string/summary_vr_depth_detail"
+            android:defaultValue="auto" />
+        <ListPreference
+            android:key="list_vr_crop"
+            android:title="@string/title_vr_crop"
+            android:entries="@array/vr_crop_names"
+            android:entryValues="@array/vr_crop_values"
+            android:summary="@string/summary_vr_crop"
+            android:defaultValue="off" />
+        <com.limelight.preferences.SeekBarPreference
+            android:key="seekbar_vr_crop_left"
+            android:defaultValue="0"
+            seekbar:min="0"
+            android:max="40"
+            android:summary="@string/summary_seekbar_vr_crop_edge"
+            android:text="@string/suffix_seekbar_vr_percent"
+            android:title="@string/title_seekbar_vr_crop_left"/>
+        <com.limelight.preferences.SeekBarPreference
+            android:key="seekbar_vr_crop_top"
+            android:defaultValue="0"
+            seekbar:min="0"
+            android:max="40"
+            android:summary="@string/summary_seekbar_vr_crop_edge"
+            android:text="@string/suffix_seekbar_vr_percent"
+            android:title="@string/title_seekbar_vr_crop_top"/>
+        <com.limelight.preferences.SeekBarPreference
+            android:key="seekbar_vr_crop_right"
+            android:defaultValue="0"
+            seekbar:min="0"
+            android:max="40"
+            android:summary="@string/summary_seekbar_vr_crop_edge"
+            android:text="@string/suffix_seekbar_vr_percent"
+            android:title="@string/title_seekbar_vr_crop_right"/>
+        <com.limelight.preferences.SeekBarPreference
+            android:key="seekbar_vr_crop_bottom"
+            android:defaultValue="0"
+            seekbar:min="0"
+            android:max="40"
+            android:summary="@string/summary_seekbar_vr_crop_edge"
+            android:text="@string/suffix_seekbar_vr_percent"
+            android:title="@string/title_seekbar_vr_crop_bottom"/>
         <ListPreference
             android:key="list_vr_env_res"
             android:title="@string/title_vr_env_res"
