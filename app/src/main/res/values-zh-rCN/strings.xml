@@ -541,13 +541,6 @@
     <string name="vr_panel_report_sends">发送一条附带头显信息、设置和日志的说明</string>
     <string name="vr_panel_rooms">房间</string>
     <!-- Keys on the keyboard inside the session, one key wide: Shift one and a half, space four -->
-    <string name="vr_key_shift">Shift</string>
-    <string name="vr_key_space">空格</string>
-    <string name="vr_key_enter">回车</string>
-    <string name="vr_key_hide">收起</string>
-    <string name="vr_key_ctrl">Ctrl</string>
-    <string name="vr_key_alt">Alt</string>
-    <string name="vr_key_win">Win</string>
     <string name="vr_exit_question">退出串流？</string>
     <string name="vr_exit">退出</string>
 </resources>

@@ -237,8 +237,8 @@ XrPosef cogPanelPose(XrCtx* ctx, float* outWidth, float* outHeight) {
 // screen stays draggable behind it and the keys must not move under the ray.
 XrPosef kbPanelPose(XrCtx* ctx, float* outWidth, float* outHeight) {
     float frameWidth = furnitureWidth(ctx);
-    float width = frameWidth * KB_WIDTH_FRAC;
-    float height = width * (float)KB_TEX_H / (float)KB_TEX_W;
+    float width, height;
+    kbPanelSize(frameWidth * KB_WIDTH_FRAC, ctx->kbCropW[ctx->kbState], &width, &height);
     *outWidth = width;
     *outHeight = height;
 
@@ -261,11 +261,12 @@ XrPosef kbPanelPose(XrCtx* ctx, float* outWidth, float* outHeight) {
 // there is to search. A blank on the sheet showing is no key at all.
 int kbKeyAt(XrCtx* ctx, float u, float v) {
     int found = -1;
-    for (int i = 0; i < ctx->kbKeyCount; i++) {
-        if (ctx->kbCodes[ctx->kbState][i] == 0) {
+    int state = ctx->kbState;
+    for (int i = 0; i < ctx->kbKeyCount[state]; i++) {
+        if (ctx->kbCodes[state][i] == 0) {
             continue;
         }
-        const float* r = &ctx->kbKeyRects[i * 4];
+        const float* r = &ctx->kbKeyRects[state][i * 4];
         if (u >= r[0] && u <= r[2] && v >= r[1] && v <= r[3]) {
             found = i;
         }

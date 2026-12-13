@@ -970,6 +970,7 @@ Java_com_limelight_binding_video_XrRenderer_nativeInit(JNIEnv* env, jobject thiz
     ctx->toastDrawnKind = -1;
     // No key under the ray, and zero is a real key
     ctx->kbHoverKey = -1;
+    ctx->kbRepeatKey = -1;
     ctx->pointerMinCutoff = POINTER_MIN_CUTOFF;
     ctx->pointerBeta = POINTER_BETA;
     ctx->aimMinCutoff = AIM_MIN_CUTOFF;

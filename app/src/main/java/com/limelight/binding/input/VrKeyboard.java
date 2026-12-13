@@ -4,34 +4,41 @@ import com.limelight.binding.video.XrShared;
 import com.limelight.nvstream.input.KeyboardPacket;
 
 /**
- * Turns presses on the in world keyboard into host key events. Letters,
- * digits, the control keys and the keys that type nothing go as virtual key
- * codes, capitals inside a held shift, and other characters as text. Ctrl,
- * Alt and Win are held down on the host for as long as they are lit on the
- * keyboard, so a click or a scroll lands with them as well, and anything typed
- * meanwhile also carries them in its modifier byte for hosts that read that
- * instead.
+ * Turns presses on the in world keyboard into host key events, the way a USB
+ * keyboard would send them. Every key goes as the virtual key code of its
+ * place on a US keyboard, which the host turns back into a scancode, so the
+ * host's own layout picks the character: a German host types ü from the ü
+ * key, and dead keys and AltGr work as they do there.
+ * <p>
+ * Shift, Ctrl, Alt, AltGr and Win are held down on the host for as long as
+ * they are lit on the keyboard, so a click or a scroll lands with them too,
+ * and anything typed meanwhile also carries them in its modifier byte for
+ * hosts that read that instead. AltGr goes as the right Alt key, which a
+ * Windows host with a layout that has AltGr reads as AltGr, as it does from a
+ * real keyboard.
  */
 public final class VrKeyboard {
 
     /** Where the events go: the connection, or a log. */
     public interface Sink {
         void key(short keyCode, byte action, byte modifiers);
-        void text(String text);
     }
 
-    static final short VK_SHIFT = 0x10;
+    static final short VK_LSHIFT = 0xA0;
     static final short VK_LCONTROL = 0xA2;
     static final short VK_LMENU = 0xA4;
+    static final short VK_RMENU = 0xA5;
     static final short VK_LWIN = 0x5B;
 
     // In the order they go down, and come back up the other way
-    private static final int[] MOD_BITS = { XrShared.KB_MOD_CTRL, XrShared.KB_MOD_ALT,
+    private static final int[] MOD_BITS = { XrShared.KB_MOD_CTRL, XrShared.KB_MOD_SHIFT,
+                                            XrShared.KB_MOD_ALT, XrShared.KB_MOD_ALTGR,
                                             XrShared.KB_MOD_WIN };
-    private static final short[] MOD_KEYS = { VK_LCONTROL, VK_LMENU, VK_LWIN };
+    private static final short[] MOD_KEYS = { VK_LCONTROL, VK_LSHIFT, VK_LMENU, VK_RMENU,
+                                              VK_LWIN };
 
     private final Sink sink;
-    // The modifiers the host has been told are down
+    // The modifiers the host has been told are down, KB_MOD_ bits
     private int held;
 
     public VrKeyboard(Sink sink) {
@@ -44,57 +51,60 @@ public final class VrKeyboard {
     }
 
     /**
-     * A key typed on the keyboard, with the modifiers lit as it was pressed.
-     * They are put down first if the host has not been told yet, and left
-     * down: the keyboard says when they go out.
+     * The host protocol's modifier byte for KB_MOD_ bits. AltGr is the right
+     * Alt key, so it reads as Alt.
      */
-    public synchronized void type(int code, int mods) {
-        hold(held | mods);
-        byte modifiers = (byte)mods;
-        if (code >= XrShared.KB_CODE_VK) {
-            press((short)(code - XrShared.KB_CODE_VK), modifiers);
+    static byte modifierByte(int mods) {
+        int b = 0;
+        if ((mods & XrShared.KB_MOD_SHIFT) != 0) {
+            b |= KeyboardPacket.MODIFIER_SHIFT;
         }
-        else if (code == 8 || code == 9 || code == 13 || code == 32
-                || (code >= '0' && code <= '9')) {
-            press((short)code, modifiers);
+        if ((mods & XrShared.KB_MOD_CTRL) != 0) {
+            b |= KeyboardPacket.MODIFIER_CTRL;
         }
-        else if (code >= 'a' && code <= 'z') {
-            press((short)(code - 32), modifiers);
+        if ((mods & (XrShared.KB_MOD_ALT | XrShared.KB_MOD_ALTGR)) != 0) {
+            b |= KeyboardPacket.MODIFIER_ALT;
         }
-        else if (code >= 'A' && code <= 'Z') {
-            // Shift is held around the letter and named in the modifier as
-            // well, so hosts that read either one see the capital
-            sink.key(VK_SHIFT, KeyboardPacket.KEY_DOWN, modifiers);
-            press((short)code, (byte)(modifiers | KeyboardPacket.MODIFIER_SHIFT));
-            sink.key(VK_SHIFT, KeyboardPacket.KEY_UP, modifiers);
+        if ((mods & XrShared.KB_MOD_WIN) != 0) {
+            b |= KeyboardPacket.MODIFIER_META;
         }
-        else if (mods != 0 && punctuationKey(code) != 0) {
-            // Text cannot carry a modifier, so Ctrl and the minus key go as
-            // the key itself
-            press(punctuationKey(code), modifiers);
-        }
-        else {
-            sink.text(String.valueOf((char)code));
-        }
+        return (byte)b;
     }
 
     /**
-     * Ctrl, Alt and Win as lit on the keyboard now. Whatever has just lit goes
-     * down on the host and whatever has gone out comes back up.
+     * A key typed on the keyboard, a virtual key code over KB_CODE_VK, with
+     * the modifiers lit as it was pressed. They are put down first if the
+     * host has not been told yet, and left down: the keyboard says when they
+     * go out. Anything else is not a key and sends nothing.
+     */
+    public synchronized void type(int code, int mods) {
+        if (code < XrShared.KB_CODE_VK || code > XrShared.KB_CODE_VK + 0xFF) {
+            return;
+        }
+        hold(held | mods);
+        byte modifiers = modifierByte(held);
+        short vk = (short)(code - XrShared.KB_CODE_VK);
+        sink.key(vk, KeyboardPacket.KEY_DOWN, modifiers);
+        sink.key(vk, KeyboardPacket.KEY_UP, modifiers);
+    }
+
+    /**
+     * The modifiers lit on the keyboard now. Whatever has just lit goes down
+     * on the host and whatever has gone out comes back up.
      */
     public synchronized void hold(int mods) {
         for (int i = 0; i < MOD_BITS.length; i++) {
             int bit = MOD_BITS[i];
             if ((mods & bit) != 0 && (held & bit) == 0) {
                 held |= bit;
-                sink.key(MOD_KEYS[i], KeyboardPacket.KEY_DOWN, (byte)held);
+                sink.key(MOD_KEYS[i], KeyboardPacket.KEY_DOWN, modifierByte(held));
             }
         }
         for (int i = MOD_BITS.length - 1; i >= 0; i--) {
             int bit = MOD_BITS[i];
             if ((mods & bit) == 0 && (held & bit) != 0) {
                 held &= ~bit;
-                sink.key(MOD_KEYS[i], KeyboardPacket.KEY_UP, (byte)held);
+                sink.key(MOD_KEYS[i], KeyboardPacket.KEY_UP, modifierByte(held));
             }
         }
     }
@@ -102,32 +112,5 @@ public final class VrKeyboard {
     /** Lets go of anything still held, as the stream ends. */
     public synchronized void releaseAll() {
         hold(0);
-    }
-
-    private void press(short keyCode, byte modifiers) {
-        sink.key(keyCode, KeyboardPacket.KEY_DOWN, modifiers);
-        sink.key(keyCode, KeyboardPacket.KEY_UP, modifiers);
-    }
-
-    /**
-     * The US layout's virtual key for the punctuation that has a key of its
-     * own on it, or 0. The shifted ones would need a shift as well, and go as
-     * text.
-     */
-    static short punctuationKey(int code) {
-        switch (code) {
-            case ';': return 0xBA;
-            case '=': return 0xBB;
-            case ',': return 0xBC;
-            case '-': return 0xBD;
-            case '.': return 0xBE;
-            case '/': return 0xBF;
-            case '`': return 0xC0;
-            case '[': return 0xDB;
-            case '\\': return 0xDC;
-            case ']': return 0xDD;
-            case '\'': return 0xDE;
-            default: return 0;
-        }
     }
 }

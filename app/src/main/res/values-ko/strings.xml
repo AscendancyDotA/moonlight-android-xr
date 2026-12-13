@@ -471,13 +471,6 @@
     <string name="vr_panel_report_sends">헤드셋 정보, 설정, 로그와 함께 메모를 보냅니다</string>
     <string name="vr_panel_rooms">룸</string>
     <!-- Keys on the keyboard inside the session, one key wide: Shift one and a half, space four -->
-    <string name="vr_key_shift">Shift</string>
-    <string name="vr_key_space">스페이스</string>
-    <string name="vr_key_enter">Enter</string>
-    <string name="vr_key_hide">숨기기</string>
-    <string name="vr_key_ctrl">Ctrl</string>
-    <string name="vr_key_alt">Alt</string>
-    <string name="vr_key_win">Win</string>
     <string name="vr_exit_question">스트림을 종료할까요?</string>
     <string name="vr_exit">종료</string>
     <!-- The report sheet inside the session -->

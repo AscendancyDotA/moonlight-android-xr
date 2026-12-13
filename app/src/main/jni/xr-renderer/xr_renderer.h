@@ -181,8 +181,10 @@ static inline int64_t nowNs(void) {
 // getting the picture properly level is most of what this row is for.
 #define COG_ROLL_SNAP 0.0873f
 
-#define KB_WIDTH_FRAC 0.55f
-#define KB_MAX_KEYS 64
+// The keyboard with its numpad out is as wide as the picture, and without it
+// that much narrower
+#define KB_WIDTH_FRAC 1.0f
+#define KB_MAX_KEYS 128
 
 #define EXIT_WIDTH_FRAC 0.30f
 
@@ -1505,18 +1507,28 @@ typedef struct {
     int kbButtonReady;
     int kbOpen;
     int kbButtonHot;
+    // The state showing, layout * 2 + numpad, which is kept between openings
     int kbState;
-    // Ctrl, Alt and Win as lit on the keyboard, KB_MOD_ bits, which Java holds
-    // down on the host for as long as they stay lit
+    // The modifiers lit on the keyboard, KB_MOD_ bits, which Java holds down
+    // on the host for as long as they stay lit, and those of them locked on
     int kbMods;
+    int kbLocks;
+    // The modifier key last tapped and when, for the double tap that locks it
+    int kbLastModCode;
+    int64_t kbLastModNs;
     // The key under the ray, or -1, and whether it is being held down
     int kbHoverKey;
     int kbKeyDown;
-    // The layout, as it arrived from Java. Four fractions of the panel per key,
-    // left top right bottom, and a code per key per state.
-    int kbKeyCount;
-    float kbKeyRects[KB_MAX_KEYS * 4];
+    // A key held down that repeats, or -1, and when it next goes again
+    int kbRepeatKey;
+    int64_t kbRepeatNs;
+    // The layout, as it arrived from Java, a set per state. Four fractions of
+    // the panel per key, left top right bottom, and a code per key. The panel
+    // in a state shows the left kbCropW pixels of the sheet.
+    int kbKeyCount[KB_STATE_COUNT];
+    float kbKeyRects[KB_STATE_COUNT][KB_MAX_KEYS * 4];
     int kbCodes[KB_STATE_COUNT][KB_MAX_KEYS];
+    int kbCropW[KB_STATE_COUNT];
     // Frozen when it opens, for the same reason the settings panel freezes
     // its own: the screen can be moved while it is up
     XrPosef kbPose;

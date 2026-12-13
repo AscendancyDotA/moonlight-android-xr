@@ -449,13 +449,6 @@
     <string name="vr_panel_report_sends">Envia uma nota com o headset, suas configurações e o log</string>
     <string name="vr_panel_rooms">Salas</string>
     <!-- Keys on the keyboard inside the session, one key wide: Shift one and a half, space four -->
-    <string name="vr_key_shift">Shift</string>
-    <string name="vr_key_space">espaço</string>
-    <string name="vr_key_enter">Enter</string>
-    <string name="vr_key_hide">Ocultar</string>
-    <string name="vr_key_ctrl">Ctrl</string>
-    <string name="vr_key_alt">Alt</string>
-    <string name="vr_key_win">Win</string>
     <string name="vr_exit_question">Sair da transmissão?</string>
     <string name="vr_exit">Sair</string>
     <!-- The report sheet inside the session -->

@@ -121,7 +121,8 @@ public class XrReportFormTest {
 
     @Test
     public void theReportSlotsFollowTheKeyboards() {
-        assertEquals(IN_KB_SHEET + 1, IN_REPORT);
+        assertEquals(IN_KB_SHEET + 1, IN_KB_LOCKS);
+        assertEquals(IN_KB_LOCKS + 1, IN_REPORT);
         assertEquals(IN_REPORT + 1, IN_REPORT_ZONE);
         assertEquals(IN_REPORT_ZONE + 1, IN_HEAD_AIM);
         // The opening is told apart from every part a press can land on

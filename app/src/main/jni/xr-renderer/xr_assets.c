@@ -660,13 +660,16 @@ Java_com_limelight_binding_video_XrRenderer_nativeUploadCogClock(JNIEnv* env, jo
 // The keyboard: a sheet of art per state, the button that opens it, and the
 // layout itself. Drawing and layout both live in Java so they cannot disagree,
 // and this side keeps only the rectangles and the codes behind them. The
-// sheets and the code tables arrive in KB_STATE_ order.
+// sheets, the rectangles, the code tables and the widths shown arrive in
+// KB_STATE_ order, and the state to start in with them, or -1 to keep it.
 JNIEXPORT void JNICALL
 Java_com_limelight_binding_video_XrRenderer_nativeUploadKeyboard(JNIEnv* env, jobject thiz,
                                                                   jlong handle, jobjectArray sheets,
                                                                   jobject buttonIcon,
-                                                                  jfloatArray keyRects,
-                                                                  jobjectArray codes) {
+                                                                  jobjectArray keyRects,
+                                                                  jobjectArray codes,
+                                                                  jintArray cropW,
+                                                                  jint startState) {
     XrCtx* ctx = (XrCtx*)(intptr_t)handle;
     if (ctx == NULL) {
         return;
@@ -692,45 +695,48 @@ Java_com_limelight_binding_video_XrRenderer_nativeUploadKeyboard(JNIEnv* env, jo
     uploadButton(env, ctx, buttonIcon, BTN_CELL_KB, &ctx->kbButtonReady);
 
     if (keyRects != NULL && codes != NULL
+            && (*env)->GetArrayLength(env, keyRects) >= KB_STATE_COUNT
             && (*env)->GetArrayLength(env, codes) >= KB_STATE_COUNT) {
-        jintArray tables[KB_STATE_COUNT];
-        int count = (*env)->GetArrayLength(env, keyRects) / 4;
-        int ok = 1;
         for (int state = 0; state < KB_STATE_COUNT; state++) {
-            tables[state] = (jintArray)(*env)->GetObjectArrayElement(env, codes, state);
-            if (tables[state] == NULL) {
-                ok = 0;
-                continue;
+            jfloatArray rects = (jfloatArray)(*env)->GetObjectArrayElement(env, keyRects, state);
+            jintArray table = (jintArray)(*env)->GetObjectArrayElement(env, codes, state);
+            if (rects != NULL && table != NULL) {
+                int count = (*env)->GetArrayLength(env, rects) / 4;
+                int length = (*env)->GetArrayLength(env, table);
+                if (length < count) {
+                    count = length;
+                }
+                if (count > KB_MAX_KEYS) {
+                    LOGW("keyboard state %d has %d keys, keeping the first %d", state, count,
+                         KB_MAX_KEYS);
+                    count = KB_MAX_KEYS;
+                }
+                (*env)->GetFloatArrayRegion(env, rects, 0, count * 4, ctx->kbKeyRects[state]);
+                (*env)->GetIntArrayRegion(env, table, 0, count, ctx->kbCodes[state]);
+                ctx->kbKeyCount[state] = count;
             }
-            int length = (*env)->GetArrayLength(env, tables[state]);
-            if (length < count) {
-                count = length;
+            if (rects != NULL) {
+                (*env)->DeleteLocalRef(env, rects);
             }
-        }
-        if (count > KB_MAX_KEYS) {
-            LOGW("keyboard layout has %d keys, keeping the first %d", count, KB_MAX_KEYS);
-            count = KB_MAX_KEYS;
-        }
-        if (ok) {
-            (*env)->GetFloatArrayRegion(env, keyRects, 0, count * 4, ctx->kbKeyRects);
-            for (int state = 0; state < KB_STATE_COUNT; state++) {
-                (*env)->GetIntArrayRegion(env, tables[state], 0, count, ctx->kbCodes[state]);
-            }
-            ctx->kbKeyCount = count;
-        }
-        for (int state = 0; state < KB_STATE_COUNT; state++) {
-            if (tables[state] != NULL) {
-                (*env)->DeleteLocalRef(env, tables[state]);
+            if (table != NULL) {
+                (*env)->DeleteLocalRef(env, table);
             }
         }
+    }
+    if (cropW != NULL && (*env)->GetArrayLength(env, cropW) >= KB_STATE_COUNT) {
+        (*env)->GetIntArrayRegion(env, cropW, 0, KB_STATE_COUNT, ctx->kbCropW);
+    }
+    if (startState >= 0 && startState < KB_STATE_COUNT && !ctx->kbOpen) {
+        ctx->kbState = startState;
     }
 
     int ready = 0;
     for (int state = 0; state < KB_STATE_COUNT; state++) {
         ready += ctx->kbPanelReady[state] ? 1 : 0;
     }
-    LOGI("keyboard art %d of %d sheets ready, button %s, %d keys", ready, KB_STATE_COUNT,
-         ctx->kbButtonReady ? "ready" : "missing", ctx->kbKeyCount);
+    LOGI("keyboard art %d of %d sheets ready, button %s, %d keys, state %d", ready,
+         KB_STATE_COUNT, ctx->kbButtonReady ? "ready" : "missing",
+         ctx->kbKeyCount[ctx->kbState], ctx->kbState);
 }
 
 // One keyboard sheet drawn again, with the modifiers lit as they are now. Only

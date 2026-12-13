@@ -430,13 +430,6 @@
     <string name="vr_panel_report_sends">ヘッドセット、設定、ログを添えてメモを送信します</string>
     <string name="vr_panel_rooms">ルーム</string>
     <!-- Keys on the keyboard inside the session, one key wide: Shift one and a half, space four -->
-    <string name="vr_key_shift">Shift</string>
-    <string name="vr_key_space">スペース</string>
-    <string name="vr_key_enter">Enter</string>
-    <string name="vr_key_hide">閉じる</string>
-    <string name="vr_key_ctrl">Ctrl</string>
-    <string name="vr_key_alt">Alt</string>
-    <string name="vr_key_win">Win</string>
     <string name="vr_exit_question">ストリームを終了しますか？</string>
     <string name="vr_exit">終了</string>
     <!-- The report sheet inside the session -->

@@ -1071,15 +1071,20 @@ static void addKeyboardLayers(XrCtx* ctx, const FrameView* view, FrameLayers* la
     // The report sheet is the exception, being what it types into.
     float level = ctx->panelFades[FADE_KB].level;
     if (level > 0.0f && showKbSheet(ctx, ctx->kbState)) {
-        quadLayer(&layers->kbPanel, fadeNext(ctx, layers, FADE_KB, 1, level),
-                  XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT,
-                  ctx->kbPanelSwapchain, KB_TEX_W, KB_TEX_H, view->space,
-                  ctx->kbPose, ctx->kbW, ctx->kbH);
+        // Without the numpad only the left part of the sheet shows
+        int crop = ctx->kbCropW[ctx->kbState];
+        if (crop <= 0 || crop > KB_TEX_W) {
+            crop = KB_TEX_W;
+        }
+        quadLayerRect(&layers->kbPanel, fadeNext(ctx, layers, FADE_KB, 1, level),
+                      XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT,
+                      ctx->kbPanelSwapchain, 0, 0, crop, KB_TEX_H, view->space,
+                      ctx->kbPose, ctx->kbW, ctx->kbH);
         pushLayer(ctx, layers, &layers->kbPanel);
 
         if (ctx->outlineReady && ctx->kbHoverKey >= 0
-                && ctx->kbHoverKey < ctx->kbKeyCount) {
-            const float* r = &ctx->kbKeyRects[ctx->kbHoverKey * 4];
+                && ctx->kbHoverKey < ctx->kbKeyCount[ctx->kbState]) {
+            const float* r = &ctx->kbKeyRects[ctx->kbState][ctx->kbHoverKey * 4];
             Vec3 local;
             local.x = ((r[0] + r[2]) * 0.5f - 0.5f) * ctx->kbW;
             local.y = (0.5f - (r[1] + r[3]) * 0.5f) * ctx->kbH;

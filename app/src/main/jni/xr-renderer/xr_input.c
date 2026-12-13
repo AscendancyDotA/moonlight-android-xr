@@ -2133,7 +2133,7 @@ static void updatePicker(XrCtx* ctx, InputFrame* f) {
 }
 
 // Puts the settings panel away for the report sheet, with the keyboard up
-// under it on its letters and nothing held. The sheet shows once Java has
+// under it and nothing held. The sheet shows once Java has
 // drawn it for this opening, which the event says to do.
 static void openReport(XrCtx* ctx, InputFrame* f) {
     ctx->cogOpen = 0;
@@ -2143,38 +2143,82 @@ static void openReport(XrCtx* ctx, InputFrame* f) {
     ctx->reportHoverZone = REPORT_ZONE_NONE;
     ctx->reportPose = reportSheetPose(ctx, &ctx->reportW, &ctx->reportH);
     ctx->kbOpen = 1;
-    ctx->kbState = KB_STATE_LOWER;
     ctx->kbMods = 0;
+    ctx->kbLocks = 0;
     ctx->kbPose = kbPanelPose(ctx, &ctx->kbW, &ctx->kbH);
     f->out[IN_REPORT] = (float)REPORT_OPENED;
     LOGEV("report sheet open");
 }
 
-// A press on a key: the sheet it leaves showing and what it types, one key a
-// frame, which is as fast as anyone presses them. Into the report sheet
-// nothing is held, since nothing there would act on Ctrl, Alt or Win and the
-// host must not be left holding one.
-static void pressKey(XrCtx* ctx, InputFrame* f, int key, int intoReport) {
+// A press on a key: the state it leaves showing and what it types, one key a
+// frame, which is as fast as anyone presses them. Into the report sheet the
+// modifiers only pick the character, and Java holds nothing on the host.
+static void pressKey(XrCtx* ctx, InputFrame* f, int key) {
     int code = ctx->kbCodes[ctx->kbState][key];
-    KbPress press = kbPress(ctx->kbState, intoReport ? 0 : ctx->kbMods, code);
-    if (intoReport) {
-        press.mods = 0;
-        press.codeMods = 0;
-    }
+    int bit = kbModifierBit(code);
+    int doubleTap = bit != 0 && code == ctx->kbLastModCode
+            && f->now - ctx->kbLastModNs < (int64_t)KB_DOUBLE_TAP_MS * 1000000LL;
+    KbPress press = kbPress(ctx->kbState, ctx->kbMods, ctx->kbLocks, code, doubleTap);
+    // A third tap starts over rather than counting as a second
+    ctx->kbLastModCode = bit != 0 && !doubleTap ? code : 0;
+    ctx->kbLastModNs = f->now;
     if (press.code > 0) {
         f->out[IN_KEY] = (float)press.code;
         f->out[IN_KEY_MODS] = (float)press.codeMods;
     }
-    if (press.mods != ctx->kbMods) {
-        LOGI("keyboard modifiers %d -> %d%s", ctx->kbMods, press.mods,
+    if (press.mods != ctx->kbMods || press.locks != ctx->kbLocks) {
+        LOGI("keyboard modifiers %d -> %d, locked %d%s", ctx->kbMods, press.mods, press.locks,
              press.code > 0 ? ", let go after the key" : "");
     }
-    ctx->kbState = press.sheet;
+    if (press.sheet != ctx->kbState) {
+        // The numpad coming or going changes the width. The left edge stays
+        // where it was, so the keys under the ray stay put.
+        float oldW = ctx->kbW;
+        ctx->kbState = press.sheet;
+        kbPanelSize(furnitureWidth(ctx) * KB_WIDTH_FRAC, ctx->kbCropW[ctx->kbState],
+                    &ctx->kbW, &ctx->kbH);
+        Vec3 shift = { (ctx->kbW - oldW) * 0.5f, 0.0f, 0.0f };
+        Vec3 offset = quatRotate(ctx->kbPose.orientation, shift);
+        ctx->kbPose.position.x += offset.x;
+        ctx->kbPose.position.y += offset.y;
+        ctx->kbPose.position.z += offset.z;
+        ctx->kbHoverKey = -1;
+        LOGI("keyboard state %d", ctx->kbState);
+    }
     ctx->kbMods = press.mods;
+    ctx->kbLocks = press.locks;
     if (press.hide) {
         ctx->kbOpen = 0;
         LOGI("keyboard closed");
     }
+}
+
+// The keyboard under source h: the key it is on, a press on it, and the key
+// going again while the press is held on one that repeats. Returns 1 if a
+// press landed on a key this frame.
+static int touchKeyboard(XrCtx* ctx, InputFrame* f, int h) {
+    int key = kbKeyAt(ctx, f->hitU[h], f->hitV[h]);
+    ctx->kbHoverKey = key;
+    ctx->kbKeyDown = key >= 0 && ctx->triggerDown[h];
+    if (key >= 0 && ctx->triggerEdge[h]) {
+        int code = ctx->kbCodes[ctx->kbState][key];
+        pressKey(ctx, f, key);
+        if (kbRepeats(code)) {
+            ctx->kbRepeatKey = key;
+            kbRepeatStart(f->now, &ctx->kbRepeatNs);
+        }
+        else {
+            ctx->kbRepeatKey = -1;
+        }
+        return 1;
+    }
+    if (ctx->kbRepeatKey >= 0 && (key != ctx->kbRepeatKey || !ctx->triggerDown[h])) {
+        ctx->kbRepeatKey = -1;
+    }
+    if (ctx->kbRepeatKey >= 0 && kbRepeatDue(f->now, &ctx->kbRepeatNs)) {
+        pressKey(ctx, f, key);
+    }
+    return 0;
 }
 
 // A press on a part of the report sheet. A field takes the keys, bringing
@@ -2192,7 +2236,6 @@ static void pressReport(XrCtx* ctx, InputFrame* f, int zone) {
     if (zone == REPORT_ZONE_NOTE || zone == REPORT_ZONE_EMAIL) {
         if (!ctx->kbOpen) {
             ctx->kbOpen = 1;
-            ctx->kbState = KB_STATE_LOWER;
             ctx->kbPose = kbPanelPose(ctx, &ctx->kbW, &ctx->kbH);
         }
         LOGI("report field %s takes the keys", zone == REPORT_ZONE_NOTE ? "note" : "address");
@@ -2540,12 +2583,8 @@ static void updateReport(XrCtx* ctx, InputFrame* f) {
         if (ctx->kbOpen && f->hovers[h] == HOVER_KBPANEL) {
             f->hand = h;
             f->hover = HOVER_KBPANEL;
-            int key = kbKeyAt(ctx, f->hitU[h], f->hitV[h]);
-            ctx->kbHoverKey = key;
-            ctx->kbKeyDown = key >= 0 && ctx->triggerDown[h];
-            if (key >= 0 && ctx->triggerEdge[h]) {
+            if (touchKeyboard(ctx, f, h)) {
                 ctx->clickPending = 1;
-                pressKey(ctx, f, key, 1);
                 swallowTrigger(ctx, h);
             }
             break;
@@ -2739,9 +2778,7 @@ static void updateFurniture(XrCtx* ctx, InputFrame* f) {
         if (ctx->triggerEdge[f->hand]) {
             ctx->kbOpen = !ctx->kbOpen;
             if (ctx->kbOpen) {
-                // Always comes up in lowercase, so the first key is where the
-                // eye expects it however it was left last time
-                ctx->kbState = KB_STATE_LOWER;
+                // Comes up in the layout and with the numpad as it was left
                 ctx->kbPose = kbPanelPose(ctx, &ctx->kbW, &ctx->kbH);
             }
             LOGI("keyboard %s", ctx->kbOpen ? "open" : "closed");
@@ -2794,12 +2831,7 @@ static void updateFurniture(XrCtx* ctx, InputFrame* f) {
         }
     }
     else if (f->hover == HOVER_KBPANEL) {
-        int key = kbKeyAt(ctx, f->hitU[f->hand], f->hitV[f->hand]);
-        ctx->kbHoverKey = key;
-        ctx->kbKeyDown = key >= 0 && ctx->triggerDown[f->hand];
-        if (key >= 0 && ctx->triggerEdge[f->hand]) {
-            pressKey(ctx, f, key, 0);
-        }
+        touchKeyboard(ctx, f, f->hand);
     }
 }
 
@@ -3440,6 +3472,7 @@ static void handBack(JNIEnv* env, XrCtx* ctx, float* out, jfloatArray outArr) {
     out[IN_COG_OPEN] = 0.0f;
     out[IN_KB_MODS] = 0.0f;
     out[IN_KB_SHEET] = -1.0f;
+    out[IN_KB_LOCKS] = 0.0f;
     out[IN_REPORT_ZONE] = -1.0f;
     if (ctx != NULL) {
         out[IN_PAD] = ctx->padAttached ? 1.0f : 0.0f;
@@ -3455,9 +3488,14 @@ static void handBack(JNIEnv* env, XrCtx* ctx, float* out, jfloatArray outArr) {
         if (!ctx->kbOpen && ctx->kbMods != 0) {
             LOGI("keyboard modifiers %d -> 0, keyboard closed", ctx->kbMods);
             ctx->kbMods = 0;
+            ctx->kbLocks = 0;
+        }
+        if (!ctx->kbOpen) {
+            ctx->kbRepeatKey = -1;
         }
         out[IN_KB_MODS] = (float)ctx->kbMods;
         out[IN_KB_SHEET] = ctx->kbOpen ? (float)ctx->kbState : -1.0f;
+        out[IN_KB_LOCKS] = (float)ctx->kbLocks;
         out[IN_CLICK] = ctx->clickPending ? 1.0f : 0.0f;
         ctx->clickPending = 0;
         // The display tab's choices while it is up, fading out included

@@ -1,119 +1,211 @@
-// The in world keyboard's sheets and its held Ctrl, Alt and Win
+// The in world keyboard's states, its lit and locked modifiers, key repeat
+// and the panel's size
 #include "check.h"
 #include "xr_keys.h"
 
-// The codes a press on each kind of key carries
-#define KEY_C 'c'
-#define KEY_D 'd'
-#define KEY_TAB 9
+// The codes a press on each kind of key carries, US virtual keys
+#define KEY_C (KB_CODE_VK + 0x43)
+#define KEY_D (KB_CODE_VK + 0x44)
+#define KEY_Q (KB_CODE_VK + 0x51)
+#define KEY_TAB (KB_CODE_VK + 0x09)
 #define KEY_F4 (KB_CODE_VK + 0x73)
 #define KEY_ESC (KB_CODE_VK + 0x1B)
+#define KEY_BACK (KB_CODE_VK + 0x08)
+#define KEY_LEFT (KB_CODE_VK + 0x25)
+#define KEY_NUM7 (KB_CODE_VK + 0x67)
 
-static void testSheets(void) {
-    // ?123 to the symbols, Fn to its own sheet, ?123 in Fn's place back, and
-    // ABC from either to the letters
-    KbPress p = kbPress(KB_STATE_LOWER, 0, KB_CODE_SYMBOLS);
-    CHECK(p.sheet == KB_STATE_SYMBOLS);
-    p = kbPress(p.sheet, 0, KB_CODE_FN);
-    CHECK(p.sheet == KB_STATE_FN);
-    CHECK(kbPress(KB_STATE_FN, 0, KB_CODE_FN).sheet == KB_STATE_SYMBOLS);
-    CHECK(kbPress(KB_STATE_FN, 0, KB_CODE_SYMBOLS).sheet == KB_STATE_LOWER);
-    CHECK(kbPress(KB_STATE_SYMBOLS, 0, KB_CODE_SYMBOLS).sheet == KB_STATE_LOWER);
-    CHECK(kbPress(KB_STATE_UPPER, 0, KB_CODE_SYMBOLS).sheet == KB_STATE_SYMBOLS);
-    // None of them types or touches the modifiers
-    p = kbPress(KB_STATE_SYMBOLS, KB_MOD_CTRL, KB_CODE_FN);
+#define DE KB_LAYOUT_DE
+#define US KB_LAYOUT_US
+
+static void testStates(void) {
+    CHECK(KB_STATE_COUNT == KB_LAYOUT_COUNT * 2);
+    CHECK(kbStateOf(DE, 0) == 0);
+    CHECK(kbStateOf(DE, 1) == 1);
+    CHECK(kbStateOf(US, 0) == 2);
+    CHECK(kbStateOf(US, 1) == 3);
+    // A layout the build does not know falls back to German
+    CHECK(kbStateOf(7, 1) == kbStateOf(DE, 1));
+    for (int s = 0; s < KB_STATE_COUNT; s++) {
+        CHECK(kbStateOf(kbStateLayout(s), kbStateHasNumpad(s)) == s);
+    }
+
+    // The numpad key flips the numpad and keeps the layout
+    KbPress p = kbPress(kbStateOf(DE, 0), 0, 0, KB_CODE_NUMPAD, 0);
+    CHECK(p.sheet == kbStateOf(DE, 1));
     CHECK(p.code == -1);
-    CHECK(p.mods == KB_MOD_CTRL);
+    p = kbPress(p.sheet, 0, 0, KB_CODE_NUMPAD, 0);
+    CHECK(p.sheet == kbStateOf(DE, 0));
+
+    // The layout key goes round the layouts and keeps the numpad
+    p = kbPress(kbStateOf(DE, 1), 0, 0, KB_CODE_LAYOUT, 0);
+    CHECK(p.sheet == kbStateOf(US, 1));
+    p = kbPress(p.sheet, 0, 0, KB_CODE_LAYOUT, 0);
+    CHECK(p.sheet == kbStateOf(DE, 1));
+
+    // Neither types or touches the modifiers
+    p = kbPress(kbStateOf(US, 0), KB_MOD_CTRL | KB_MOD_SHIFT, KB_MOD_SHIFT, KB_CODE_NUMPAD, 0);
+    CHECK(p.code == -1);
+    CHECK(p.mods == (KB_MOD_CTRL | KB_MOD_SHIFT));
+    CHECK(p.locks == KB_MOD_SHIFT);
     CHECK(!p.hide);
 
-    // Shift as it always was: one shot over the letters, sticky over the row
-    // above them
-    p = kbPress(KB_STATE_LOWER, 0, KB_CODE_SHIFT);
-    CHECK(p.sheet == KB_STATE_UPPER);
-    CHECK(kbPress(KB_STATE_UPPER, 0, KB_CODE_SHIFT).sheet == KB_STATE_LOWER);
-    p = kbPress(KB_STATE_UPPER, 0, 'Q');
-    CHECK(p.code == 'Q');
-    CHECK(p.sheet == KB_STATE_LOWER);
-    p = kbPress(KB_STATE_UPPER, 0, '!');
-    CHECK(p.code == '!');
-    CHECK(p.sheet == KB_STATE_UPPER);
+    // A key that types keeps the state
+    p = kbPress(kbStateOf(US, 1), 0, 0, KEY_NUM7, 0);
+    CHECK(p.code == KEY_NUM7);
+    CHECK(p.sheet == kbStateOf(US, 1));
 }
 
-static void testModifiers(void) {
-    // Ctrl+C: lit on the Fn sheet, across to the letters, c goes with it and
-    // it goes out
-    KbPress p = kbPress(KB_STATE_FN, 0, KB_CODE_CTRL);
+static void testOneShot(void) {
+    int s = kbStateOf(DE, 0);
+    // Ctrl+C: lit, c goes with it and it goes out
+    KbPress p = kbPress(s, 0, 0, KB_CODE_CTRL, 0);
     CHECK(p.mods == KB_MOD_CTRL);
     CHECK(p.code == -1);
-    p = kbPress(p.sheet, p.mods, KB_CODE_SYMBOLS);
-    CHECK(p.sheet == KB_STATE_LOWER);
-    CHECK(p.mods == KB_MOD_CTRL);
-    p = kbPress(p.sheet, p.mods, KEY_C);
+    p = kbPress(p.sheet, p.mods, p.locks, KEY_C, 0);
     CHECK(p.code == KEY_C);
     CHECK(p.codeMods == KB_MOD_CTRL);
     CHECK(p.mods == 0);
 
-    // Alt+Tab, both on the Fn sheet
-    p = kbPress(KB_STATE_FN, 0, KB_CODE_ALT);
-    p = kbPress(p.sheet, p.mods, KEY_TAB);
-    CHECK(p.code == KEY_TAB);
-    CHECK(p.codeMods == KB_MOD_ALT);
-    CHECK(p.mods == 0);
-    CHECK(p.sheet == KB_STATE_FN);
-
-    // Win+D
-    p = kbPress(KB_STATE_FN, 0, KB_CODE_WIN);
-    p = kbPress(p.sheet, p.mods, KB_CODE_SYMBOLS);
-    p = kbPress(p.sheet, p.mods, KEY_D);
-    CHECK(p.code == KEY_D);
-    CHECK(p.codeMods == KB_MOD_WIN);
+    // Shift for a capital, one shot
+    p = kbPress(s, 0, 0, KB_CODE_SHIFT, 0);
+    CHECK(p.mods == KB_MOD_SHIFT);
+    p = kbPress(p.sheet, p.mods, p.locks, KEY_Q, 0);
+    CHECK(p.codeMods == KB_MOD_SHIFT);
     CHECK(p.mods == 0);
 
-    // Pressed again it goes out with nothing sent
-    p = kbPress(KB_STATE_FN, KB_MOD_WIN, KB_CODE_WIN);
+    // AltGr for the @ on the Q key of a German keyboard
+    p = kbPress(s, 0, 0, KB_CODE_ALTGR, 0);
+    CHECK(p.mods == KB_MOD_ALTGR);
+    p = kbPress(p.sheet, p.mods, p.locks, KEY_Q, 0);
+    CHECK(p.code == KEY_Q);
+    CHECK(p.codeMods == KB_MOD_ALTGR);
     CHECK(p.mods == 0);
-    CHECK(p.code == -1);
 
     // Ctrl and Alt together, then F4
-    p = kbPress(KB_STATE_FN, 0, KB_CODE_CTRL);
-    p = kbPress(p.sheet, p.mods, KB_CODE_ALT);
+    p = kbPress(s, 0, 0, KB_CODE_CTRL, 0);
+    p = kbPress(p.sheet, p.mods, p.locks, KB_CODE_ALT, 0);
     CHECK(p.mods == (KB_MOD_CTRL | KB_MOD_ALT));
-    p = kbPress(p.sheet, p.mods, KEY_F4);
+    p = kbPress(p.sheet, p.mods, p.locks, KEY_F4, 0);
     CHECK(p.code == KEY_F4);
     CHECK(p.codeMods == (KB_MOD_CTRL | KB_MOD_ALT));
     CHECK(p.mods == 0);
 
-    // Ctrl, then shift for a capital: Ctrl+Shift+T goes as one
-    p = kbPress(KB_STATE_LOWER, KB_MOD_CTRL, KB_CODE_SHIFT);
-    CHECK(p.mods == KB_MOD_CTRL);
-    p = kbPress(p.sheet, p.mods, 'T');
-    CHECK(p.code == 'T');
-    CHECK(p.codeMods == KB_MOD_CTRL);
-    CHECK(p.sheet == KB_STATE_LOWER);
+    // Win+D
+    p = kbPress(s, 0, 0, KB_CODE_WIN, 0);
+    p = kbPress(p.sheet, p.mods, p.locks, KEY_D, 0);
+    CHECK(p.codeMods == KB_MOD_WIN);
+
+    // A slow second tap puts it out with nothing sent
+    p = kbPress(s, KB_MOD_WIN, 0, KB_CODE_WIN, 0);
     CHECK(p.mods == 0);
+    CHECK(p.locks == 0);
+    CHECK(p.code == -1);
 
     // A key with nothing lit goes with nothing
-    p = kbPress(KB_STATE_FN, 0, KEY_ESC);
+    p = kbPress(s, 0, 0, KEY_ESC, 0);
     CHECK(p.code == KEY_ESC);
     CHECK(p.codeMods == 0);
 
-    // Hiding the keyboard lets go of them
-    p = kbPress(KB_STATE_LOWER, KB_MOD_CTRL | KB_MOD_WIN, KB_CODE_HIDE);
-    CHECK(p.hide);
-    CHECK(p.mods == 0);
-    CHECK(p.code == -1);
-
     // A blank does nothing at all
-    p = kbPress(KB_STATE_FN, KB_MOD_ALT, 0);
+    p = kbPress(s, KB_MOD_ALT, 0, 0, 0);
     CHECK(p.code == -1);
     CHECK(p.mods == KB_MOD_ALT);
-    CHECK(p.sheet == KB_STATE_FN);
+    CHECK(p.sheet == s);
+}
 
+static void testLocks(void) {
+    int s = kbStateOf(DE, 0);
+    // A double tap on Shift locks it: it goes with every key until tapped
+    // again
+    KbPress p = kbPress(s, 0, 0, KB_CODE_SHIFT, 0);
+    p = kbPress(p.sheet, p.mods, p.locks, KB_CODE_SHIFT, 1);
+    CHECK(p.mods == KB_MOD_SHIFT);
+    CHECK(p.locks == KB_MOD_SHIFT);
+    p = kbPress(p.sheet, p.mods, p.locks, KEY_Q, 0);
+    CHECK(p.codeMods == KB_MOD_SHIFT);
+    CHECK(p.mods == KB_MOD_SHIFT);
+    p = kbPress(p.sheet, p.mods, p.locks, KEY_C, 0);
+    CHECK(p.codeMods == KB_MOD_SHIFT);
+    CHECK(p.mods == KB_MOD_SHIFT);
+
+    // A one shot Ctrl on top goes with the next key alone, the lock stays
+    p = kbPress(p.sheet, p.mods, p.locks, KB_CODE_CTRL, 0);
+    CHECK(p.mods == (KB_MOD_SHIFT | KB_MOD_CTRL));
+    p = kbPress(p.sheet, p.mods, p.locks, KEY_TAB, 0);
+    CHECK(p.codeMods == (KB_MOD_SHIFT | KB_MOD_CTRL));
+    CHECK(p.mods == KB_MOD_SHIFT);
+    CHECK(p.locks == KB_MOD_SHIFT);
+
+    // Tapped once more, even quickly, the lock goes out
+    p = kbPress(p.sheet, p.mods, p.locks, KB_CODE_SHIFT, 1);
+    CHECK(p.mods == 0);
+    CHECK(p.locks == 0);
+
+    // A lock is only ever one of the lit ones
+    p = kbPress(s, 0, KB_MOD_ALT, KEY_C, 0);
+    CHECK(p.codeMods == 0);
+    CHECK(p.locks == 0);
+
+    // Hiding the keyboard lets go of everything, locks too
+    p = kbPress(s, KB_MOD_CTRL | KB_MOD_WIN, KB_MOD_WIN, KB_CODE_HIDE, 0);
+    CHECK(p.hide);
+    CHECK(p.mods == 0);
+    CHECK(p.locks == 0);
+    CHECK(p.code == -1);
+}
+
+static void testModifierBits(void) {
+    CHECK(kbModifierBit(KB_CODE_SHIFT) == KB_MOD_SHIFT);
     CHECK(kbModifierBit(KB_CODE_CTRL) == KB_MOD_CTRL);
     CHECK(kbModifierBit(KB_CODE_ALT) == KB_MOD_ALT);
     CHECK(kbModifierBit(KB_CODE_WIN) == KB_MOD_WIN);
-    CHECK(kbModifierBit(KB_CODE_SHIFT) == 0);
-    CHECK(kbModifierBit('c') == 0);
+    CHECK(kbModifierBit(KB_CODE_ALTGR) == KB_MOD_ALTGR);
+    CHECK(kbModifierBit(KB_CODE_NUMPAD) == 0);
+    CHECK(kbModifierBit(KEY_C) == 0);
+}
+
+static void testRepeat(void) {
+    CHECK(kbRepeats(KEY_BACK));
+    CHECK(kbRepeats(KEY_LEFT));
+    CHECK(kbRepeats(KB_CODE_VK + 0x2E));
+    CHECK(!kbRepeats(KEY_C));
+    CHECK(!kbRepeats(KEY_TAB));
+    CHECK(!kbRepeats(KB_CODE_SHIFT));
+    CHECK(!kbRepeats(KB_CODE_HIDE));
+
+    const int64_t ms = 1000000;
+    int64_t next;
+    kbRepeatStart(1000 * ms, &next);
+    // Nothing before the delay
+    CHECK(!kbRepeatDue(1000 * ms + (KB_REPEAT_DELAY_MS - 1) * ms, &next));
+    // Then one at the delay and one an interval later
+    int64_t t = 1000 * ms + KB_REPEAT_DELAY_MS * ms;
+    CHECK(kbRepeatDue(t, &next));
+    CHECK(!kbRepeatDue(t + (KB_REPEAT_EVERY_MS - 1) * ms, &next));
+    CHECK(kbRepeatDue(t + KB_REPEAT_EVERY_MS * ms, &next));
+    // A stall of a second fires once, not a burst
+    t += 1000 * ms;
+    CHECK(kbRepeatDue(t, &next));
+    CHECK(!kbRepeatDue(t + ms, &next));
+    CHECK(next == t + KB_REPEAT_EVERY_MS * ms);
+}
+
+static void testPanelSize(void) {
+    float w, h;
+    // The whole sheet keeps its own shape
+    kbPanelSize(2.0f, KB_TEX_W, &w, &h);
+    CHECK_NEAR(w, 2.0f, 1e-6);
+    CHECK_NEAR(h, 2.0f * KB_TEX_H / KB_TEX_W, 1e-6);
+    // Cropped it is narrower and just as tall, so the keys stay the same size
+    float fullH = h;
+    kbPanelSize(2.0f, KB_TEX_W / 2, &w, &h);
+    CHECK_NEAR(w, 1.0f, 1e-6);
+    CHECK_NEAR(h, fullH, 1e-6);
+    // Nothing sent, or nonsense, shows the whole sheet
+    kbPanelSize(2.0f, 0, &w, &h);
+    CHECK_NEAR(w, 2.0f, 1e-6);
+    kbPanelSize(2.0f, KB_TEX_W * 3, &w, &h);
+    CHECK_NEAR(w, 2.0f, 1e-6);
 }
 
 static void testCodes(void) {
@@ -122,14 +214,23 @@ static void testCodes(void) {
     float top = (float)(KB_CODE_VK + 0xFF);
     CHECK((int)top == KB_CODE_VK + 0xFF);
     // And the bits are the host protocol's own
+    CHECK(KB_MOD_SHIFT == 0x01);
     CHECK(KB_MOD_CTRL == 0x02);
     CHECK(KB_MOD_ALT == 0x04);
     CHECK(KB_MOD_WIN == 0x08);
+    // The full keyboard's sheet is crisp enough to read and inside any GPU's
+    // texture limit
+    CHECK(KB_TEX_W <= 4096);
+    CHECK(KB_TEX_W * KB_TEX_H * 4 <= 8 * 1024 * 1024);
 }
 
 int main(void) {
-    testSheets();
-    testModifiers();
+    testStates();
+    testOneShot();
+    testLocks();
+    testModifierBits();
+    testRepeat();
+    testPanelSize();
     testCodes();
     return checksDone("xr_keys");
 }

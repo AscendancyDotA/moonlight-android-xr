@@ -534,13 +534,6 @@
     <string name="vr_panel_report_sends">Envoie une note avec le casque, vos réglages et le journal</string>
     <string name="vr_panel_rooms">Salles</string>
     <!-- Keys on the keyboard inside the session, one key wide: Shift one and a half, space four -->
-    <string name="vr_key_shift">Maj</string>
-    <string name="vr_key_space">espace</string>
-    <string name="vr_key_enter">Entrée</string>
-    <string name="vr_key_hide">Masquer</string>
-    <string name="vr_key_ctrl">Ctrl</string>
-    <string name="vr_key_alt">Alt</string>
-    <string name="vr_key_win">Win</string>
     <string name="vr_exit_question">Quitter le stream ?</string>
     <string name="vr_exit">Quitter</string>
 </resources>

@@ -20,6 +20,7 @@ import com.limelight.FileLog;
 import com.limelight.LimeLog;
 import com.limelight.R;
 import com.limelight.binding.input.EyeTrackingPermission;
+import com.limelight.binding.input.VrKeyLayout;
 import com.limelight.binding.input.XrPad;
 import com.limelight.preferences.PreferenceConfiguration;
 import com.limelight.preferences.XrDisplayRates;
@@ -195,14 +196,21 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
     private final AtomicReference<ByteBuffer[]> pendingKbSheets = new AtomicReference<>();
     private final AtomicReference<ByteBuffer> pendingKbButton = new AtomicReference<>();
     // Built next to the art and read on the frame loop when it uploads
-    private volatile float[] kbKeyRects;
+    private volatile float[][] kbKeyRects;
     private volatile int[][] kbCodes;
-    // The modifiers each keyboard sheet was last drawn with lit, and those the
-    // host has been told are held. Frame loop only, and the sheets are only
-    // drawn again once the first set is up.
+    private volatile int[] kbCropW;
+    private volatile int kbStartState = -1;
+    // The modifiers each keyboard sheet was last drawn with lit and locked,
+    // those the host has been told are held, and the state last saved. Frame
+    // loop only, and the sheets are only drawn again once the first set is up.
     private final int[] kbSheetMods = new int[KB_STATE_COUNT];
+    private final int[] kbSheetLocks = new int[KB_STATE_COUNT];
     private boolean kbArtUp;
     private int heldKbMods;
+    private int kbStateSaved = -1;
+    // Where the keyboard's layout and numpad are kept between sessions, as its
+    // KB_ state
+    static final String KB_STATE_PREF = "vr_keyboard_state";
     // One sheet at a time is drawn again off the frame loop, and waits here
     private final AtomicReference<KbSheet> pendingKbSheet = new AtomicReference<>();
     private boolean kbSheetDrawing;
@@ -334,13 +342,12 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
         void onVrGamepadPlugged(boolean plugged);
         void onVrGamepadState(int buttons, int leftTrigger, int rightTrigger,
                               int leftX, int leftY, int rightX, int rightY);
-        // A key from the in world keyboard. Unicode with the shift already
-        // applied, backspace, tab, enter and space as their control codes, or
-        // a virtual key code over KB_CODE_VK. The modifiers, KB_MOD_ bits, are
-        // the ones held down on the host while it goes.
+        // A key from the in world keyboard: a virtual key code over
+        // KB_CODE_VK, the key at that place on a US keyboard. The modifiers,
+        // KB_MOD_ bits, are the ones held down on the host while it goes.
         void onVrKey(int code, int modifiers);
-        // Ctrl, Alt and Win as lit on the keyboard now, KB_MOD_ bits, which
-        // are to be held down on the host until they go out
+        // The modifiers lit on the keyboard now, KB_MOD_ bits, which are to
+        // be held down on the host until they go out
         void onVrModifiers(int modifiers);
         // The exit prompt was confirmed, so the session is to end
         void onVrExit();
@@ -516,9 +523,11 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
     // Brightness, contrast, gamma and saturation over the picture, in the
     // PICTURE_ order and units
     private native void nativeSetPicture(long ctx, int[] picture);
-    // The sheets and the code tables in KB_STATE_ order
+    // The sheets, key rectangles, code tables and the widths shown in
+    // KB_STATE_ order, and the state to start in, or -1 to keep the one up
     private native void nativeUploadKeyboard(long ctx, ByteBuffer[] sheets, ByteBuffer buttonIcon,
-                                             float[] keyRects, int[][] codes);
+                                             float[][] keyRects, int[][] codes, int[] cropW,
+                                             int startState);
     private native void nativeUploadKeyboardSheet(long ctx, int state, ByteBuffer sheet);
     private native void nativeUploadReport(long ctx, ByteBuffer sheet);
     private native void nativeSetReportSend(long ctx, boolean ready);
@@ -1222,7 +1231,9 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
             ByteBuffer[] kbSheets = pendingKbSheets.getAndSet(null);
             ByteBuffer kbButton = pendingKbButton.getAndSet(null);
             if (kbSheets != null || kbButton != null) {
-                nativeUploadKeyboard(nativeCtx, kbSheets, kbButton, kbKeyRects, kbCodes);
+                nativeUploadKeyboard(nativeCtx, kbSheets, kbButton, kbKeyRects, kbCodes, kbCropW,
+                        kbStartState);
+                kbStartState = -1;
                 kbArtUp |= kbSheets != null;
             }
 
@@ -1424,9 +1435,11 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
         pendingPadOff.set(padFaces[0]);
         pendingPadOn.set(padFaces[1]);
 
-        XrPanels.Keyboard keyboard = panels.buildKeyboard();
+        XrPanels.Keyboard keyboard = panels.buildKeyboard(keyboardStartState());
         kbKeyRects = keyboard.keyRects;
         kbCodes = keyboard.codes;
+        kbCropW = keyboard.cropW;
+        kbStartState = keyboard.startState;
         pendingKbSheets.set(keyboard.sheets);
         pendingKbButton.set(keyboard.button);
 
@@ -1622,7 +1635,8 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
             if (key >= 0 && inputState[IN_REPORT_ZONE] < 0.0f) {
                 inputListener.onVrKey(key, (int)inputState[IN_KEY_MODS]);
             }
-            int mods = (int)inputState[IN_KB_MODS];
+            // Into the report sheet the modifiers only choose the character
+            int mods = inputState[IN_REPORT_ZONE] < 0.0f ? (int)inputState[IN_KB_MODS] : 0;
             if (mods != heldKbMods) {
                 heldKbMods = mods;
                 inputListener.onVrModifiers(mods);
@@ -1639,7 +1653,9 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
         // The report sheet's fields take the keys while it is up, and nothing
         // typed there reaches the host. What was typed stays out of the log.
         int reportKey = (int)inputState[IN_KEY];
-        if (reportKey >= 0 && inputState[IN_REPORT_ZONE] >= 0.0f && reportForm.type(reportKey)) {
+        if (reportKey >= 0 && inputState[IN_REPORT_ZONE] >= 0.0f
+                && reportForm.type(VrKeyLayout.of(kbStateLayout()).charFor(reportKey,
+                        (int)inputState[IN_KEY_MODS]))) {
             LimeLog.info("Report sheet: " + reportForm.note().length() + " characters in the note, "
                     + reportForm.address().length() + " in the address, the keys on the "
                     + (reportForm.focus() == REPORT_ZONE_NOTE ? "note" : "address")
@@ -1942,17 +1958,28 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
         if (drawn != null) {
             nativeUploadKeyboardSheet(nativeCtx, drawn.state, drawn.pixels);
             kbSheetMods[drawn.state] = drawn.mods;
+            kbSheetLocks[drawn.state] = drawn.locks;
             kbSheetDrawing = false;
             LimeLog.info("Keyboard sheet " + drawn.state + " drawn with modifiers " + drawn.mods
+                    + " locked " + drawn.locks
                     + " in " + drawn.ms + " ms, off the frame loop");
         }
         final int sheet = (int)inputState[IN_KB_SHEET];
         final XrPanels art = panels;
+        if (sheet >= 0 && sheet < KB_STATE_COUNT && sheet != kbStateSaved) {
+            // The layout and numpad as left are where the next session starts
+            if (kbStateSaved >= 0) {
+                PreferenceManager.getDefaultSharedPreferences(prefsContext).edit()
+                        .putInt(KB_STATE_PREF, sheet).apply();
+            }
+            kbStateSaved = sheet;
+        }
         if (!kbArtUp || kbSheetDrawing || art == null || sheet < 0 || sheet >= KB_STATE_COUNT) {
             return;
         }
         final int mods = (int)inputState[IN_KB_MODS];
-        if (mods == kbSheetMods[sheet]) {
+        final int locks = (int)inputState[IN_KB_LOCKS];
+        if (mods == kbSheetMods[sheet] && locks == kbSheetLocks[sheet]) {
             return;
         }
         kbSheetDrawing = true;
@@ -1962,13 +1989,13 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                 long start = System.nanoTime();
                 ByteBuffer pixels = null;
                 try {
-                    pixels = art.buildKeyboardSheet(sheet, mods);
+                    pixels = art.buildKeyboardSheet(sheet, mods, locks);
                 } catch (RuntimeException | OutOfMemoryError e) {
                     // The sheet stays as it was rather than the keyboard
                     // waiting on a drawing that will never come
                     LimeLog.warning("Keyboard sheet " + sheet + " failed to draw: " + e);
                 }
-                pendingKbSheet.set(new KbSheet(sheet, mods, pixels,
+                pendingKbSheet.set(new KbSheet(sheet, mods, locks, pixels,
                         msPer(System.nanoTime() - start, 1)));
             }
         };
@@ -1980,15 +2007,37 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
     private static final class KbSheet {
         final int state;
         final int mods;
+        final int locks;
         final ByteBuffer pixels;
         final String ms;
 
-        KbSheet(int state, int mods, ByteBuffer pixels, String ms) {
+        KbSheet(int state, int mods, int locks, ByteBuffer pixels, String ms) {
             this.state = state;
             this.mods = mods;
+            this.locks = locks;
             this.pixels = pixels;
             this.ms = ms;
         }
+    }
+
+    // The keyboard's state to start the session in: as it was left, or the
+    // layout of the language the headset speaks with the numpad put away
+    private int keyboardStartState() {
+        int state = PreferenceManager.getDefaultSharedPreferences(prefsContext)
+                .getInt(KB_STATE_PREF, -1);
+        if (state < 0 || state >= KB_STATE_COUNT) {
+            state = VrKeyLayout.defaultFor(Locale.getDefault()) * 2;
+        }
+        return state;
+    }
+
+    // The layout showing on the keyboard, or the one it last showed
+    private int kbStateLayout() {
+        int sheet = (int)inputState[IN_KB_SHEET];
+        if (sheet < 0) {
+            sheet = kbStateSaved;
+        }
+        return sheet >= 0 ? sheet / 2 : VrKeyLayout.defaultFor(Locale.getDefault());
     }
 
     // Keeps the clock line over the settings panel up to the minute while the

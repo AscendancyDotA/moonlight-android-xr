@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory;
 import android.graphics.BitmapShader;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.CornerPathEffect;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -21,6 +22,7 @@ import com.limelight.BuildConfig;
 import com.limelight.FileLog;
 import com.limelight.LimeLog;
 import com.limelight.R;
+import com.limelight.binding.input.VrKeyLayout;
 import com.limelight.utils.BugReport;
 
 import java.io.IOException;
@@ -145,120 +147,10 @@ final class XrPanels {
     // About tab: the app, its version and its log, over the report button
     private static final String COG_ABOUT_NAME = "Moonlight XR";
 
-    // The in world keyboard. Four sheets of the same layout, one per state,
-    // handed over in state order, along with the geometry that goes with them:
-    // the native side is given key rectangles and codes and knows nothing else
-    // about it. The sheet size and the code values are the KB_ values in
-    // XrShared.
-    // Key widths per row, in units where a plain key is 1, and where each row
-    // starts. One table for all the states, so every state has to lay its
-    // keys out the same way.
-    private static final float[][] KB_ROW_WIDTHS = {
-            { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 },
-            { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 },
-            { 1, 1, 1, 1, 1, 1, 1, 1, 1 },
-            { 1.5f, 1, 1, 1, 1, 1, 1, 1, 1.5f },
-            { 1.5f, 1, 4, 1, 1.5f, 1 }
-    };
-    // Only the home row is inset, the way it is on a real keyboard
-    private static final float[] KB_ROW_INDENT = { 0.0f, 0.0f, 0.5f, 0.0f, 0.0f };
-    private static final float KB_ROW_UNITS = 10.0f;
-    // Margins and the gap between two keys, all as fractions of the panel
-    private static final float KB_PAD_U = 0.012f;
-    private static final float KB_PAD_V = 0.030f;
-    private static final float KB_GAP_U = 0.005f;
-    private static final float KB_GAP_V = 0.014f;
-
-    // A key's label is what it types, or a string id where it is named by a
-    // word, which goes in the language the app is in
-    private static final Object[][] KB_LABELS_LOWER = {
-            { "1", "2", "3", "4", "5", "6", "7", "8", "9", "0" },
-            { "q", "w", "e", "r", "t", "y", "u", "i", "o", "p" },
-            { "a", "s", "d", "f", "g", "h", "j", "k", "l" },
-            { R.string.vr_key_shift, "z", "x", "c", "v", "b", "n", "m", "Del" },
-            { "?123", ",", R.string.vr_key_space, ".", R.string.vr_key_enter,
-              R.string.vr_key_hide }
-    };
-    private static final int[][] KB_CODES_LOWER = {
-            { '1', '2', '3', '4', '5', '6', '7', '8', '9', '0' },
-            { 'q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p' },
-            { 'a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l' },
-            { KB_CODE_SHIFT, 'z', 'x', 'c', 'v', 'b', 'n', 'm', 8 },
-            { KB_CODE_SYMBOLS, ',', 32, '.', 13, KB_CODE_HIDE }
-    };
-    private static final Object[][] KB_LABELS_UPPER = {
-            { "!", "@", "#", "$", "%", "^", "&", "*", "(", ")" },
-            { "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P" },
-            { "A", "S", "D", "F", "G", "H", "J", "K", "L" },
-            { R.string.vr_key_shift, "Z", "X", "C", "V", "B", "N", "M", "Del" },
-            { "?123", ",", R.string.vr_key_space, ".", R.string.vr_key_enter,
-              R.string.vr_key_hide }
-    };
-    private static final int[][] KB_CODES_UPPER = {
-            { '!', '@', '#', '$', '%', '^', '&', '*', '(', ')' },
-            { 'Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P' },
-            { 'A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L' },
-            { KB_CODE_SHIFT, 'Z', 'X', 'C', 'V', 'B', 'N', 'M', 8 },
-            { KB_CODE_SYMBOLS, ',', 32, '.', 13, KB_CODE_HIDE }
-    };
-    // The brackets row has one slot fewer than a letter row, since the
-    // geometry is shared, so the Fn sheet's key takes the place shift had.
-    // Tab is on that sheet.
-    private static final Object[][] KB_LABELS_SYMBOLS = {
-            { "1", "2", "3", "4", "5", "6", "7", "8", "9", "0" },
-            { "@", "#", "$", "%", "&", "*", "-", "+", "(", ")" },
-            { "!", "\"", "'", ":", ";", "/", "?", "_", "=" },
-            { "Fn", "<", ">", "[", "]", "{", "}", "\\", "Del" },
-            { "ABC", ",", R.string.vr_key_space, ".", R.string.vr_key_enter,
-              R.string.vr_key_hide }
-    };
-    private static final int[][] KB_CODES_SYMBOLS = {
-            { '1', '2', '3', '4', '5', '6', '7', '8', '9', '0' },
-            { '@', '#', '$', '%', '&', '*', '-', '+', '(', ')' },
-            { '!', '"', '\'', ':', ';', '/', '?', '_', '=' },
-            { KB_CODE_FN, '<', '>', '[', ']', '{', '}', '\\', 8 },
-            { KB_CODE_SYMBOLS, ',', 32, '.', 13, KB_CODE_HIDE }
-    };
-    // The keys that type nothing. Esc and Tab lead two rows of F keys with
-    // the editing keys after them as a real keyboard has them, the arrows sit
-    // as an inverted T with up over down, and Ctrl, Win and Alt stay lit until
-    // the next key goes with them. ?123 sits where Fn does on the symbols, so
-    // the one place flips between the two. A null label is a blank with no
-    // key, code 0. Backspace says so here, since Del is the delete key.
-    private static final Object[][] KB_LABELS_FN = {
-            { "Esc", "F1", "F2", "F3", "F4", "F5", "F6", "Ins", "Home", "PgUp" },
-            { "Tab", "F7", "F8", "F9", "F10", "F11", "F12", "Del", "End", "PgDn" },
-            { null, null, null, null, null, null, "\u2191", null, null },
-            { "?123", R.string.vr_key_ctrl, R.string.vr_key_win, R.string.vr_key_alt, null,
-              "\u2190", "\u2193", "\u2192", "Bksp" },
-            { "ABC", ",", R.string.vr_key_space, ".", R.string.vr_key_enter,
-              R.string.vr_key_hide }
-    };
-    private static final int[][] KB_CODES_FN = {
-            { vk(0x1B), vk(0x70), vk(0x71), vk(0x72), vk(0x73), vk(0x74), vk(0x75),
-              vk(0x2D), vk(0x24), vk(0x21) },
-            { 9, vk(0x76), vk(0x77), vk(0x78), vk(0x79), vk(0x7A), vk(0x7B),
-              vk(0x2E), vk(0x23), vk(0x22) },
-            { 0, 0, 0, 0, 0, 0, vk(0x26), 0, 0 },
-            { KB_CODE_FN, KB_CODE_CTRL, KB_CODE_WIN, KB_CODE_ALT, 0, vk(0x25), vk(0x28), vk(0x27), 8 },
-            { KB_CODE_SYMBOLS, ',', 32, '.', 13, KB_CODE_HIDE }
-    };
-    // Every sheet's labels and codes in KB_STATE_ order
-    private static final Object[][][] KB_LABELS = {
-            KB_LABELS_LOWER, KB_LABELS_UPPER, KB_LABELS_SYMBOLS, KB_LABELS_FN
-    };
-    private static final int[][][] KB_CODES = {
-            KB_CODES_LOWER, KB_CODES_UPPER, KB_CODES_SYMBOLS, KB_CODES_FN
-    };
-    // The names the held modifiers go by, in KB_MOD_ bit order
-    private static final int[] KB_MOD_BITS = { KB_MOD_CTRL, KB_MOD_ALT, KB_MOD_WIN };
-    private static final int[] KB_MOD_NAMES =
-            { R.string.vr_key_ctrl, R.string.vr_key_alt, R.string.vr_key_win };
-
-    // A Windows virtual key code as the keyboard carries it
-    private static int vk(int code) {
-        return KB_CODE_VK + code;
-    }
+    // The in world keyboard: its keys are VrKeyLayout's and its art and
+    // geometry XrKeyboardArt's, one sheet per state, handed over in state
+    // order. The native side is given key rectangles and codes and knows
+    // nothing else about it.
 
     // The button that ends the stream and the prompt it opens. One sheet per
     // lit button, in zone order, so which one shows is a swapchain handle on
@@ -320,8 +212,6 @@ final class XrPanels {
     private final String stereoRow;
     private final String[] pictureRows;
     private final String resetWord;
-    private final String[][][] kbLabels;
-    private final String[] kbModNames;
     private final String exitQuestion;
 
     XrPanels(Context context, int gamepadShortcut) {
@@ -348,19 +238,6 @@ final class XrPanels {
         stereoRow = context.getString(COG_STEREO_ROW);
         pictureRows = words(COG_PICTURE_ROWS);
         resetWord = context.getString(R.string.vr_panel_reset);
-        kbLabels = new String[KB_LABELS.length][][];
-        for (int state = 0; state < KB_LABELS.length; state++) {
-            kbLabels[state] = new String[KB_LABELS[state].length][];
-            for (int row = 0; row < KB_LABELS[state].length; row++) {
-                Object[] keys = KB_LABELS[state][row];
-                kbLabels[state][row] = new String[keys.length];
-                for (int key = 0; key < keys.length; key++) {
-                    kbLabels[state][row][key] = keys[key] instanceof Integer
-                            ? context.getString((Integer) keys[key]) : (String) keys[key];
-                }
-            }
-        }
-        kbModNames = words(KB_MOD_NAMES);
         exitQuestion = context.getString(EXIT_QUESTION);
     }
 
@@ -397,20 +274,25 @@ final class XrPanels {
         }
     }
 
-    // Everything the keyboard hands over: the sheets and their codes in state
-    // order, the button that opens it, and the geometry they were all drawn
-    // from
+    // Everything the keyboard hands over: the sheets, their key rectangles,
+    // codes and the width of each shown, all in state order, the button that
+    // opens it, and the state to start in
     static final class Keyboard {
         final ByteBuffer[] sheets;
         final ByteBuffer button;
-        final float[] keyRects;
+        final float[][] keyRects;
         final int[][] codes;
+        final int[] cropW;
+        final int startState;
 
-        Keyboard(ByteBuffer[] sheets, ByteBuffer button, float[] keyRects, int[][] codes) {
+        Keyboard(ByteBuffer[] sheets, ByteBuffer button, float[][] keyRects, int[][] codes,
+                 int[] cropW, int startState) {
             this.sheets = sheets;
             this.button = button;
             this.keyRects = keyRects;
             this.codes = codes;
+            this.cropW = cropW;
+            this.startState = startState;
         }
     }
 
@@ -1779,187 +1661,114 @@ final class XrPanels {
 
     /**
      * The in world keyboard: one sheet of art per state, the button that opens
-     * it, and the layout the native side hit tests against. All the sheets
-     * share one set of key rectangles, so the art and the hit test are built
-     * from the same numbers and cannot drift apart. Nothing is held when it
-     * opens, so every sheet starts with no modifier lit.
+     * it, and the layout the native side hit tests against, from the same
+     * numbers as the art so the two cannot drift apart. Nothing is held when
+     * it opens, so every sheet starts with no modifier lit.
      */
-    Keyboard buildKeyboard() {
-        float[] keyRects = buildKeyRects();
+    Keyboard buildKeyboard(int startState) {
+        float[][] keyRects = new float[KB_STATE_COUNT][];
         int[][] codes = new int[KB_STATE_COUNT][];
+        int[] cropW = new int[KB_STATE_COUNT];
         ByteBuffer[] sheets = new ByteBuffer[KB_STATE_COUNT];
         for (int state = 0; state < KB_STATE_COUNT; state++) {
-            codes[state] = flatten(KB_CODES[state]);
-            sheets[state] = buildKeyboardSheet(state, 0);
+            VrKeyLayout layout = VrKeyLayout.of(state / 2);
+            boolean numpad = (state & KB_STATE_NUMPAD) != 0;
+            keyRects[state] = XrKeyboardArt.keyRects(layout, numpad);
+            codes[state] = XrKeyboardArt.codes(layout, numpad);
+            cropW[state] = XrKeyboardArt.cropWidth(numpad);
+            sheets[state] = buildKeyboardSheet(state, 0, 0);
         }
 
         Bitmap button = buildKeyboardButton();
         ByteBuffer buttonPixels = toBuffer(button);
         button.recycle();
 
-        return new Keyboard(sheets, buttonPixels, keyRects, codes);
+        return new Keyboard(sheets, buttonPixels, keyRects, codes, cropW, startState);
     }
 
     /**
-     * One keyboard sheet with the modifiers in mods, KB_MOD_ bits, drawn lit:
-     * the keys themselves on the Fn sheet, and a tag naming them on the
-     * space bar of the others, since they hold over every sheet.
+     * One keyboard sheet with the modifiers in mods lit and those in locks
+     * marked locked on, KB_MOD_ bits.
      */
-    ByteBuffer buildKeyboardSheet(int state, int mods) {
-        Bitmap sheet = buildKeyboardSheet(kbLabels[state], KB_CODES[state], buildKeyRects(), mods);
-        ByteBuffer pixels = toBuffer(sheet);
-        sheet.recycle();
+    ByteBuffer buildKeyboardSheet(int state, int mods, int locks) {
+        Bitmap bitmap = Bitmap.createBitmap(KB_TEX_W, KB_TEX_H, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bitmap);
+        canvas.drawColor(0, PorterDuff.Mode.CLEAR);
+        XrKeyboardArt.draw(new CanvasPainter(canvas), VrKeyLayout.of(state / 2),
+                (state & KB_STATE_NUMPAD) != 0, mods, locks);
+        ByteBuffer pixels = toBuffer(bitmap);
+        bitmap.recycle();
         return pixels;
     }
 
-    // The held modifiers by name, "Ctrl Alt", or null with none
-    private String heldModifiers(int mods) {
-        StringBuilder names = new StringBuilder();
-        for (int i = 0; i < KB_MOD_BITS.length; i++) {
-            if ((mods & KB_MOD_BITS[i]) != 0) {
-                if (names.length() > 0) {
-                    names.append(' ');
-                }
-                names.append(kbModNames[i]);
-            }
-        }
-        return names.length() > 0 ? names.toString() : null;
-    }
+    // The keyboard art's drawing on an Android canvas
+    private static final class CanvasPainter implements XrKeyboardArt.Painter {
+        private final Canvas canvas;
+        private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
 
-    // Left, top, right and bottom of every key as fractions of the panel, rows
-    // top down, keys left to right. The row widths are in key units, so this is
-    // where they turn into a place on the texture.
-    private static float[] buildKeyRects() {
-        int keys = 0;
-        for (float[] row : KB_ROW_WIDTHS) {
-            keys += row.length;
+        CanvasPainter(Canvas canvas) {
+            this.canvas = canvas;
+            fill.setStyle(Paint.Style.FILL);
+            stroke.setStyle(Paint.Style.STROKE);
         }
 
-        float[] rects = new float[keys * 4];
-        float unit = (1.0f - 2.0f * KB_PAD_U) / KB_ROW_UNITS;
-        float rowHeight = (1.0f - 2.0f * KB_PAD_V) / KB_ROW_WIDTHS.length;
-        int at = 0;
-        for (int row = 0; row < KB_ROW_WIDTHS.length; row++) {
-            float x = KB_ROW_INDENT[row];
-            for (int key = 0; key < KB_ROW_WIDTHS[row].length; key++) {
-                float w = KB_ROW_WIDTHS[row][key];
-                rects[at++] = KB_PAD_U + x * unit + KB_GAP_U * 0.5f;
-                rects[at++] = KB_PAD_V + row * rowHeight + KB_GAP_V * 0.5f;
-                rects[at++] = KB_PAD_U + (x + w) * unit - KB_GAP_U * 0.5f;
-                rects[at++] = KB_PAD_V + (row + 1) * rowHeight - KB_GAP_V * 0.5f;
-                x += w;
-            }
-        }
-        return rects;
-    }
-
-    private static int[] flatten(int[][] rows) {
-        int keys = 0;
-        for (int[] row : rows) {
-            keys += row.length;
-        }
-
-        int[] flat = new int[keys];
-        int at = 0;
-        for (int[] row : rows) {
-            for (int code : row) {
-                flat[at++] = code;
-            }
-        }
-        return flat;
-    }
-
-    // One state's worth of keys, drawn as caps on the same dark rounded panel
-    // the settings use. A lit modifier is a white cap with dark letters, the
-    // way a pressed key reads.
-    private Bitmap buildKeyboardSheet(String[][] labels, int[][] codes, float[] rects, int mods) {
-        Bitmap bitmap = Bitmap.createBitmap(KB_TEX_W, KB_TEX_H, Bitmap.Config.ARGB_8888);
-        Canvas canvas = new Canvas(bitmap);
-
-        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        canvas.drawColor(0, PorterDuff.Mode.CLEAR);
-        paint.setColor(0xF0141416);
-        canvas.drawRoundRect(new RectF(1.0f, 1.0f, KB_TEX_W - 1.0f, KB_TEX_H - 1.0f),
-                32.0f, 32.0f, paint);
-
-        Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
-        text.setTextAlign(Paint.Align.CENTER);
-
-        // Whether this sheet has the modifier keys on it, which then show
-        // what is held themselves
-        boolean modifierKeys = false;
-        for (int[] row : codes) {
-            for (int code : row) {
-                modifierKeys |= modifierBit(code) != 0;
-            }
-        }
-        String held = modifierKeys ? null : heldModifiers(mods);
-
-        int at = 0;
-        for (int r = 0; r < labels.length; r++) {
-            for (int k = 0; k < labels[r].length; k++) {
-                String label = labels[r][k];
-                RectF box = new RectF(rects[at] * KB_TEX_W, rects[at + 1] * KB_TEX_H,
-                        rects[at + 2] * KB_TEX_W, rects[at + 3] * KB_TEX_H);
-                at += 4;
-                if (label == null) {
-                    continue;
-                }
-                int code = codes[r][k];
-                boolean lit = (mods & modifierBit(code)) != 0;
-
-                paint.setStyle(Paint.Style.FILL);
-                paint.setColor(lit ? 0xEEFFFFFF : 0x28FFFFFF);
-                canvas.drawRoundRect(box, 10.0f, 10.0f, paint);
-                paint.setStyle(Paint.Style.STROKE);
-                paint.setStrokeWidth(2.0f);
-                paint.setColor(lit ? 0xFFFFFFFF : 0x50FFFFFF);
-                canvas.drawRoundRect(box, 10.0f, 10.0f, paint);
-
-                // A single character is what the key types, so it gets the
-                // room. The named keys are wordier and have to fit.
-                text.setColor(lit ? 0xFF141416 : Color.WHITE);
-                text.setTextSize(label.length() == 1 ? 34.0f : 22.0f);
-                canvas.drawText(label, box.centerX(),
-                        box.centerY() - (text.ascent() + text.descent()) * 0.5f, text);
-
-                if (held != null && code == 32) {
-                    drawHeldTag(canvas, box, held);
-                }
+        @Override
+        public void roundRect(float l, float t, float r, float b, float radius, int fillColor,
+                              int strokeColor, float strokeWidth) {
+            RectF box = new RectF(l, t, r, b);
+            fill.setColor(fillColor);
+            canvas.drawRoundRect(box, radius, radius, fill);
+            if (strokeWidth > 0.0f) {
+                stroke.setColor(strokeColor);
+                stroke.setStrokeWidth(strokeWidth);
+                canvas.drawRoundRect(box, radius, radius, stroke);
             }
         }
 
-        return bitmap;
-    }
+        @Override
+        public void polygon(float[] xy, float radius, int fillColor, int strokeColor,
+                            float strokeWidth) {
+            Path path = new Path();
+            path.moveTo(xy[0], xy[1]);
+            for (int i = 2; i < xy.length; i += 2) {
+                path.lineTo(xy[i], xy[i + 1]);
+            }
+            path.close();
+            CornerPathEffect corners = new CornerPathEffect(radius);
+            fill.setColor(fillColor);
+            fill.setPathEffect(corners);
+            canvas.drawPath(path, fill);
+            fill.setPathEffect(null);
+            if (strokeWidth > 0.0f) {
+                stroke.setColor(strokeColor);
+                stroke.setStrokeWidth(strokeWidth);
+                stroke.setPathEffect(corners);
+                canvas.drawPath(path, stroke);
+                stroke.setPathEffect(null);
+            }
+        }
 
-    // The modifiers still held, lit at the left end of the space bar
-    private static void drawHeldTag(Canvas canvas, RectF space, String held) {
-        Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
-        text.setTextSize(20.0f);
-        text.setColor(0xFF141416);
-        float pad = 10.0f;
-        float w = text.measureText(held) + 2.0f * pad;
-        float h = space.height() - 16.0f;
-        RectF tag = new RectF(space.left + 8.0f, space.top + 8.0f, space.left + 8.0f + w,
-                space.top + 8.0f + h);
-        Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
-        fill.setColor(0xEEFFFFFF);
-        canvas.drawRoundRect(tag, 8.0f, 8.0f, fill);
-        canvas.drawText(held, tag.left + pad,
-                tag.centerY() - (text.ascent() + text.descent()) * 0.5f, text);
-    }
+        @Override
+        public void text(String s, float x, float cy, float size, int color, int align,
+                         boolean bold) {
+            setText(size, bold);
+            text.setColor(color);
+            text.setTextAlign(align < 0 ? Paint.Align.LEFT
+                    : align > 0 ? Paint.Align.RIGHT : Paint.Align.CENTER);
+            canvas.drawText(s, x, cy - (text.ascent() + text.descent()) * 0.5f, text);
+        }
 
-    // The KB_MOD_ bit a modifier key's code lights, or 0
-    private static int modifierBit(int code) {
-        switch (code) {
-            case KB_CODE_CTRL:
-                return KB_MOD_CTRL;
-            case KB_CODE_ALT:
-                return KB_MOD_ALT;
-            case KB_CODE_WIN:
-                return KB_MOD_WIN;
-            default:
-                return 0;
+        @Override
+        public float textWidth(String s, float size, boolean bold) {
+            setText(size, bold);
+            return text.measureText(s);
+        }
+
+        private void setText(float size, boolean bold) {
+            text.setTextSize(size);
+            text.setTypeface(bold ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
         }
     }
 

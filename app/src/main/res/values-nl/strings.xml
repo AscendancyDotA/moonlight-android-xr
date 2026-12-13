@@ -456,13 +456,6 @@
     <string name="vr_panel_report_sends">Verstuurt een notitie met de headset, uw instellingen en het log</string>
     <string name="vr_panel_rooms">Ruimtes</string>
     <!-- Keys on the keyboard inside the session, one key wide: Shift one and a half, space four -->
-    <string name="vr_key_shift">Shift</string>
-    <string name="vr_key_space">spatie</string>
-    <string name="vr_key_enter">Enter</string>
-    <string name="vr_key_hide">Verberg</string>
-    <string name="vr_key_ctrl">Ctrl</string>
-    <string name="vr_key_alt">Alt</string>
-    <string name="vr_key_win">Win</string>
     <string name="vr_exit_question">Stream beëindigen?</string>
     <string name="vr_exit">Beëindigen</string>
     <!-- The report sheet inside the session -->

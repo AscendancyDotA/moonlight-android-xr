@@ -125,8 +125,8 @@
 // The cell just chosen in the environment grid, or -1
 #define IN_PICKER_PICK 18
 #define IN_SETTING_VALUE 19
-// The key the in world keyboard just typed, or -1. Unicode with the shift
-// already applied, plus the four control codes below 32.
+// The key the in world keyboard just typed, or -1: a virtual key code over
+// KB_CODE_VK, the key at that place on a US keyboard.
 #define IN_KEY      20
 // Set to 1 the frame the exit prompt is confirmed. Nothing else is meaningful
 // here, so a zeroed slot says nothing happened.
@@ -174,14 +174,16 @@
 // key, then those lit on the keyboard now, every frame, which Java holds down
 // on the host for as long as they stay lit. Last the sheet showing, or -1
 // with the keyboard put away, which Java redraws when the lit ones change.
+// Then those of the lit ones locked on by a double tap, drawn apart.
 #define IN_KEY_MODS (IN_COG_OPEN + 1)
 #define IN_KB_MODS  (IN_KEY_MODS + 1)
 #define IN_KB_SHEET (IN_KB_MODS + 1)
+#define IN_KB_LOCKS (IN_KB_SHEET + 1)
 // The report sheet: what a press on it did this frame, one of the REPORT_
 // zones or REPORT_OPENED, or -1, and every frame the zone under the ray, or
 // -1 while the sheet is down. While it is up the keyboard types into it
 // rather than to the host.
-#define IN_REPORT   (IN_KB_SHEET + 1)
+#define IN_REPORT   (IN_KB_LOCKS + 1)
 #define IN_REPORT_ZONE (IN_REPORT + 1)
 // 1 while head aim is on and can act: switched on, with the screen locked to
 // the head and no room up. Every frame. Paused for a panel it still reads 1,
@@ -569,36 +571,49 @@
 #define COG_CLOCK_TEX_W 384
 #define COG_CLOCK_TEX_H 48
 
-// In world keyboard, for the login boxes and chat windows that turn up mid
-// stream. One sheet of art per state, drawn in Java like the other panels, and
-// the layout arrives with it: the native side is handed rectangles and codes
-// and knows nothing else about what the keys say. The fourth sheet, reached
-// from the symbols, has the keys that type nothing: Esc, the F keys, the
-// arrows and the rest, and the Ctrl, Alt and Win that stay held until the
-// next key goes with them.
-#define KB_TEX_W 1120
-#define KB_TEX_H 448
-#define KB_STATE_LOWER   0
-#define KB_STATE_UPPER   1
-#define KB_STATE_SYMBOLS 2
-#define KB_STATE_FN      3
+// In world keyboard, a full desktop keyboard: F row, number row, the letter
+// rows, both Shifts, Ctrl, Win, Alt, AltGr, the editing and arrow keys, and a
+// numpad that can be shown or put away. One sheet of art per state, drawn in
+// Java like the other panels, and the layout arrives with it: the native side
+// is handed rectangles and codes and knows nothing else about what the keys
+// say. A state is a layout (German ISO or US ANSI) and whether the numpad is
+// out, layout * 2 + numpad. Without the numpad only the left part of the
+// sheet, KB_TEX_W wide at most, is shown, and the panel is that much narrower.
+#define KB_TEX_W 2048
+#define KB_TEX_H 608
+#define KB_STATE_NUMPAD  1
+#define KB_LAYOUT_DE     0
+#define KB_LAYOUT_US     1
+#define KB_LAYOUT_COUNT  2
 #define KB_STATE_COUNT   4
 // Codes under zero change the keyboard instead of typing, and 0 is a blank
-// with no key on it. Everything from 8 up to KB_CODE_VK is sent on as it
-// stands, and a Windows virtual key code added to KB_CODE_VK is sent as that
-// key.
+// with no key on it. Every key that types is a Windows virtual key code added
+// to KB_CODE_VK, always the code of the key at that place on a US keyboard,
+// which is how the host protocol carries a key: the host turns it back into
+// the scancode and its own layout decides the character, as with a USB
+// keyboard.
 #define KB_CODE_SHIFT   -2
-#define KB_CODE_SYMBOLS -3
+#define KB_CODE_NUMPAD  -3
 #define KB_CODE_HIDE    -4
-#define KB_CODE_FN      -5
+#define KB_CODE_LAYOUT  -5
 #define KB_CODE_CTRL    -6
 #define KB_CODE_ALT     -7
 #define KB_CODE_WIN     -8
+#define KB_CODE_ALTGR   -9
 #define KB_CODE_VK      65536
-// The modifier bits, the same as the host protocol's own
-#define KB_MOD_CTRL 2
-#define KB_MOD_ALT  4
-#define KB_MOD_WIN  8
+// The modifier bits, the same as the host protocol's own, and AltGr, which
+// goes to the host as the right Alt key
+#define KB_MOD_SHIFT 1
+#define KB_MOD_CTRL  2
+#define KB_MOD_ALT   4
+#define KB_MOD_WIN   8
+#define KB_MOD_ALTGR 16
+// A modifier tapped twice inside this long locks on until it is tapped again
+#define KB_DOUBLE_TAP_MS 400
+// Backspace, Delete, the arrows and the page keys repeat while held: the
+// first repeat after KB_REPEAT_DELAY_MS, then one every KB_REPEAT_EVERY_MS
+#define KB_REPEAT_DELAY_MS 450
+#define KB_REPEAT_EVERY_MS 60
 
 // Report a problem, the sheet the About tab's button opens over the picture
 // with the keyboard under it: a note, an address to answer, a line saying

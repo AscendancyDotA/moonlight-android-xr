@@ -472,13 +472,6 @@
     <string name="vr_panel_report_sends">Invia una nota con il visore, le tue impostazioni e il log</string>
     <string name="vr_panel_rooms">Sale</string>
     <!-- Keys on the keyboard inside the session, one key wide: Shift one and a half, space four -->
-    <string name="vr_key_shift">Maiusc</string>
-    <string name="vr_key_space">spazio</string>
-    <string name="vr_key_enter">Invio</string>
-    <string name="vr_key_hide">Nascondi</string>
-    <string name="vr_key_ctrl">Ctrl</string>
-    <string name="vr_key_alt">Alt</string>
-    <string name="vr_key_win">Win</string>
     <string name="vr_exit_question">Uscire dalla trasmissione?</string>
     <string name="vr_exit">Esci</string>
     <!-- The report sheet inside the session -->

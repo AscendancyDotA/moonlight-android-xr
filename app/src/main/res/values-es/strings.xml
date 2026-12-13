@@ -469,13 +469,6 @@
     <string name="vr_panel_report_sends">Envía una nota con el visor, tu configuración y el registro</string>
     <string name="vr_panel_rooms">Salas</string>
     <!-- Keys on the keyboard inside the session, one key wide: Shift one and a half, space four -->
-    <string name="vr_key_shift">Mayús</string>
-    <string name="vr_key_space">espacio</string>
-    <string name="vr_key_enter">Intro</string>
-    <string name="vr_key_hide">Ocultar</string>
-    <string name="vr_key_ctrl">Ctrl</string>
-    <string name="vr_key_alt">Alt</string>
-    <string name="vr_key_win">Win</string>
     <string name="vr_exit_question">¿Salir de la transmisión?</string>
     <string name="vr_exit">Salir</string>
     <!-- The report sheet inside the session -->

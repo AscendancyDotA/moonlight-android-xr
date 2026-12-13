@@ -463,13 +463,6 @@
     <string name="vr_panel_report_sends">Отправляет заметку с данными шлема, настройками и журналом</string>
     <string name="vr_panel_rooms">Комнаты</string>
     <!-- Keys on the keyboard inside the session, one key wide: Shift one and a half, space four -->
-    <string name="vr_key_shift">Shift</string>
-    <string name="vr_key_space">пробел</string>
-    <string name="vr_key_enter">Ввод</string>
-    <string name="vr_key_hide">Скрыть</string>
-    <string name="vr_key_ctrl">Ctrl</string>
-    <string name="vr_key_alt">Alt</string>
-    <string name="vr_key_win">Win</string>
     <string name="vr_exit_question">Завершить трансляцию?</string>
     <string name="vr_exit">Завершить</string>
     <!-- The report sheet inside the session -->

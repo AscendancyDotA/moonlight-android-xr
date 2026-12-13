@@ -467,13 +467,6 @@
     <string name="vr_panel_report_sends">Надсилає нотатку з даними шолома, налаштуваннями та журналом</string>
     <string name="vr_panel_rooms">Кімнати</string>
     <!-- Keys on the keyboard inside the session, one key wide: Shift one and a half, space four -->
-    <string name="vr_key_shift">Shift</string>
-    <string name="vr_key_space">пробіл</string>
-    <string name="vr_key_enter">Ввід</string>
-    <string name="vr_key_hide">Сховати</string>
-    <string name="vr_key_ctrl">Ctrl</string>
-    <string name="vr_key_alt">Alt</string>
-    <string name="vr_key_win">Win</string>
     <string name="vr_exit_question">Завершити трансляцію?</string>
     <string name="vr_exit">Завершити</string>
     <!-- The report sheet inside the session -->

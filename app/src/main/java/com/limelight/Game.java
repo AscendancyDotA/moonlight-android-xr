@@ -662,11 +662,6 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             public void key(short keyCode, byte action, byte modifiers) {
                 conn.sendKeyboardInput(keyCode, action, modifiers, (byte)0);
             }
-
-            @Override
-            public void text(String text) {
-                conn.sendUtf8Text(text);
-            }
         });
 
         InputManager inputManager = (InputManager) getSystemService(Context.INPUT_SERVICE);
@@ -3152,12 +3147,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     }
 
     /**
-     * A key pressed on the in world keyboard. The code is Unicode with the
-     * shift already applied, and the digits, the capitals and the four control
-     * codes happen to share their values with the Windows virtual keys, so
-     * those go as key events, as do the Fn sheet's keys, and everything else
-     * goes as text, which is what this app already does for characters it
-     * cannot map. The modifiers are the Ctrl, Alt and Win held with it.
+     * A key pressed on the in world keyboard: the virtual key of its place on
+     * a US keyboard, which the host's own layout turns into a character, the
+     * way it does for a USB keyboard. The modifiers are the ones held with it.
      */
     @Override
     public void onVrKey(int code, int modifiers) {
@@ -3167,8 +3159,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         vrKeyboard.type(code, modifiers);
     }
 
-    // Ctrl, Alt and Win go down on the host as they light on the keyboard and
-    // come up as they go out
+    // Shift, Ctrl, Alt, AltGr and Win go down on the host as they light on the
+    // keyboard and come up as they go out
     @Override
     public void onVrModifiers(int modifiers) {
         if (!connected) {

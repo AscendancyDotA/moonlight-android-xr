@@ -456,13 +456,6 @@
     <string name="vr_panel_report_sends">Skickar en anteckning med headset, inställningar och logg</string>
     <string name="vr_panel_rooms">Rum</string>
     <!-- Keys on the keyboard inside the session, one key wide: Shift one and a half, space four -->
-    <string name="vr_key_shift">Shift</string>
-    <string name="vr_key_space">mellanslag</string>
-    <string name="vr_key_enter">Enter</string>
-    <string name="vr_key_hide">Dölj</string>
-    <string name="vr_key_ctrl">Ctrl</string>
-    <string name="vr_key_alt">Alt</string>
-    <string name="vr_key_win">Win</string>
     <string name="vr_exit_question">Avsluta strömmen?</string>
     <string name="vr_exit">Avsluta</string>
     <!-- The report sheet inside the session -->
