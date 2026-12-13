@@ -147,6 +147,20 @@
             android:inputType="number"
             android:maxLength="2"
             android:defaultValue="" />
+        <EditTextPreference
+            android:key="edit_vr_inpaint_net_short"
+            android:title="@string/title_vr_inpaint_net_short"
+            android:summary="@string/summary_vr_inpaint_net_short"
+            android:inputType="number"
+            android:maxLength="4"
+            android:defaultValue="" />
+        <EditTextPreference
+            android:key="edit_vr_inpaint_net_rate"
+            android:title="@string/title_vr_inpaint_net_rate"
+            android:summary="@string/summary_vr_inpaint_net_rate"
+            android:inputType="number"
+            android:maxLength="4"
+            android:defaultValue="" />
         <ListPreference
             android:key="list_vr_crop"
             android:title="@string/title_vr_crop"

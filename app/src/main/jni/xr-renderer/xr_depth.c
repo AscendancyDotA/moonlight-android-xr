@@ -83,6 +83,9 @@ int initDepthModel(XrCtx* ctx) {
         LOGE("depth stage pbuffer creation failed: %d", eglGetError());
         return 0;
     }
+    // A fourth for the inpaint network's thread. Without it that one hole
+    // fill falls back to the fill, and the rest of the session goes on.
+    netFillInitGl(ctx);
 
     // Slot 0 is what fillSyntheticDepth and depthReadIndex both start on, so
     // the first real upload has to land somewhere else

@@ -14,7 +14,8 @@ TESTS := $(OUT)/test_math $(OUT)/test_depthmap $(OUT)/test_atlas $(OUT)/test_roo
          $(OUT)/test_layout $(OUT)/test_audio $(OUT)/test_rate $(OUT)/test_gate \
          $(OUT)/test_pinch $(OUT)/test_notice $(OUT)/test_glow $(OUT)/test_grade \
          $(OUT)/test_keys $(OUT)/test_controller $(OUT)/test_headaim $(OUT)/test_gamepad \
-         $(OUT)/test_crop $(OUT)/test_boundary $(OUT)/test_stagecost $(OUT)/test_kbplace
+         $(OUT)/test_crop $(OUT)/test_boundary $(OUT)/test_stagecost $(OUT)/test_kbplace \
+         $(OUT)/test_netfill
 
 .PHONY: test clean
 
@@ -138,3 +139,8 @@ $(OUT)/test_audio: test_audio.c check.h $(AUDIO)/xr_audio.c $(AUDIO)/xr_audio.h
 
 clean:
 	rm -rf $(OUT)
+
+# The inpaint network's padding, packing, unpacking and freshness
+$(OUT)/test_netfill: test_netfill.c check.h $(SRC)/xr_netfill.c $(SRC)/xr_netfill.h $(SRC)/xr_shared.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) $(INCLUDES) -o $@ test_netfill.c $(SRC)/xr_netfill.c -lm

@@ -404,6 +404,13 @@ came from [Nightfall](https://github.com/tB0nE/nightfall) (GPLv3), another Moonl
 realtime 3D: exporting ZipDepth's learned upsampling head for the GPU delegate, and smoothing the
 depth map over real time rather than per frame. Both are implemented independently here.
 
+The Inpaint (Netz) hole fill runs iw3's light masked inpainting network `light_inpaint_v1` from
+[nunif](https://github.com/nagadomi/nunif) by nagadomi (MIT), with the weights nunif publishes
+(`iw3_light_inpaint_v1_20250919.pth`), restated in TensorFlow and converted to one resizable
+TensorFlow Lite export by `tools/convert_light_inpaint.py` and committed as an asset. Its licence
+ships in the APK as `assets/licenses/nunif_LICENSE.txt`. The edge dilation and the fast hole fills
+follow iw3 as well.
+
 Virtual surround uses the KEMAR head related transfer function measurements by Bill Gardner and
 Keith Martin, MIT Media Lab, 1994 ("HRTF Measurements of a KEMAR Dummy-Head Microphone", MIT Media
 Lab Perceptual Computing Technical Report #280). The data "is provided free with no restrictions on

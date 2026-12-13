@@ -344,6 +344,8 @@ int initGl(XrCtx* ctx) {
     ctx->holeFillUniform = glGetUniformLocation(ctx->program, "u_holeFill");
     ctx->holeMergeUniform = glGetUniformLocation(ctx->program, "u_holeMerge");
     ctx->inpaintLevelsUniform = glGetUniformLocation(ctx->program, "u_inpaintLevels");
+    ctx->net.captureUniform = glGetUniformLocation(ctx->program, "u_netCapture");
+    ctx->net.fillOnUniform = glGetUniformLocation(ctx->program, "u_netFillOn");
 
     // Sampler units are fixed: color on 0, depth on 1
     glUseProgram(ctx->program);
@@ -351,6 +353,7 @@ int initGl(XrCtx* ctx) {
     glUniform1i(glGetUniformLocation(ctx->program, "u_depth"), 1);
     glUniform1i(glGetUniformLocation(ctx->program, "u_offsets"), 2);
     glUniform1i(glGetUniformLocation(ctx->program, "u_inpaint"), 3);
+    glUniform1i(glGetUniformLocation(ctx->program, "u_netFill"), 4);
     glUniform1f(glGetUniformLocation(ctx->program, "u_showDepth"),
                 ctx->depthDebug ? 1.0f : 0.0f);
 
@@ -657,6 +660,7 @@ void renderVideoFrame(XrCtx* ctx, const float* texMatrix, float separation) {
         }
         glUniform1f(ctx->disparityUniform, disparity);
         glUniform1f(ctx->eyeIndexUniform, (float)eye);
+        netFillBind(ctx, eye, holeFill == HOLE_FILL_NET && eyes == 2);
         glUniform1f(ctx->barTestUniform, ctx->stereoMode == DEPTH_MODE_SHIFTTEST ? 1.0f : 0.0f);
 
         if (ctx->stereoMode == DEPTH_MODE_EYETEST) {
@@ -799,6 +803,14 @@ void renderVideoFrame(XrCtx* ctx, const float* texMatrix, float separation) {
                 LOGW("XR warp: gave up on a GPU timer query that never landed");
             }
         }
+    }
+
+    // The inpaint network's capture, when its thread has asked for one: an
+    // eye's warp at the network's size, drawn with the warp's program and
+    // textures still set up from the eyes. After the query has closed, since
+    // it ends in a readback, like the letterbox detection below.
+    if (holeFill == HOLE_FILL_NET && eyes == 2) {
+        netFillCapture(ctx, separation);
     }
 
     // Letterbox detection, once every so many frames the colour sample ran, so

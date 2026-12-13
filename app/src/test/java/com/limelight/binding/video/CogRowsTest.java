@@ -69,12 +69,15 @@ public class CogRowsTest {
     }
 
     @Test
-    public void theThreeDTabHasEightRowsOverItsReset() {
-        assertEquals(8, COG_ROW3D_COUNT);
+    public void theThreeDTabHasNineRowsOverItsReset() {
+        assertEquals(9, COG_ROW3D_COUNT);
         assertEquals(6, COG_ROW3D_RATE);
         assertEquals(7, COG_ROW3D_HOLES);
+        assertEquals(8, COG_ROW3D_NET);
         assertEquals(26, SETTING_DEPTH_RATE);
         assertEquals(27, SETTING_HOLE_FILL);
+        assertEquals(28, SETTING_NET_FILL);
+        assertEquals(4, HOLE_FILL_COUNT);
         assertTrue(XrPanels.cogRowV(COG_TAB_3D, 0) - COG_3D_ROW_HALF >= COG_TAB_BAR_B - 1e-6f);
         for (int row = 1; row < COG_ROW3D_COUNT; row++) {
             float gap = XrPanels.cogRowV(COG_TAB_3D, row) - XrPanels.cogRowV(COG_TAB_3D, row - 1);

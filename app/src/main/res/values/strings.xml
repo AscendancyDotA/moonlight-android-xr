@@ -565,7 +565,11 @@
     <string name="title_vr_depth_short">3D detail, any short side</string>
     <string name="summary_vr_depth_short">Type any short side from 32 to 1440 (rounded to 32) for the depth model\'s input, which wins over the list above while it is set; leave it empty to use the list. The input keeps the picture\'s shape. Large sides make fewer depth maps a second and may crash the app; a size that did is remembered and warned about, never refused.</string>
     <string name="title_vr_hole_fill">3D edge holes</string>
-    <string name="summary_vr_hole_fill">What fills the gap the 3D opens beside a near edge. Fill carries the background across it, Inpaint diffuses the background in from a layer made at its own size and rate. Also on the 3D tab.</string>
+    <string name="summary_vr_hole_fill">What fills the gap the 3D opens beside a near edge. Fill carries the background across it, Inpaint diffuses the background in from a layer made at its own size and rate, Inpaint (Netz) runs iw3\'s inpainting network on each eye at its own size and rate and uses Fill wherever its result is missing or old. Also on the 3D tab.</string>
+    <string name="title_vr_inpaint_net_short">Inpaint (Netz), short side</string>
+    <string name="summary_vr_inpaint_net_short">Any short side from 32 to 1440 for iw3\'s inpainting network; it keeps the picture\'s shape and is padded to multiples of 64 for the network. Sizes that have not run here are only warned about. Empty is 256.</string>
+    <string name="title_vr_inpaint_net_rate">Inpaint (Netz), eye pairs a second</string>
+    <string name="summary_vr_inpaint_net_rate">How often the network fills both eyes again, any number from 1 to 1000 a second (it runs as often as it can); empty or 0 is once with every depth map</string>
     <string name="title_vr_hole_merge">Merge the fill softly</string>
     <string name="summary_vr_hole_merge">Blend the fill into the picture by how far each pixel is stretched, the way iw3\'s multi layer warp blends, and mirror the background instead of repeating its edge</string>
     <string name="title_vr_edge_dilation">3D edge dilation</string>
@@ -575,6 +579,8 @@
     <string name="title_vr_inpaint_rate">Inpaint layer, layers a second</string>
     <string name="summary_vr_inpaint_rate">How often the inpaint layer is made again, 1 to 90 a second; empty or 0 is once with every depth map</string>
     <string name="vr_panel_holes">Edge holes</string>
+    <string name="vr_panel_inpaint_net">Inpaint net</string>
+    <string name="vr_panel_net_with_depth">Depth</string>
     <string name="summary_vr_depth_detail">The short side of the picture as the ZipDepth model looks at it; the long side follows the picture\'s own shape, like iw3. More detail costs the GPU more time per depth map. Auto starts at 288 and moves between 224 and 384 to hold the depth maps a second set below. 448 and 512 are experimental. XR2 Gen 2 headsets only.</string>
     <string name="title_vr_crop">Picture crop</string>
     <string name="summary_vr_crop">Shows only part of the stream, and runs the 3D on that part alone. Auto finds black bars around the picture, 4:3 and Cinema cut a fixed shape, Custom uses the four edges below.</string>

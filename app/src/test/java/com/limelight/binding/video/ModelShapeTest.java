@@ -49,4 +49,21 @@ public class ModelShapeTest {
         assertEquals(384, c.duplicate().order(ByteOrder.LITTLE_ENDIAN).getInt(8));
         assertEquals(672, c.duplicate().order(ByteOrder.LITTLE_ENDIAN).getInt(12));
     }
+
+    @Test
+    public void anyRunIsRewrittenWholeAndOthersAreLeft() {
+        ByteBuffer b = ints(16, 1, 5, 11, 49152, 4, 1, 5, 11, 49152, 4, 1, 5, 11, 7);
+        assertEquals(1, ModelShape.rewriteRuns(b, new int[] { 4, 1, 5, 11, 49152 },
+                new int[] { 4, 1, 4, 7, 49152 }));
+        ByteBuffer le = b.duplicate().order(ByteOrder.LITTLE_ENDIAN);
+        assertEquals(5, le.getInt(2 * 4));
+        assertEquals(4, le.getInt(7 * 4));
+        assertEquals(7, le.getInt(8 * 4));
+        assertEquals(5, le.getInt(12 * 4));
+        // Four channels for the inpaint network's input
+        ByteBuffer c = ints(4, 1, 320, 704, 4, 4, 1, 320, 704, 3);
+        assertEquals(1, ModelShape.setInputSize(c, 320, 704, 256, 448, 4));
+        assertEquals(448, c.duplicate().order(ByteOrder.LITTLE_ENDIAN).getInt(12));
+        assertEquals(704, c.duplicate().order(ByteOrder.LITTLE_ENDIAN).getInt(32));
+    }
 }

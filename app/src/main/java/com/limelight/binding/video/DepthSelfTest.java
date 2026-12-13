@@ -46,6 +46,7 @@ public final class DepthSelfTest {
                 }
                 if (!gen1) {
                     runResizes(app);
+                    runInpaintNet(app);
                 }
             }
         };
@@ -106,6 +107,58 @@ public final class DepthSelfTest {
     // The resizable ZipDepth moved through input sizes on one source, the way
     // a session moves it: what each move takes, kernel compile or cache read
     // and one warmup run included, and what a map then takes
+    // iw3's inpainting network at padded sizes of both shapes and a tiny one,
+    // each built on the GPU (or the CPU, said) and run on a synthetic eye with
+    // a band of holes
+    static final DepthSize[] NET_SIZES = {
+        new DepthSize(448, 256), new DepthSize(384, 256), new DepthSize(704, 384),
+        new DepthSize(512, 384), new DepthSize(896, 512), new DepthSize(64, 64),
+    };
+
+    private static void runInpaintNet(Context context) {
+        InpaintNetSource source = new InpaintNetSource(context);
+        try {
+            for (DepthSize size : NET_SIZES) {
+                if (!source.ensure(size)) {
+                    FileLog.event("inpaint net selftest: would not load at " + size);
+                    continue;
+                }
+                FloatBuffer in = source.input().duplicate().order(ByteOrder.nativeOrder())
+                        .asFloatBuffer();
+                for (int y = 0; y < size.height; y++) {
+                    for (int x = 0; x < size.width; x++) {
+                        int i = (y * size.width + x) * 4;
+                        in.put(i, (x % 32) / 32.0f);
+                        in.put(i + 1, (y % 16) / 16.0f);
+                        in.put(i + 2, 0.5f);
+                        in.put(i + 3, Math.abs(x - size.width / 2) < 6 ? 1.0f : 0.0f);
+                    }
+                }
+                float total = 0.0f;
+                int runs = 0;
+                for (int r = 0; r < 6; r++) {
+                    if (!source.run()) {
+                        break;
+                    }
+                    if (r > 0) {
+                        total += source.lastRunMs();
+                        runs++;
+                    }
+                }
+                FloatBuffer out = source.output().duplicate().order(ByteOrder.nativeOrder())
+                        .asFloatBuffer();
+                int mid = ((size.height / 2) * size.width + size.width / 2) * 4;
+                FileLog.event(String.format(Locale.US,
+                        "inpaint net selftest: %s on %s, load %d ms, run avg %.1f ms over %d,"
+                                + " hole centre %.3f %.3f %.3f mask %.2f", size,
+                        source.runtimeLabel(), source.loadMs(), runs > 0 ? total / runs : -1.0f,
+                        runs, out.get(mid), out.get(mid + 1), out.get(mid + 2), out.get(mid + 3)));
+            }
+        } finally {
+            source.release();
+        }
+    }
+
     static final DepthSize[] RESIZES = {
         new DepthSize(512, 288), new DepthSize(672, 384), new DepthSize(512, 384),
         new DepthSize(384, 384), new DepthSize(896, 384), new DepthSize(800, 448),

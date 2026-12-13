@@ -38,6 +38,7 @@
 #include "xr_math.h"
 #include "xr_shared.h"
 #include "xr_depthmap.h"
+#include "xr_netfill.h"
 #include "xr_boundary.h"
 #include "xr_crop.h"
 #include "xr_kbplace.h"
@@ -485,6 +486,58 @@ typedef struct XrCompositionLayerSettingsFB {
 // 256 square map, and scaled with the map on each axis.
 #define DEPTH_LOWPASS_RADIUS 11
 
+// The inpaint network's hand off between the frame loop and its thread, and
+// the fills it leaves for the warp. NET_STATE_ under the lock.
+#define NET_STATE_IDLE 0
+#define NET_STATE_REQUESTED 1
+#define NET_STATE_CAPTURED 2
+#define NET_STATE_TAKING 3
+typedef struct {
+    pthread_mutex_t lock;
+    pthread_cond_t cond;
+    int state;
+    // What the thread asked for, and what the frame loop drew for it
+    int reqEye;
+    int reqShort;
+    int capEye;
+    int capW;
+    int capH;
+    int64_t capNs;
+    GLsync capFence;
+    int64_t takenNs;
+    // The frame loop's target and the readback's buffer
+    GLuint capTex;
+    GLuint capFbo;
+    int capTexW;
+    int capTexH;
+    GLuint pbo;
+    size_t pboBytes;
+    // The thread's own context in the share group
+    EGLContext context;
+    EGLSurface pbuffer;
+    // Two fills an eye, written by the thread into the one not shown, then
+    // published; each with the fence of its upload, which the frame loop
+    // waits on and deletes the first time it reads it
+    GLuint tex[2][2];
+    int texW[2][2];
+    int texH[2][2];
+    int64_t madeNs[2][2];
+    atomic_uintptr_t fence[2][2];
+    atomic_int pub[2];
+    unsigned char* upload;
+    size_t uploadBytes;
+    // Set by Java: the short side asked for and how old a fill may be shown
+    atomic_int shortSide;
+    _Atomic int64_t staleNs;
+    // The network row's cell in force, NET_CELL_ or -1
+    atomic_int cell;
+    // Frames that read a fresh fill and frames that fell back, since asked
+    atomic_int framesFresh;
+    atomic_int framesStale;
+    GLint captureUniform;
+    GLint fillOnUniform;
+} NetFill;
+
 typedef struct {
     JavaVM* vm;
     jobject activity;
@@ -717,6 +770,12 @@ typedef struct {
     int64_t inpaintLastNs;
     int inpaintLastSlot;
     int inpaintRuns;
+    // iw3's inpainting network, HOLE_FILL_NET: its thread asks for an eye,
+    // the frame loop draws that eye's warp small with the holes marked in
+    // alpha and queues a readback, the thread packs it, runs the network and
+    // uploads the result into one of the eye's two fill textures, which the
+    // warp reads in the holes while it is fresh. See xr_netfill_gl.c.
+    NetFill net;
     // The edge fixes, on apart from the cubic read unless a debug property
     // says otherwise. Pixels for the fade, 0 or 1 for the rest.
     int srcInsetOn;
@@ -1847,6 +1906,13 @@ void renderVideoFrame(XrCtx* ctx, const float* texMatrix, float separation);
 
 // xr_depth.c: the depth model staging and the stage thread's uploads
 int initDepthModel(XrCtx* ctx);
+
+// xr_netfill_gl.c: the inpaint network's captures and fills
+void netFillInit(XrCtx* ctx);
+int netFillInitGl(XrCtx* ctx);
+void netFillDestroy(XrCtx* ctx);
+void netFillCapture(XrCtx* ctx, float separation);
+void netFillBind(XrCtx* ctx, int eye, int on);
 float pictureAspect(XrCtx* ctx);
 void croppedTexMatrix(XrCtx* ctx, const float in[16], float out[16]);
 void waitForDepthSlot(XrCtx* ctx);

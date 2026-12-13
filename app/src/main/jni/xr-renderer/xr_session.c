@@ -788,6 +788,7 @@ static void destroyCtx(JNIEnv* env, XrCtx* ctx) {
     }
     glDeleteBuffers(DEPTH_PAIRS, ctx->depthPbos);
     glDeleteBuffers(1, &ctx->ambiDetectPbo);
+    netFillDestroy(ctx);
     for (int i = 0; i < DEPTH_PAIRS; i++) {
         free(ctx->modelInput[i]);
         free(ctx->modelOutput[i]);
@@ -1021,6 +1022,7 @@ Java_com_limelight_binding_video_XrRenderer_nativeInit(JNIEnv* env, jobject thiz
     ctx->splashWedgesShown = -1;
     atomic_init(&ctx->depthMapsStaged, 0);
     atomic_init(&ctx->depthGaveUp, 0);
+    netFillInit(ctx);
     // Nothing said yet, and kind 0 is a real one
     noticeInit(&ctx->notices);
     ctx->toastDrawnKind = -1;

@@ -266,7 +266,7 @@ float cogCellHalf(int tab) {
 // thumbs are a little smaller and two at the same place on neighbouring rows
 // stay apart. The display tab has only the one.
 float cogThumbSize(int tab) {
-    return tab == COG_TAB_SCREEN ? 0.075f : tab == COG_TAB_3D ? 0.08f : 0.085f;
+    return tab == COG_TAB_SCREEN ? 0.075f : tab == COG_TAB_3D ? 0.072f : 0.085f;
 }
 
 int cogTrackPart(float pu) {

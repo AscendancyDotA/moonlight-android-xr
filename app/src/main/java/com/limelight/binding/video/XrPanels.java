@@ -225,6 +225,8 @@ final class XrPanels {
     private final String[] detailCells;
     private final String holesRow;
     private final String[] holesCells;
+    private final String netRow;
+    private final String[] netCells;
     private final String cropRow;
     private final String[] cropCells;
     private final String rateRow;
@@ -260,6 +262,8 @@ final class XrPanels {
         detailCells = DepthDetail.cellWords(context.getString(R.string.vr_panel_auto));
         holesRow = context.getString(COG_HOLES_ROW);
         holesCells = HoleFill.cellWords(context.getString(R.string.vr_panel_off));
+        netRow = context.getString(R.string.vr_panel_inpaint_net);
+        netCells = InpaintNet.cellWords(context.getString(R.string.vr_panel_net_with_depth));
         cropRow = context.getString(COG_CROP_ROW);
         cropCells = words(COG_CROP_CELLS);
         rateRow = context.getString(COG_RATE_ROW);
@@ -1204,10 +1208,10 @@ final class XrPanels {
                 caption.setTextSize(15.0f);
                 caption.setTextAlign(Paint.Align.CENTER);
                 caption.setColor(stereoOk ? 0xA0FFB74D : 0x30FFB74D);
-                // Just above the next row's hit band, which starts 0.055 down
+                // Just above the next row's hit band, which starts 0.04 down
                 // now the rows sit closer together
                 canvas.drawText(context.getString(R.string.vr_panel_harder_on_eyes),
-                        (markX + trackR) * 0.5f, y + 0.04f * COG_TEX_H, caption);
+                        (markX + trackR) * 0.5f, y + 0.035f * COG_TEX_H, caption);
             }
             else {
                 track.setColor(stereoOk ? 0x66FFFFFF : 0x30FFFFFF);
@@ -1250,6 +1254,12 @@ final class XrPanels {
         canvas.drawText(holesRow, 0.06f * COG_TEX_W,
                 holesY - (text.ascent() + text.descent()) * 0.5f, text);
         drawCogCells(canvas, holesCells, holesY, rateOk, cellHalf);
+        // The network's short side and rate, stepped live
+        float netY = cogRowV(COG_TAB_3D, COG_ROW3D_NET) * COG_TEX_H;
+        text.setColor(rateOk ? Color.WHITE : 0x30FFFFFF);
+        canvas.drawText(netRow, 0.06f * COG_TEX_W,
+                netY - (text.ascent() + text.descent()) * 0.5f, text);
+        drawCogCells(canvas, netCells, netY, rateOk, cellHalf);
         text.setColor(Color.WHITE);
 
         // A way back from a pair of values that turned out to be unwatchable

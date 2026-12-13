@@ -9,7 +9,9 @@ import java.util.Locale;
  * the warp opens beside a near edge, Off, Fill (the background's edge carried
  * across, iw3's forward fill) or Inpaint (iw3's light masked inpainting done
  * as a background layer the frame diffuses into under near edges, at its own
- * size and rate), whether the fill is merged in by a soft per pixel weight
+ * size and rate) or Inpaint (Netz) (iw3's light masked inpainting network
+ * itself, run per eye at its own size and rate, see InpaintNet), whether the
+ * fill is merged in by a soft per pixel weight
  * the way iw3's multi layer backward warp blends its layers, and iw3's edge
  * dilation of the depth map. Values and words only; the renderer does the
  * work.
@@ -19,9 +21,12 @@ public final class HoleFill {
     public static final int OFF = HOLE_FILL_OFF;
     public static final int FILL = HOLE_FILL_FILL;
     public static final int INPAINT = HOLE_FILL_INPAINT;
+    public static final int NET = HOLE_FILL_NET;
 
-    private static final String[] VALUES = { "off", "fill", "inpaint" };
-    private static final String[] NAMES = { "Off", "Fill", "Inpaint" };
+    private static final String[] VALUES = { "off", "fill", "inpaint", "inpaint_net" };
+    private static final String[] NAMES = { "Off", "Fill", "Inpaint", "Inpaint (Netz)" };
+    // The 3D tab's cell for the network, short enough for four cells a row
+    static final String NET_CELL = "Netz";
 
     public static final int DILATION_DEFAULT = EDGE_DILATION_DEFAULT;
     public static final int DILATION_MAX = EDGE_DILATION_MAX;
@@ -52,7 +57,7 @@ public final class HoleFill {
 
     /** The 3D tab's words for its hole row, in HOLE_FILL_ order. */
     public static String[] cellWords(String off) {
-        return new String[] { off, NAMES[FILL], NAMES[INPAINT] };
+        return new String[] { off, NAMES[FILL], NAMES[INPAINT], NET_CELL };
     }
 
     public static int clampDilation(int n) {

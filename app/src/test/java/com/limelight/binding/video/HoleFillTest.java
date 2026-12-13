@@ -17,6 +17,11 @@ public class HoleFillTest {
         assertEquals(HoleFill.INPAINT, HoleFill.parse("junk"));
         assertEquals(XrShared.HOLE_FILL_COUNT, HoleFill.cellWords("Off").length);
         assertEquals("Inpaint", HoleFill.cellWords("Off")[HoleFill.INPAINT]);
+        // The network is the fourth, stored as inpaint_net
+        assertEquals(3, HoleFill.NET);
+        assertEquals(HoleFill.NET, HoleFill.parse("inpaint_net"));
+        assertEquals("Inpaint (Netz)", HoleFill.name(HoleFill.NET));
+        assertEquals("Netz", HoleFill.cellWords("Off")[HoleFill.NET]);
     }
 
     @Test

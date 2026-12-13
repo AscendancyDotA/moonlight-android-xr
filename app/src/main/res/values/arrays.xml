@@ -257,11 +257,13 @@
         <item>Off</item>
         <item>Fill (carry the background across)</item>
         <item>Inpaint (diffuse the background in)</item>
+        <item>Inpaint (Netz): iw3\'s inpainting network</item>
     </string-array>
     <string-array name="vr_hole_fill_values" translatable="false">
         <item>off</item>
         <item>fill</item>
         <item>inpaint</item>
+        <item>inpaint_net</item>
     </string-array>
     <string-array name="vr_edge_dilation_names">
         <item>0 (off)</item>

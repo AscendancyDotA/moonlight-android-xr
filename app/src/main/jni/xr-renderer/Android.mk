@@ -28,6 +28,8 @@ LOCAL_SRC_FILES := xr_log.c \
                    xr_display.c \
                    xr_gl.c \
                    xr_depth.c \
+                   xr_netfill.c \
+                   xr_netfill_gl.c \
                    xr_ambilight.c \
                    xr_room.c \
                    xr_model.c \

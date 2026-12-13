@@ -67,11 +67,26 @@
 
 // What fills the gaps the warp opens beside a near edge: nothing, the
 // background's last row of pixels carried across like iw3's forward fill,
-// or the background layer the inpaint pass diffuses in under the edges
+// the background layer the inpaint pass diffuses in under the edges, or
+// iw3's light masked inpainting network run on each eye's warp at its own
+// size and rate, with the fill carried where its result is missing or stale
 #define HOLE_FILL_OFF 0
 #define HOLE_FILL_FILL 1
 #define HOLE_FILL_INPAINT 2
-#define HOLE_FILL_COUNT 3
+#define HOLE_FILL_NET 3
+#define HOLE_FILL_COUNT 4
+// The network's input: a short side like the inpaint layer's, any multiple of
+// DEPTH_SHORT_STEP from DEPTH_SHORT_MIN to DEPTH_SHORT_MAX, the picture's
+// shape, padded to multiples of NET_FILL_MOD with the edge repeated for the
+// network, and its rate in eye pairs a second, 0 for one pair with every
+// depth map
+#define NET_FILL_SHORT_DEFAULT 256
+#define NET_FILL_MOD 64
+#define NET_FILL_RATE_DEPTH 0
+#define NET_FILL_RATE_MAX 1000
+// Where the warp's stretch marks a pixel as a hole for the network, the
+// same threshold the fills start at
+#define NET_FILL_HOLE_STRETCH 1.6f
 // The inpaint layer's short side, any multiple of DEPTH_SHORT_STEP from
 // DEPTH_SHORT_MIN to DEPTH_SHORT_MAX, and its rate in layers a second, 0 for
 // one with every depth map
@@ -351,6 +366,8 @@
 #define SETTING_DEPTH_RATE 26
 // The hole fill row's cell, HOLE_FILL_ order
 #define SETTING_HOLE_FILL 27
+// The inpaint network row's cell, NET_CELL_ order
+#define SETTING_NET_FILL 28
 
 // The lanes the Room tab's rows move along, in the units the preferences
 // hold. Brightness is the room's own in hundredths of the room as baked, from
@@ -569,14 +586,24 @@
 #define COG_ROW3D_RATE 6
 // What fills the gaps beside near edges, HOLE_FILL_ order, live
 #define COG_ROW3D_HOLES 7
-#define COG_ROW3D_COUNT 8
-// Eight rows over the reset button, so they sit closer than the other tabs'
+// The inpaint network's short side and rate, stepped live, NET_CELL_ order
+#define COG_ROW3D_NET 8
+#define COG_ROW3D_COUNT 9
+// Nine rows over the reset button, so they sit closer than the other tabs'
 // with shallower cells, like the screen tab's. The last row's band ends at
-// 0.8295, clear of the reset button and the hint above it.
-#define COG_3D_ROW_V0 0.205f
-#define COG_3D_ROW_STEP 0.0835f
-#define COG_3D_ROW_HALF 0.04f
-#define COG_3D_CELL_HALF 0.034f
+// 0.8355, clear of the reset button and the hint above it.
+#define COG_3D_ROW_V0 0.196f
+#define COG_3D_ROW_STEP 0.0755f
+#define COG_3D_ROW_HALF 0.0355f
+#define COG_3D_CELL_HALF 0.03f
+// The inpaint network row's cells: its short side down and up a step, its
+// rate back to one pair with every depth map, and its rate down and up
+#define NET_CELL_SIDE_DOWN 0
+#define NET_CELL_SIDE_UP 1
+#define NET_CELL_RATE_DEPTH 2
+#define NET_CELL_RATE_DOWN 3
+#define NET_CELL_RATE_UP 4
+#define NET_CELLS 5
 // The rate row's cells: Auto, then DEPTH_RATE_CELL0 maps a second and up by
 // DEPTH_RATE_CELL_STEP a cell
 #define DEPTH_RATE_CELLS 6

@@ -66,6 +66,12 @@ const char* const FRAGMENT_SRC =
     "uniform float u_holeMerge;\n"
     "uniform sampler2D u_inpaint;\n"
     "uniform int u_inpaintLevels;\n"
+    // The inpaint network's fill for this eye and whether it is fresh, and
+    // the network's capture: this eye's warp with no fill and the holes in
+    // alpha, see xr_netfill_gl.c
+    "uniform sampler2D u_netFill;\n"
+    "uniform float u_netFillOn;\n"
+    "uniform float u_netCapture;\n"
     GRADE_GLSL
     "out vec4 fragColor;\n"
     // The depth here is a quarter of the frame wide, so a texel of it spans
@@ -136,6 +142,7 @@ const char* const FRAGMENT_SRC =
     "    }\n"
     "    vec2 tc = v_plain;\n"
     "    vec4 holeMix = vec4(0.0);\n"
+    "    float netHole = 0.0;\n"
     // A pixel near a side edge whose shift points outward has nothing in the
     // frame to read, and the clamp below hands it the edge column, so that
     // column gets smeared across the width of the shift. Letting the shift die
@@ -180,7 +187,8 @@ const char* const FRAGMENT_SRC =
     // how much of the fill replaces it, at a threshold or, merged, by a soft
     // weight as iw3's multi layer backward warp blends its layers.
     "        float stretch = 1.0 + disp * (lastDp - lastDm) / (2.0 * h);\n"
-    "        if (u_holeFill > 0 && stretch > 1.6) {\n"
+    "        netHole = step(1.6, stretch);\n"
+    "        if (u_holeFill > 0 && stretch > 1.6 && u_netCapture < 0.5) {\n"
     "            float hw = u_holeMerge > 0.5 ? smoothstep(1.6, 3.0, stretch)\n"
     "                                          : step(2.2, stretch);\n"
     // The background is the far side of the edge, the lower inverse depth.
@@ -215,6 +223,13 @@ const char* const FRAGMENT_SRC =
     "                fx = clamp(fx, max(u_srcInset, 0.0), 1.0 - max(u_srcInset, 0.0));\n"
     "                fill = texture(u_texture,\n"
     "                        (u_texmatrix * vec4(fx, v_plain.y, 0.0, 1.0)).xy).rgb;\n"
+    // The network's fill where it is fresh and covers this hole, which its
+    // soft mask says; the left eye's ran mirrored
+    "                if (u_holeFill == 3 && u_netFillOn > 0.5) {\n"
+    "                    vec4 net = texture(u_netFill, vec2(u_eyeIndex < 0.5 ? 1.0 - v_plain.x\n"
+    "                                                                    : v_plain.x, v_plain.y));\n"
+    "                    fill = mix(fill, net.rgb, smoothstep(0.05, 0.5, net.a));\n"
+    "                }\n"
     "            }\n"
     "            holeMix = vec4(fill, hw);\n"
     "        }\n"
@@ -233,6 +248,10 @@ const char* const FRAGMENT_SRC =
     // sample stays on the picture whatever the shift did.
     "    tc.x = clamp(tc.x, u_srcInset, 1.0 - u_srcInset);\n"
     "    fragColor = texture(u_texture, (u_texmatrix * vec4(tc, 0.0, 1.0)).xy);\n"
+    "    if (u_netCapture > 0.5) {\n"
+    "        fragColor = vec4(fragColor.rgb, netHole);\n"
+    "        return;\n"
+    "    }\n"
     "    fragColor.rgb = mix(fragColor.rgb, holeMix.rgb, holeMix.a);\n"
     // On the colour alone, after the shift, so where things sit in each eye
     // is the same graded or not

@@ -16,6 +16,9 @@ import java.nio.ByteOrder;
  * little endian int32. Every 1 x H x W x 3 of the written size is set,
  * which is the input and the few elementwise tensors right behind it that
  * share its shape; their shapes are worked out again anyway.
+ *
+ * The inpaint network's export names its window grids in a few reshapes as
+ * well, which rewriteRuns sets the same way, see InpaintNet.gridRuns.
  */
 public final class ModelShape {
 
@@ -28,24 +31,43 @@ public final class ModelShape {
      * buffer has to be writable; its position is left alone.
      */
     public static int setInputSize(ByteBuffer model, int fromH, int fromW, int toH, int toW) {
+        return setInputSize(model, fromH, fromW, toH, toW, 3);
+    }
+
+    /** The same for an input of that many channels. */
+    public static int setInputSize(ByteBuffer model, int fromH, int fromW, int toH, int toW,
+                                   int channels) {
+        return rewriteRuns(model, new int[] { 4, 1, fromH, fromW, channels },
+                new int[] { 4, 1, toH, toW, channels });
+    }
+
+    /**
+     * Rewrites every 4 byte aligned int32 run in model that is from into to,
+     * which has to be as long, in place, and says how many there were. The
+     * buffer has to be writable; its position is left alone.
+     */
+    public static int rewriteRuns(ByteBuffer model, int[] from, int[] to) {
+        if (from.length != to.length || from.length == 0) {
+            throw new IllegalArgumentException("runs of different lengths");
+        }
         ByteBuffer b = model.duplicate().order(ByteOrder.LITTLE_ENDIAN);
-        int[] want = { 4, 1, fromH, fromW, 3 };
         int found = 0;
-        int end = b.limit() - want.length * 4;
+        int end = b.limit() - from.length * 4;
         // Flatbuffer vectors are 4 byte aligned
         for (int at = 0; at <= end; at += 4) {
             boolean match = true;
-            for (int i = 0; i < want.length; i++) {
-                if (b.getInt(at + i * 4) != want[i]) {
+            for (int i = 0; i < from.length; i++) {
+                if (b.getInt(at + i * 4) != from[i]) {
                     match = false;
                     break;
                 }
             }
             if (match) {
-                b.putInt(at + 8, toH);
-                b.putInt(at + 12, toW);
+                for (int i = 0; i < to.length; i++) {
+                    b.putInt(at + i * 4, to[i]);
+                }
                 found++;
-                at += want.length * 4 - 4;
+                at += from.length * 4 - 4;
             }
         }
         return found;

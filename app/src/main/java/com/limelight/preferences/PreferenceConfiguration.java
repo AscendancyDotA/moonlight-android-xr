@@ -11,6 +11,7 @@ import com.limelight.FileLog;
 import com.limelight.binding.video.DepthDetail;
 import com.limelight.binding.video.DepthInput;
 import com.limelight.binding.video.HoleFill;
+import com.limelight.binding.video.InpaintNet;
 import com.limelight.binding.video.DepthPresets;
 import com.limelight.binding.video.MidasDepthSource;
 import com.limelight.binding.video.XrCrop;
@@ -95,6 +96,8 @@ public class PreferenceConfiguration {
     public static final String VR_EDGE_DILATION_PREF_STRING = "list_vr_edge_dilation";
     public static final String VR_INPAINT_SHORT_PREF_STRING = "edit_vr_inpaint_short";
     public static final String VR_INPAINT_RATE_PREF_STRING = "edit_vr_inpaint_rate";
+    public static final String VR_INPAINT_NET_SHORT_PREF_STRING = "edit_vr_inpaint_net_short";
+    public static final String VR_INPAINT_NET_RATE_PREF_STRING = "edit_vr_inpaint_net_rate";
     public static final String VR_CROP_PREF_STRING = "list_vr_crop";
     public static final String[] VR_CROP_EDGE_PREF_STRINGS = {
         "seekbar_vr_crop_left", "seekbar_vr_crop_top", "seekbar_vr_crop_right",
@@ -402,6 +405,10 @@ public class PreferenceConfiguration {
     public int vrEdgeDilation;
     public int vrInpaintShort;
     public int vrInpaintRate;
+    // iw3's inpainting network's short side and rate in eye pairs a second,
+    // 0 for one pair with every depth map
+    public int vrInpaintNetShort;
+    public int vrInpaintNetRate;
     public boolean vrDepthRateAuto;
     public boolean vrCaptureInput;
     public int vrCropMode;
@@ -1499,6 +1506,11 @@ public class PreferenceConfiguration {
                 HoleFill.INPAINT_SHORT_DEFAULT_SIDE));
         config.vrInpaintRate = HoleFill.clampRate(HoleFill.parseNumber(
                 prefs.getString(VR_INPAINT_RATE_PREF_STRING, null), HoleFill.RATE_DEPTH));
+        config.vrInpaintNetShort = DepthInput.clampShort(HoleFill.parseNumber(
+                prefs.getString(VR_INPAINT_NET_SHORT_PREF_STRING, null),
+                InpaintNet.SHORT_DEFAULT));
+        config.vrInpaintNetRate = InpaintNet.clampRate(HoleFill.parseNumber(
+                prefs.getString(VR_INPAINT_NET_RATE_PREF_STRING, null), InpaintNet.RATE_DEPTH));
         config.vrCropMode = XrCrop.parse(prefs.getString(VR_CROP_PREF_STRING, DEFAULT_VR_CROP));
         config.vrCropCustom = readCropCustom(prefs);
         config.vrDoffGrace = doffGraceOn(prefs);

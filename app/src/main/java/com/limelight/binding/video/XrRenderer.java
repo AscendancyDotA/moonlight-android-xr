@@ -159,6 +159,26 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
     private int edgeDilation;
     private int inpaintShort;
     private int inpaintRate;
+    // iw3's inpainting network (HOLE_FILL_NET): its thread, started the first
+    // time the fill is chosen in a session with the depth model, its short
+    // side and rate, live from the 3D tab, and what it last did
+    private Thread netThread;
+    private volatile boolean netExit;
+    private volatile int netShort = InpaintNet.SHORT_DEFAULT;
+    private volatile int netRate = InpaintNet.RATE_DEPTH;
+    private volatile DepthSize netSize;
+    private volatile String netRuntime;
+    private volatile float netRunMs;
+    private volatile float netPairsPerSecond;
+    private volatile String netWarning;
+    // Short sides the network ended the app on, the one on trial and its
+    // runs, and the largest that has run here; see InpaintNetGuard
+    private final java.util.Set<Integer> netBroken =
+            java.util.Collections.synchronizedSet(new java.util.TreeSet<Integer>());
+    private final java.util.Set<Integer> netProven = new java.util.HashSet<>();
+    private volatile int netStable;
+    private int netTrialSide = -1;
+    private int netTrialRuns;
     // The rate row: Auto hands the rate to its governor, judged on windows
     // of its own
     private volatile boolean rateAuto;
@@ -687,6 +707,17 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                                        int inpaintShort, int inpaintRate);
     private native float nativeGetDilateMs(long ctx);
     private native int nativeGetInpaintSize(long ctx);
+    // The inpaint network's hand offs, see xr_netfill_gl.c
+    private native boolean nativeBindNetContext(long ctx);
+    private native void nativeUnbindNetContext(long ctx);
+    private native void nativeNetFillSet(long ctx, int shortSide, int rate, long staleNs);
+    private native boolean nativeNetFillRequest(long ctx, int eye, int shortSide);
+    private native void nativeNetFillCancel(long ctx);
+    private native int nativeNetFillWait(long ctx, int timeoutMs);
+    private native int nativeNetFillTake(long ctx, ByteBuffer input, int timeoutMs);
+    private native long nativeNetFillCaptureAgeNs(long ctx);
+    private native boolean nativeNetFillPut(long ctx, ByteBuffer output, int eye, int w, int h);
+    private native int nativeNetFillShown(long ctx);
     // What the app is in the middle of, written to the log by a fatal signal
     // handler should the process die in native code; null for nothing
     static native void nativeSetLastWords(String words);
@@ -805,7 +836,15 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                 FileLog.event("depth edges: dilation " + edgeDilation + ", holes "
                         + HoleFill.name(holeFill) + (holeMerge ? " merged" : "")
                         + ", inpaint short " + inpaintShort + " at "
-                        + HoleFill.rateName(inpaintRate));
+                        + HoleFill.rateName(inpaintRate) + ", inpaint net short "
+                        + prefs.vrInpaintNetShort + " at "
+                        + InpaintNet.rateName(prefs.vrInpaintNetRate));
+                netShort = prefs.vrInpaintNetShort;
+                netRate = prefs.vrInpaintNetRate;
+                readNetGuard(activity.getApplicationContext());
+                netWarning = InpaintNetGuard.warning(netShort, netBroken, netStable);
+                nativeNetFillSet(nativeCtx, netShort, netRate,
+                        InpaintNet.fillStaleNs(netRate, 0, 0));
                 restoreScreenPose();
                 restoreKbPlace();
                 startEnvironment(prefs);
@@ -835,6 +874,9 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                                     +", short side "+detailRunning+", staging reserved for "
                                     +mapSize : ""));
                     startDepthThread(activity, depthSpec, depthRoute);
+                    if (holeFill == HOLE_FILL_NET) {
+                        startNetThread();
+                    }
                 }
 
                 initOk[0] = true;
@@ -850,6 +892,7 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                 // The session is over, so the pad comes out with it
                 unplugPad();
 
+                stopNetThread();
                 stopDepthThread();
                 XrClickSound click;
                 synchronized (clickLock) {
@@ -2602,6 +2645,16 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                             HoleFill.value(fill))
                     .apply();
             FileLog.event("hole fill " + HoleFill.name(fill) + " saved");
+            if (fill == HOLE_FILL_NET) {
+                if (prefConfig != null && prefConfig.vrDepthMode == DEPTH_MODE_MODEL) {
+                    startNetThread();
+                }
+                showNotice("Inpaint net " + netShort + " short at " + InpaintNet.rateName(netRate),
+                        netWarning != null ? netWarning + ", running it anyway" : null);
+            }
+        }
+        else if (setting == SETTING_NET_FILL) {
+            setNetCell(value);
         }
         else if (setting == SETTING_CROP_MODE) {
             int mode = value >= 0 && value < CROP_MODE_COUNT ? value : XrCrop.OFF;
@@ -2920,6 +2973,295 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
     }
 
     /**
+     * Starts the inpaint network's thread, once a session, the first time the
+     * network is the hole fill with the depth model running. It binds a
+     * context of its own in the share group, idles while another fill is
+     * chosen or the 3D is off, and ends with the session. Frame loop or the
+     * session's start.
+     */
+    private void startNetThread() {
+        if (netThread != null || nativeCtx == 0 || prefsContext == null) {
+            return;
+        }
+        final Context app = prefsContext;
+        netExit = false;
+        netThread = new Thread() {
+            @Override
+            public void run() {
+                if (!nativeBindNetContext(nativeCtx)) {
+                    LimeLog.severe("Inpaint net context would not bind, the fill stands in for it");
+                    netRuntime = "no context, fill instead";
+                    return;
+                }
+                InpaintNetSource source = new InpaintNetSource(app);
+                try {
+                    runNet(source);
+                } finally {
+                    nativeNetFillCancel(nativeCtx);
+                    source.release();
+                    // A session that ends on its own is no crash
+                    clearNetTrial();
+                    nativeUnbindNetContext(nativeCtx);
+                }
+            }
+        };
+        netThread.setName("Video - XR Inpaint net");
+        netThread.start();
+        FileLog.event("inpaint net thread started, short " + netShort + " at "
+                + InpaintNet.rateName(netRate));
+    }
+
+    /** Ends the network's thread and waits it out, a run included. Frame loop's thread. */
+    private void stopNetThread() {
+        Thread thread = netThread;
+        if (thread == null) {
+            return;
+        }
+        netExit = true;
+        boolean interrupted = false;
+        while (thread.isAlive()) {
+            try {
+                thread.join();
+            } catch (InterruptedException e) {
+                interrupted = true;
+            }
+        }
+        if (interrupted) {
+            Thread.currentThread().interrupt();
+        }
+        netThread = null;
+    }
+
+    private static void sleepMs(long ms) {
+        try {
+            Thread.sleep(Math.max(1, ms));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /**
+     * The network's loop: an eye at a time when the schedule says, asked of
+     * the frame loop, which draws it on its next frame; a capture older than
+     * InpaintNet.JOB_STALE_NS by the time it is taken (a size being built,
+     * say) is dropped and asked for again. A new size is said in the log and
+     * the native last words before it is built and run.
+     */
+    private void runNet(InpaintNetSource source) {
+        InpaintNet.Schedule schedule = new InpaintNet.Schedule(netRate);
+        long windowStart = System.nanoTime();
+        int windowPairs = 0;
+        long windowRunNs = 0;
+        int windowRuns = 0;
+        while (!netExit) {
+            if (holeFill != HOLE_FILL_NET || !stereoLive) {
+                nativeNetFillCancel(nativeCtx);
+                schedule.reset();
+                if (source.size() != null) {
+                    source.release();
+                    netSize = null;
+                    netRuntime = null;
+                    clearNetTrial();
+                    FileLog.event("inpaint net idle, its interpreter released");
+                }
+                sleepMs(100);
+                continue;
+            }
+            schedule.setRate(netRate);
+            long now = System.nanoTime();
+            long maps = mapsMade.get();
+            if (!schedule.due(now, maps)) {
+                sleepMs(Math.min(20, schedule.waitNs(now, maps) / 1000000L));
+                continue;
+            }
+            int side = netShort;
+            int eye = schedule.start(now, maps);
+            if (!nativeNetFillRequest(nativeCtx, eye, side)) {
+                nativeNetFillCancel(nativeCtx);
+                schedule.finished(false);
+                continue;
+            }
+            int got = 0;
+            while (got == 0 && !netExit && holeFill == HOLE_FILL_NET && stereoLive) {
+                got = nativeNetFillWait(nativeCtx, 100);
+            }
+            if (got <= 0) {
+                nativeNetFillCancel(nativeCtx);
+                schedule.finished(false);
+                continue;
+            }
+            int capEye = (got >>> 30) & 1;
+            int w = (got >> 15) & 0x7FFF;
+            int h = got & 0x7FFF;
+            DepthSize padded = InpaintNet.paddedSize(w, h);
+            if (!padded.equals(source.size())) {
+                sayBeforeFirstNet(padded, w, h);
+                if (!source.ensure(padded)) {
+                    // Frees the capture for the next ask
+                    nativeNetFillTake(nativeCtx, null, 0);
+                    netSize = null;
+                    netRuntime = "would not load at " + padded + ", fill instead";
+                    schedule.finished(false);
+                    sleepMs(1000);
+                    continue;
+                }
+                netSize = padded;
+            }
+            int taken = nativeNetFillTake(nativeCtx, source.input(), 0);
+            long age = nativeNetFillCaptureAgeNs(nativeCtx);
+            if (taken <= 0 || InpaintNet.staleJob(age)) {
+                schedule.finished(false);
+                continue;
+            }
+            boolean ok = source.run();
+            netRuntime = source.runtimeLabel();
+            if (ok) {
+                ok = nativeNetFillPut(nativeCtx, source.output(), capEye, w, h);
+            }
+            schedule.finished(ok);
+            if (!ok) {
+                sleepMs(200);
+                continue;
+            }
+            netTrialRun(Math.min(w, h));
+            windowRunNs += (long)(source.lastRunMs() * 1e6f);
+            windowRuns++;
+            if (capEye == 1) {
+                windowPairs++;
+            }
+            long t = System.nanoTime();
+            if (t - windowStart >= 2000000000L) {
+                netRunMs = windowRunNs / 1e6f / windowRuns;
+                netPairsPerSecond = windowPairs * 1e9f / (t - windowStart);
+                LimeLog.info(String.format(java.util.Locale.US,
+                        "Inpaint net (%s): %s, %.1f ms a run, %.1f pairs/s of %s, capture age %.0f ms",
+                        source.runtimeLabel(), padded, netRunMs, netPairsPerSecond,
+                        InpaintNet.rateName(netRate), age / 1e6));
+                windowStart = t;
+                windowPairs = 0;
+                windowRuns = 0;
+                windowRunNs = 0;
+            }
+            else if (netRunMs == 0.0f) {
+                netRunMs = source.lastRunMs();
+            }
+            float depthHz = lastMapsPerSecond;
+            nativeNetFillSet(nativeCtx, netShort, netRate, InpaintNet.fillStaleNs(netRate,
+                    (long)(netRunMs * 1e6f), depthHz > 0.0f ? (long)(1e9f / depthHz) : 0));
+        }
+    }
+
+    /**
+     * A cell of the 3D tab's network row: its short side a step down or up,
+     * its rate with the depth, or a step down or up, live and stored for the
+     * next session as the 2d settings' numbers. Frame loop.
+     */
+    private void setNetCell(int cell) {
+        int[] next = InpaintNet.applyCell(cell, netShort, netRate);
+        netShort = next[0];
+        netRate = next[1];
+        if (prefConfig != null) {
+            prefConfig.vrInpaintNetShort = netShort;
+            prefConfig.vrInpaintNetRate = netRate;
+        }
+        PreferenceManager.getDefaultSharedPreferences(prefsContext).edit()
+                .putString(PreferenceConfiguration.VR_INPAINT_NET_SHORT_PREF_STRING,
+                        Integer.toString(netShort))
+                .putString(PreferenceConfiguration.VR_INPAINT_NET_RATE_PREF_STRING,
+                        Integer.toString(netRate))
+                .apply();
+        String warning = InpaintNetGuard.warning(netShort, netBroken, netStable);
+        netWarning = warning;
+        nativeNetFillSet(nativeCtx, netShort, netRate, InpaintNet.fillStaleNs(netRate,
+                (long)(netRunMs * 1e6f), 0));
+        showNotice("Inpaint net " + netShort + " short at " + InpaintNet.rateName(netRate),
+                warning != null ? warning + ", running it anyway" : null);
+        FileLog.event("inpaint net short " + netShort + " at " + InpaintNet.rateName(netRate)
+                + " saved" + (warning != null ? ", " + warning : ""));
+    }
+
+    /** The network's guard at the start of a session, as readDetailGuard. */
+    private void readNetGuard(Context context) {
+        SharedPreferences sp = PreferenceManager.getDefaultSharedPreferences(context);
+        int trial = sp.getInt(InpaintNetGuard.TRIAL_PREF, -1);
+        java.util.Set<Integer> broken = DepthDetailGuard.afterStart(
+                DepthDetailGuard.parse(sp.getString(InpaintNetGuard.BROKEN_PREF, null)), trial);
+        netBroken.clear();
+        netBroken.addAll(broken);
+        netStable = sp.getInt(InpaintNetGuard.STABLE_PREF, 0);
+        if (DepthDetailGuard.isSide(trial)) {
+            sp.edit().remove(InpaintNetGuard.TRIAL_PREF)
+                    .putString(InpaintNetGuard.BROKEN_PREF, DepthDetailGuard.format(broken))
+                    .commit();
+            LimeLog.warning("Inpaint net short side " + trial + " was still on trial when the app"
+                    + " last ended, picking it warns");
+        }
+        if (!broken.isEmpty()) {
+            FileLog.event("inpaint net guard: short sides that ended the app "
+                    + DepthDetailGuard.format(broken) + ", largest that ran " + netStable);
+        }
+    }
+
+    /**
+     * Before the network's first run at a size: its short side on trial,
+     * written at once, and the size to the log synchronously and to the
+     * native last words, so a crash inside the GPU delegate leaves them
+     * behind. The network's thread.
+     */
+    private void sayBeforeFirstNet(DepthSize padded, int w, int h) {
+        int side = Math.min(w, h);
+        String words = String.format(java.util.Locale.US,
+                "inpaint net first run at %s (picture %dx%d, short %d, rate %s), gpu first",
+                padded, w, h, side, InpaintNet.rateName(netRate));
+        Context context = prefsContext;
+        if (DepthDetailGuard.isSide(side) && !netProven.contains(side) && side != netTrialSide
+                && context != null) {
+            netTrialSide = side;
+            netTrialRuns = 0;
+            PreferenceManager.getDefaultSharedPreferences(context).edit()
+                    .putInt(InpaintNetGuard.TRIAL_PREF, side)
+                    .putString(ExitReasons.LAST_WORDS_PREF, words).commit();
+        }
+        FileLog.eventSync(words);
+        nativeSetLastWords(words);
+    }
+
+    // A run at a side; enough of them and it is off trial. The network's thread.
+    private void netTrialRun(int side) {
+        if (side != netTrialSide || ++netTrialRuns < InpaintNetGuard.PROVEN_RUNS) {
+            return;
+        }
+        netProven.add(side);
+        Context context = prefsContext;
+        int stable = DepthDetailGuard.proven(netStable, side);
+        if (stable != netStable && context != null) {
+            netStable = stable;
+            PreferenceManager.getDefaultSharedPreferences(context).edit()
+                    .putInt(InpaintNetGuard.STABLE_PREF, stable).apply();
+        }
+        if (netBroken.remove(side) && context != null) {
+            PreferenceManager.getDefaultSharedPreferences(context).edit()
+                    .putString(InpaintNetGuard.BROKEN_PREF, DepthDetailGuard.format(netBroken))
+                    .apply();
+            FileLog.event("inpaint net short side " + side + " ran "
+                    + InpaintNetGuard.PROVEN_RUNS + " times, off the broken list");
+        }
+        netWarning = InpaintNetGuard.warning(netShort, netBroken, netStable);
+        nativeSetLastWords(null);
+        clearNetTrial();
+    }
+
+    private void clearNetTrial() {
+        Context context = prefsContext;
+        if (netTrialSide < 0 || context == null) {
+            return;
+        }
+        netTrialSide = -1;
+        PreferenceManager.getDefaultSharedPreferences(context).edit()
+                .remove(InpaintNetGuard.TRIAL_PREF).commit();
+    }
+
+    /**
      * Reads the detail guard at the start of a session: a short side still
      * on trial is one the app died running last time, and goes on the broken
      * list, which Auto keeps under and a choice by hand is warned about.
@@ -3195,7 +3537,7 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
 
     private String rendererStats() {
         float warpMs, displayHz, askedHz, dilateMs;
-        int depthTarget, inpaintSize;
+        int depthTarget, inpaintSize, netShown;
         synchronized (nativeLock) {
             if (nativeCtx == 0) {
                 return "";
@@ -3206,6 +3548,7 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
             depthTarget = nativeGetDepthTarget(nativeCtx);
             dilateMs = nativeGetDilateMs(nativeCtx);
             inpaintSize = nativeGetInpaintSize(nativeCtx);
+            netShown = nativeNetFillShown(nativeCtx);
         }
         StringBuilder sb = new StringBuilder();
         if (displayHz > 0.0f) {
@@ -3238,6 +3581,14 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
             }
             sb.append('\n').append(HoleFill.overlayLine(holeFill, holeMerge, edgeDilation,
                     dilateMs, inpaintSize, inpaintRate));
+            if (holeFill == HOLE_FILL_NET) {
+                sb.append('\n').append(InpaintNet.overlayLine(netSize, netRunMs,
+                        netPairsPerSecond, netRate, netRuntime, netShown));
+                String warning = netWarning;
+                if (warning != null) {
+                    sb.append('\n').append("Warning: ").append(warning);
+                }
+            }
         }
         float[] crop = cropNow;
         if (!XrCrop.isNone(crop)) {
