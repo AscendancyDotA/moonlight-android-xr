@@ -536,4 +536,10 @@
     <string name="vr_file_log_off">Выключено</string>
     <string name="vr_file_log_basic">Предупреждения и ошибки</string>
     <string name="vr_file_log_verbose">Подробно</string>
+    <string name="capture_button">Приложение Quest в 3D</string>
+    <string name="capture_unavailable">Захват экрана недоступен на этом устройстве</string>
+    <string name="capture_denied">Захват экрана не разрешён</string>
+    <string name="capture_notification">Захват экрана для 3D</string>
+    <string name="capture_channel">Захват Quest</string>
+    <string name="capture_ended">Захват завершён: %1$s</string>
 </resources>

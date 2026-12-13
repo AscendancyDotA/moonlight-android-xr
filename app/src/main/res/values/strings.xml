@@ -580,4 +580,10 @@
     <string name="vr_panel_crop_4_3" translatable="false">4:3</string>
     <string name="vr_panel_crop_cinema">Cinema</string>
     <string name="vr_panel_crop_custom">Custom</string>
+    <string name="capture_button">Quest app in 3D</string>
+    <string name="capture_unavailable">Screen capture is not available on this device</string>
+    <string name="capture_denied">Screen capture was not allowed</string>
+    <string name="capture_notification">Capturing the screen for 3D</string>
+    <string name="capture_channel">Quest capture</string>
+    <string name="capture_ended">Capture ended: %1$s</string>
 </resources>

@@ -529,4 +529,10 @@
     <string name="vr_file_log_off">Uit</string>
     <string name="vr_file_log_basic">Waarschuwingen en fouten</string>
     <string name="vr_file_log_verbose">Uitgebreid</string>
+    <string name="capture_button">Quest-app in 3D</string>
+    <string name="capture_unavailable">Schermopname is niet beschikbaar op dit apparaat</string>
+    <string name="capture_denied">Schermopname is niet toegestaan</string>
+    <string name="capture_notification">Scherm wordt opgenomen voor 3D</string>
+    <string name="capture_channel">Quest-opname</string>
+    <string name="capture_ended">Opname beëindigd: %1$s</string>
 </resources>

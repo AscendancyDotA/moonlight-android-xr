@@ -542,4 +542,10 @@
     <string name="vr_file_log_off">Desactivado</string>
     <string name="vr_file_log_basic">Advertencias y errores</string>
     <string name="vr_file_log_verbose">Detallado</string>
+    <string name="capture_button">App de Quest en 3D</string>
+    <string name="capture_unavailable">La captura de pantalla no está disponible en este dispositivo</string>
+    <string name="capture_denied">No se permitió la captura de pantalla</string>
+    <string name="capture_notification">Capturando la pantalla para 3D</string>
+    <string name="capture_channel">Captura de Quest</string>
+    <string name="capture_ended">Captura terminada: %1$s</string>
 </resources>

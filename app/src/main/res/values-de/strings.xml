@@ -564,4 +564,10 @@
     <string name="vr_panel_crop">Zuschnitt</string>
     <string name="vr_panel_crop_cinema">Kino</string>
     <string name="vr_panel_crop_custom">Eigen</string>
+    <string name="capture_button">Quest-App in 3D</string>
+    <string name="capture_unavailable">Bildschirmaufnahme ist auf diesem Gerät nicht verfügbar</string>
+    <string name="capture_denied">Bildschirmaufnahme wurde nicht erlaubt</string>
+    <string name="capture_notification">Bildschirm wird für 3D aufgenommen</string>
+    <string name="capture_channel">Quest-Aufnahme</string>
+    <string name="capture_ended">Aufnahme beendet: %1$s</string>
 </resources>

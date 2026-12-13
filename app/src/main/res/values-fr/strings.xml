@@ -536,4 +536,10 @@
     <!-- Keys on the keyboard inside the session, one key wide: Shift one and a half, space four -->
     <string name="vr_exit_question">Quitter le stream ?</string>
     <string name="vr_exit">Quitter</string>
+    <string name="capture_button">Appli Quest en 3D</string>
+    <string name="capture_unavailable">La capture d\'écran est indisponible sur cet appareil</string>
+    <string name="capture_denied">La capture d\'écran a été refusée</string>
+    <string name="capture_notification">Capture de l\'écran pour la 3D</string>
+    <string name="capture_channel">Capture Quest</string>
+    <string name="capture_ended">Capture terminée : %1$s</string>
 </resources>

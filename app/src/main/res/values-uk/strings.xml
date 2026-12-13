@@ -540,4 +540,10 @@
     <string name="vr_file_log_off">Вимкнено</string>
     <string name="vr_file_log_basic">Попередження та помилки</string>
     <string name="vr_file_log_verbose">Докладно</string>
+    <string name="capture_button">Застосунок Quest у 3D</string>
+    <string name="capture_unavailable">Захоплення екрана недоступне на цьому пристрої</string>
+    <string name="capture_denied">Захоплення екрана не дозволено</string>
+    <string name="capture_notification">Захоплення екрана для 3D</string>
+    <string name="capture_channel">Захоплення Quest</string>
+    <string name="capture_ended">Захоплення завершено: %1$s</string>
 </resources>

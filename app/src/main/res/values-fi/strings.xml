@@ -552,4 +552,10 @@
     <string name="vr_file_log_off">Pois</string>
     <string name="vr_file_log_basic">Varoitukset ja virheet</string>
     <string name="vr_file_log_verbose">Yksityiskohtainen</string>
+    <string name="capture_button">Quest-sovellus 3D:nä</string>
+    <string name="capture_unavailable">Näytön kaappaus ei ole käytettävissä tässä laitteessa</string>
+    <string name="capture_denied">Näytön kaappausta ei sallittu</string>
+    <string name="capture_notification">Näyttöä kaapataan 3D:tä varten</string>
+    <string name="capture_channel">Quest-kaappaus</string>
+    <string name="capture_ended">Kaappaus päättyi: %1$s</string>
 </resources>

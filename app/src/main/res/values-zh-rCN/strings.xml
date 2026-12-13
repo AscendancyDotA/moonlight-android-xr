@@ -543,4 +543,10 @@
     <!-- Keys on the keyboard inside the session, one key wide: Shift one and a half, space four -->
     <string name="vr_exit_question">退出串流？</string>
     <string name="vr_exit">退出</string>
+    <string name="capture_button">Quest 应用 3D 显示</string>
+    <string name="capture_unavailable">此设备不支持屏幕捕获</string>
+    <string name="capture_denied">未允许屏幕捕获</string>
+    <string name="capture_notification">正在捕获屏幕以显示 3D</string>
+    <string name="capture_channel">Quest 捕获</string>
+    <string name="capture_ended">捕获已结束：%1$s</string>
 </resources>

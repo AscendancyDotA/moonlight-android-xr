@@ -119,4 +119,19 @@
         android:src="@drawable/ic_add"
         style="?android:attr/borderlessButtonStyle"/>
 
+    <!-- Quest capture: another app or the screen of the headset itself in 3D,
+         no PC needed. Only shown on a headset -->
+    <Button
+        android:id="@+id/captureButton"
+        android:layout_width="70dp"
+        android:layout_height="65dp"
+        android:layout_alignParentStart="true"
+        android:layout_alignParentLeft="true"
+        android:layout_below="@id/manuallyAddPc"
+        android:textSize="11sp"
+        android:padding="2dp"
+        android:text="@string/capture_button"
+        android:visibility="gone"
+        style="?android:attr/borderlessButtonStyle"/>
+
 </RelativeLayout>

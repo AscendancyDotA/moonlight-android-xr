@@ -40,6 +40,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static com.limelight.binding.video.XrShared.*;
@@ -88,6 +89,9 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
     private boolean releaseOnExit;
 
     private final AtomicInteger pendingFrames = new AtomicInteger(0);
+    // Every frame the producer has queued since the start, never reset, for a
+    // source that has no decoder stats of its own to read its rate off
+    private final AtomicLong framesArrived = new AtomicLong();
     private final float[] texMatrix = new float[16];
     private volatile boolean stopping;
     // Set once the session has been focused, which is when a launch is through
@@ -2873,6 +2877,12 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
     @Override
     public void onFrameAvailable(SurfaceTexture st) {
         pendingFrames.incrementAndGet();
+        framesArrived.incrementAndGet();
+    }
+
+    /** Frames queued into the input surface since the start. Any thread. */
+    public long getFramesArrived() {
+        return framesArrived.get();
     }
 
     /**

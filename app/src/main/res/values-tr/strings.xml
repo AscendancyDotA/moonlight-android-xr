@@ -529,4 +529,10 @@
     <string name="vr_file_log_off">Kapalı</string>
     <string name="vr_file_log_basic">Uyarılar ve hatalar</string>
     <string name="vr_file_log_verbose">Ayrıntılı</string>
+    <string name="capture_button">Quest uygulaması 3D</string>
+    <string name="capture_unavailable">Ekran yakalama bu cihazda kullanılamıyor</string>
+    <string name="capture_denied">Ekran yakalamaya izin verilmedi</string>
+    <string name="capture_notification">Ekran 3D için yakalanıyor</string>
+    <string name="capture_channel">Quest yakalama</string>
+    <string name="capture_ended">Yakalama sona erdi: %1$s</string>
 </resources>

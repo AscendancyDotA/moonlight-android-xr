@@ -533,4 +533,10 @@
     <string name="vr_file_log_off">Av</string>
     <string name="vr_file_log_basic">Advarsler og feil</string>
     <string name="vr_file_log_verbose">Detaljert</string>
+    <string name="capture_button">Quest-app i 3D</string>
+    <string name="capture_unavailable">Skjermopptak er ikke tilgjengelig på denne enheten</string>
+    <string name="capture_denied">Skjermopptak ble ikke tillatt</string>
+    <string name="capture_notification">Tar opp skjermen for 3D</string>
+    <string name="capture_channel">Quest-opptak</string>
+    <string name="capture_ended">Opptaket ble avsluttet: %1$s</string>
 </resources>

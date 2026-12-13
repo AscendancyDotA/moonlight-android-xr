@@ -6,6 +6,8 @@ import java.net.UnknownHostException;
 
 import com.limelight.binding.PlatformBinding;
 import com.limelight.binding.crypto.AndroidCryptoProvider;
+import com.limelight.capture.CaptureService;
+import com.limelight.capture.CaptureSource;
 import com.limelight.computers.ComputerManagerListener;
 import com.limelight.computers.ComputerManagerService;
 import com.limelight.grid.PcGridAdapter;
@@ -35,10 +37,14 @@ import com.limelight.utils.WarningDialog;
 import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.Service;
+import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
 import android.content.ServiceConnection;
 import android.content.res.Configuration;
+import android.media.projection.MediaProjectionConfig;
+import android.media.projection.MediaProjectionManager;
 import android.opengl.GLSurfaceView;
 import android.os.Build;
 import android.os.Bundle;
@@ -53,6 +59,7 @@ import android.view.View.OnClickListener;
 import android.widget.AbsListView;
 import android.widget.AdapterView;
 import android.widget.AdapterView.OnItemClickListener;
+import android.widget.Button;
 import android.widget.ImageButton;
 import android.widget.RelativeLayout;
 import android.widget.TextView;
@@ -185,6 +192,20 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
             }
         });
 
+        // Quest capture: the consent dialog first, from this 2d panel where it
+        // can be seen, then the capture service and the VR session
+        Button captureButton = findViewById(R.id.captureButton);
+        if (captureButton != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP
+                && PreferenceConfiguration.isHeadset(this)) {
+            captureButton.setVisibility(View.VISIBLE);
+            captureButton.setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    askForCapture();
+                }
+            });
+        }
+
         // Amazon review didn't like the help button because the wiki was not entirely
         // navigable via the Fire TV remote (though the relevant parts were). Let's hide
         // it on Fire TV.
@@ -230,6 +251,50 @@ public class PcView extends Activity implements AdapterFragmentCallbacks {
             noPcFoundLayout.setVisibility(View.INVISIBLE);
         }
         pcGridAdapter.notifyDataSetChanged();
+    }
+
+    private static final int REQUEST_CAPTURE = 0x3d;
+
+    // The system's consent dialog for a screen capture, offering a single app
+    // as well as the whole screen where Android 14 can
+    private void askForCapture() {
+        MediaProjectionManager mpm =
+                (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+        Intent consent;
+        if (CaptureSource.offersSingleApp(Build.VERSION.SDK_INT)) {
+            consent = mpm.createScreenCaptureIntent(MediaProjectionConfig.createConfigForUserChoice());
+        }
+        else {
+            consent = mpm.createScreenCaptureIntent();
+        }
+        FileLog.event("capture: asking for consent, sdk " + Build.VERSION.SDK_INT
+                + (CaptureSource.offersSingleApp(Build.VERSION.SDK_INT) ? ", single app offered" : ""));
+        try {
+            startActivityForResult(consent, REQUEST_CAPTURE);
+        } catch (ActivityNotFoundException | SecurityException e) {
+            FileLog.event("capture: no consent dialog on this device: " + e);
+            Toast.makeText(this, R.string.capture_unavailable, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_CAPTURE) {
+            return;
+        }
+        if (resultCode != RESULT_OK || data == null) {
+            FileLog.event("capture: consent refused (result " + resultCode + ")");
+            Toast.makeText(this, R.string.capture_denied, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        PreferenceConfiguration prefs = PreferenceConfiguration.readPreferences(this);
+        int[] size = CaptureSource.captureSize(prefs.width, prefs.height);
+        FileLog.event("capture: consent given, starting at " + size[0] + "x" + size[1]);
+        CaptureService.start(this, resultCode, data, size[0], size[1]);
+        startActivity(new Intent(this, CaptureXR.class)
+                .putExtra(CaptureXR.EXTRA_WIDTH, size[0])
+                .putExtra(CaptureXR.EXTRA_HEIGHT, size[1]));
     }
 
     @Override

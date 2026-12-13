@@ -529,4 +529,10 @@
     <string name="vr_file_log_off">Wyłączony</string>
     <string name="vr_file_log_basic">Ostrzeżenia i błędy</string>
     <string name="vr_file_log_verbose">Szczegółowy</string>
+    <string name="capture_button">Aplikacja Quest w 3D</string>
+    <string name="capture_unavailable">Przechwytywanie ekranu jest niedostępne na tym urządzeniu</string>
+    <string name="capture_denied">Nie zezwolono na przechwytywanie ekranu</string>
+    <string name="capture_notification">Przechwytywanie ekranu dla 3D</string>
+    <string name="capture_channel">Przechwytywanie Quest</string>
+    <string name="capture_ended">Przechwytywanie zakończone: %1$s</string>
 </resources>

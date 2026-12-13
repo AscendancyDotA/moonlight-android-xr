@@ -534,4 +534,10 @@
     <string name="vr_file_log_off">Vypnuto</string>
     <string name="vr_file_log_basic">Varování a chyby</string>
     <string name="vr_file_log_verbose">Podrobný</string>
+    <string name="capture_button">Aplikace Quest ve 3D</string>
+    <string name="capture_unavailable">Záznam obrazovky není na tomto zařízení dostupný</string>
+    <string name="capture_denied">Záznam obrazovky nebyl povolen</string>
+    <string name="capture_notification">Zaznamenávání obrazovky pro 3D</string>
+    <string name="capture_channel">Záznam Quest</string>
+    <string name="capture_ended">Záznam skončil: %1$s</string>
 </resources>

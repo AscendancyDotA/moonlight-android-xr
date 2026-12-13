@@ -543,4 +543,10 @@
     <string name="vr_file_log_off">オフ</string>
     <string name="vr_file_log_basic">警告とエラー</string>
     <string name="vr_file_log_verbose">詳細</string>
+    <string name="capture_button">Quest アプリを 3D で</string>
+    <string name="capture_unavailable">この端末では画面キャプチャを使用できません</string>
+    <string name="capture_denied">画面キャプチャが許可されませんでした</string>
+    <string name="capture_notification">3D 用に画面をキャプチャ中</string>
+    <string name="capture_channel">Quest キャプチャ</string>
+    <string name="capture_ended">キャプチャ終了: %1$s</string>
 </resources>

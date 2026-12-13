@@ -544,4 +544,10 @@
     <string name="vr_file_log_off">끔</string>
     <string name="vr_file_log_basic">경고 및 오류</string>
     <string name="vr_file_log_verbose">상세</string>
+    <string name="capture_button">Quest 앱을 3D로</string>
+    <string name="capture_unavailable">이 기기에서는 화면 캡처를 사용할 수 없습니다</string>
+    <string name="capture_denied">화면 캡처가 허용되지 않았습니다</string>
+    <string name="capture_notification">3D용 화면 캡처 중</string>
+    <string name="capture_channel">Quest 캡처</string>
+    <string name="capture_ended">캡처 종료: %1$s</string>
 </resources>
