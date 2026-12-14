@@ -63,14 +63,16 @@ public class PictureTabTest {
     }
 
     @Test
-    public void thePictureTabIsTheFourth() {
-        assertEquals(3, COG_TAB_PICTURE);
+    public void thePictureTabIsTheFifth() {
+        // After the Diorama tab since round 7
+        assertEquals(4, COG_TAB_PICTURE);
         // The About tab comes after it
-        assertEquals(5, COG_TAB_COUNT);
+        assertEquals(6, COG_TAB_COUNT);
         assertEquals(COG_TAB_COUNT, COG_ART_ROOM);
         // Then the room's sheets, the tabs and the fixed Room tab, then the
-        // screen and display tabs for a screen not locked to the head
-        assertEquals(COG_ART_ROOM + COG_TAB_COUNT + 1 + 2, COG_ART_COUNT);
+        // screen and display tabs for a screen not locked to the head, then
+        // the Diorama tab's second page outside a room and in one
+        assertEquals(COG_ART_ROOM + COG_TAB_COUNT + 1 + 2 + 2, COG_ART_COUNT);
         // Its rows sit where the 3D and Room tabs' do, clear of the reset button
         for (int row = 0; row < PICTURE_VALUES; row++) {
             assertEquals(COG_ROW_V0 + row * COG_ROW_STEP, XrPanels.cogRowV(COG_TAB_PICTURE, row),

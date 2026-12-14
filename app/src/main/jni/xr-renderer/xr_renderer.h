@@ -43,6 +43,7 @@
 #include "xr_crop.h"
 #include "xr_kbplace.h"
 #include "xr_diorama.h"
+#include "xr_tune.h"
 
 // XR_META_boundary_visibility arrived in the Khronos headers after the 1.1.49
 // loader this app builds against, so its few definitions are spelled out here
@@ -719,6 +720,18 @@ typedef struct {
     // by the debug knobs.
     int depthTauMs;
     int rangeTauMs;
+    // Round 7: the last map's guide, for which texels moved (depthStillBlend),
+    // whether there is one of this map's size, the stillness that freezes the
+    // map, how many maps it kept back, and the filters' time on the last map.
+    // All the stage thread's.
+    unsigned char* depthGuidePrev;
+    int depthGuidePrevW;
+    int depthGuidePrevH;
+    DepthStill depthStill;
+    long depthFrozenMaps;
+    int depthPublished;
+    float depthFilterMs;
+    float depthMovingShare;
     // Scene cuts, found on the model input before the model runs. A jump
     // starts the per texel average again and a confirmed cut the range, at
     // the map made from the capture it was found on (DepthResets). All but
@@ -1467,6 +1480,13 @@ typedef struct {
     // its own in place of the picture's layers. The settings, then what its
     // pass draws with, made the first time it shows; one failure is enough to
     // stop trying for the session.
+    // The Diorama tab's values in their units (TUNE_ order), which every
+    // other setting they stand for is kept in step with (applyTune), the page
+    // showing, the value the A/B button acts on and what it flips back to
+    int tune[TUNE_COUNT];
+    int tunePage;
+    int tuneLast;
+    int tuneSaved;
     struct {
         DioramaSettings set;
         int passReady;
@@ -1479,9 +1499,13 @@ typedef struct {
         GLint gammaUniform;
         GLint reliefUniform;
         GLint cutUniform;
+        GLint planeUniform;
+        GLint sharpenUniform;
+        GLint texelUniform;
         GLint gradeOnUniform;
         GLint gradeUniform;
         GLuint flatProgram;
+        GLint flatColourUniform;
         GLint flatViewProjUniform;
         GLint flatModelUniform;
         GLint flatTexMatrixUniform;
@@ -1503,8 +1527,16 @@ typedef struct {
         XrSwapchainImageOpenGLESKHR* images;
         GLuint fbo;
         GLuint depthBuffer;
+        // The swapchain's size per eye, and the part of it drawn this frame
+        // per eye, with the field of view that part covers
         int eyeW;
         int eyeH;
+        int rectW[ROOM_EYES];
+        int rectH[ROOM_EYES];
+        XrFovf fov[ROOM_EYES];
+        // The swapchain's per eye size wanted for the resolution in force
+        int wantW;
+        int wantH;
         // The eyes the image was drawn from, and whether there is one this
         // frame for the layer
         XrView views[ROOM_EYES];
@@ -1698,6 +1730,11 @@ typedef struct {
     XrSwapchainImageOpenGLESKHR* cogReadoutImages;
     int cogReadoutReady;
     int cogReadoutDrawn[READOUT_VALUES];
+    XrSwapchain cogTuneSwapchain;
+    uint32_t cogTuneImageCount;
+    XrSwapchainImageOpenGLESKHR* cogTuneImages;
+    int cogTuneReady;
+    int cogTuneDrawn[READOUT_VALUES];
     // The marks on the display tab's cells, one strip for all its rows,
     // redrawn in Java whenever one of them moves
     XrSwapchain cogMarksSwapchain;
@@ -1810,6 +1847,7 @@ typedef struct {
     // The 3D switch on the bar, off and on. Only ever ready in a session with
     // stereo to switch.
     int stereoButtonReady;
+    int dioButtonReady;
     int stereoButtonHot;
 
     // The ray's switch on the bar, off and on
@@ -2012,6 +2050,13 @@ int dioramaWanted(XrCtx* ctx);
 void renderDiorama(XrCtx* ctx, const float* texMatrix, XrSpace space, XrPosef pose,
                    float width, float height);
 void releaseDiorama(XrCtx* ctx);
+// The Diorama tab's values (xr_ui.c): the view kept in step with its value,
+// a value as in force, one put in force, all of them, and the A/B button
+void setDioramaOn(XrCtx* ctx, int on);
+int tuneGet(XrCtx* ctx, int id);
+void tuneSet(XrCtx* ctx, int id, int units);
+void tuneSetAll(XrCtx* ctx, const int* units);
+void tuneAb(XrCtx* ctx, float* out);
 
 // xr_input.c: actions, hands, the ray and the per frame input pass
 int initXrInput(XrCtx* ctx);

@@ -1,0 +1,151 @@
+// The Diorama tab's lanes (xr_tune.h)
+#include <math.h>
+
+#include "xr_tune.h"
+
+typedef struct {
+    int min, max, def, step, off;
+    const char* name;
+} Lane;
+
+static const Lane LANES[TUNE_COUNT] = {
+    { TUNE_VIEW_MIN, TUNE_VIEW_MAX, TUNE_VIEW_DEF, TUNE_VIEW_STEP, 0, "view" },
+    { TUNE_GRID_MIN, TUNE_GRID_MAX, TUNE_GRID_DEF, TUNE_GRID_STEP, TUNE_GRID_DEF, "grid" },
+    { TUNE_RELIEF_MIN, TUNE_RELIEF_MAX, TUNE_RELIEF_DEF, TUNE_RELIEF_STEP, 0, "relief" },
+    // Off is round 6's place: the whole relief in front of the screen
+    { TUNE_PLANE_MIN, TUNE_PLANE_MAX, TUNE_PLANE_DEF, TUNE_PLANE_STEP, 0, "screen plane" },
+    { TUNE_CUT_MIN, TUNE_CUT_MAX, TUNE_CUT_DEF, TUNE_CUT_STEP, 0, "cut" },
+    { TUNE_CURVE_MIN, TUNE_CURVE_MAX, TUNE_CURVE_DEF, TUNE_CURVE_STEP, 0, "curve" },
+    { TUNE_BACKDROP_MIN, TUNE_BACKDROP_MAX, TUNE_BACKDROP_DEF, TUNE_BACKDROP_STEP, 0, "backdrop" },
+    { TUNE_BOX_MIN, TUNE_BOX_MAX, TUNE_BOX_DEF, TUNE_BOX_STEP, 0, "box" },
+    { TUNE_BOX_WIDTH_MIN, TUNE_BOX_WIDTH_MAX, TUNE_BOX_WIDTH_DEF, TUNE_BOX_WIDTH_STEP, 1,
+      "box width" },
+    { TUNE_SHARPEN_MIN, TUNE_SHARPEN_MAX, TUNE_SHARPEN_DEF, TUNE_SHARPEN_STEP, 0, "sharpen" },
+    // Off is round 6's render: the whole view at the room's eye size
+    { TUNE_RES_MIN, TUNE_RES_MAX, TUNE_RES_DEF, TUNE_RES_STEP, 0, "resolution" },
+    { TUNE_FLATTEN_MIN, TUNE_FLATTEN_MAX, TUNE_FLATTEN_DEF, TUNE_FLATTEN_STEP, 0, "flatten" },
+    { TUNE_TEMPORAL_MIN, TUNE_TEMPORAL_MAX, TUNE_TEMPORAL_DEF, TUNE_TEMPORAL_STEP, 0,
+      "temporal" },
+    { TUNE_RANGE_MIN, TUNE_RANGE_MAX, TUNE_RANGE_DEF, TUNE_RANGE_STEP, 0, "range" },
+    { TUNE_STILL_MIN, TUNE_STILL_MAX, TUNE_STILL_DEF, TUNE_STILL_STEP, 0, "still" },
+    { TUNE_FREEZE_MIN, TUNE_FREEZE_MAX, TUNE_FREEZE_DEF, TUNE_FREEZE_STEP, 0, "freeze" },
+    { TUNE_MEDIAN_MIN, TUNE_MEDIAN_MAX, TUNE_MEDIAN_DEF, TUNE_MEDIAN_STEP, 0, "median" },
+    { TUNE_BILATERAL_MIN, TUNE_BILATERAL_MAX, TUNE_BILATERAL_DEF, TUNE_BILATERAL_STEP, 0,
+      "bilateral" },
+    { TUNE_DEPTH_AA_MIN, TUNE_DEPTH_AA_MAX, TUNE_DEPTH_AA_DEF, TUNE_DEPTH_AA_STEP, 0,
+      "depth aa" },
+    { TUNE_DILATION_MIN, TUNE_DILATION_MAX, TUNE_DILATION_DEF, TUNE_DILATION_STEP, 0,
+      "dilation" },
+    { TUNE_HOLES_MIN, TUNE_HOLES_MAX, TUNE_HOLES_DEF, TUNE_HOLES_STEP, 0, "hole fill" },
+    { TUNE_MERGE_MIN, TUNE_MERGE_MAX, TUNE_MERGE_DEF, TUNE_MERGE_STEP, 0, "merge" },
+};
+
+static int ok(int id) {
+    return id >= 0 && id < TUNE_COUNT;
+}
+
+int tuneMin(int id) {
+    return ok(id) ? LANES[id].min : 0;
+}
+
+int tuneMax(int id) {
+    return ok(id) ? LANES[id].max : 0;
+}
+
+int tuneDefault(int id) {
+    return ok(id) ? LANES[id].def : 0;
+}
+
+int tuneStep(int id) {
+    return ok(id) ? LANES[id].step : 1;
+}
+
+int tuneOff(int id) {
+    return ok(id) ? LANES[id].off : 0;
+}
+
+const char* tuneName(int id) {
+    return ok(id) ? LANES[id].name : "?";
+}
+
+int tuneClamp(int id, int units) {
+    if (!ok(id)) {
+        return 0;
+    }
+    return units < LANES[id].min ? LANES[id].min : units > LANES[id].max ? LANES[id].max : units;
+}
+
+int tuneSteps(int id) {
+    if (!ok(id)) {
+        return 0;
+    }
+    return (LANES[id].max - LANES[id].min) / LANES[id].step;
+}
+
+float tunePlace(int id, int units) {
+    if (!ok(id) || LANES[id].max <= LANES[id].min) {
+        return 0.0f;
+    }
+    return (float)(tuneClamp(id, units) - LANES[id].min)
+            / (float)(LANES[id].max - LANES[id].min);
+}
+
+int tuneUnitsAt(int id, float t) {
+    if (!ok(id)) {
+        return 0;
+    }
+    t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
+    int steps = tuneSteps(id);
+    int step = (int)lroundf(t * (float)steps);
+    return tuneClamp(id, LANES[id].min + step * LANES[id].step);
+}
+
+int tunePageRows(int page) {
+    if (page == 0) {
+        return TUNE_PAGE0_ROWS;
+    }
+    if (page == 1) {
+        return TUNE_COUNT - TUNE_PAGE0_ROWS;
+    }
+    return 0;
+}
+
+int tuneIdAt(int page, int row) {
+    if (row < 0 || row >= tunePageRows(page)) {
+        return -1;
+    }
+    return page == 0 ? row : TUNE_PAGE0_ROWS + row;
+}
+
+int tuneFlip(int id, int units, int* saved) {
+    int off = tuneOff(id);
+    if (units != off) {
+        *saved = units;
+        return off;
+    }
+    int back = *saved;
+    if (back == off || back < tuneMin(id) || back > tuneMax(id)) {
+        back = tuneDefault(id) != off ? tuneDefault(id)
+                : (off == tuneMax(id) ? tuneMin(id) : tuneMax(id));
+    }
+    *saved = units;
+    return back;
+}
+
+float tunePack(int id, int units) {
+    return (float)(id * TUNE_PACK + units + TUNE_PACK / 2);
+}
+
+int tuneUnpack(float packed, int* id, int* units) {
+    int v = (int)lroundf(packed);
+    if (v < 0) {
+        return 0;
+    }
+    int i = v / TUNE_PACK;
+    if (!ok(i)) {
+        return 0;
+    }
+    *id = i;
+    *units = tuneClamp(i, v % TUNE_PACK - TUNE_PACK / 2);
+    return 1;
+}

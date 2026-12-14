@@ -1,17 +1,95 @@
 // The diorama's pass: the picture and its depth map as a relief standing where
 // the screen is, drawn per eye into a projection layer of its own, cleared to
 // nothing round it so passthrough and the rooms show through. A grid over the
-// picture, each vertex pushed toward the viewer by the depth map the warp
-// uses (already smoothed over time on the stage thread, and snapped to the
-// colour edges by the upsample where that runs), triangles across strong
-// depth steps cut away, a dark or blurred copy of the picture behind the cuts
-// and an optional box round it all. The arithmetic is xr_diorama.c's; this is
-// only the GL and OpenXR round it.
+// picture, each vertex moved along the screen's normal by the depth map the
+// warp uses (already smoothed over time on the stage thread, and snapped to
+// the colour edges by the upsample where that runs), the depth chosen as the
+// screen plane on it, triangles across strong depth steps cut away, a dark or
+// blurred backdrop on the far plane behind the cuts and an optional box round
+// it all. The arithmetic is xr_diorama.c's; this is only the GL and OpenXR
+// round it.
+//
+// Round 7: each eye is drawn with a field of view tight round the object at
+// the stream's own pixel density (Resolution on the Diorama tab), the part of
+// the swapchain that takes handed to the compositor with that field of view.
+// Round 6 drew the whole view at the room's eye size, so the picture was
+// resampled twice at about the display's density or below, and text that is
+// sharp on the screen's own layer was not.
 #include "xr_renderer.h"
 #include "xr_shaders.h"
 
 // Far enough for a picture pushed well back in a room
 #define DIORAMA_FAR_M 100.0f
+// The largest the swapchain gets per eye, and how much past the display's own
+// pixels a tight view may be drawn at
+#define DIORAMA_EYE_MAX 2048
+#define DIORAMA_MAX_SUPER 2.0f
+// The tight view's margin each side, a share of the object's span
+#define DIORAMA_FOV_MARGIN 0.03f
+
+// The swapchain's per eye side the settings want: the room's eye size for
+// round 6's render, else the stream's long side at the density asked for,
+// within DIORAMA_EYE_MAX and the runtime's own limit
+static void dioramaWantedEye(XrCtx* ctx, int* w, int* h) {
+    int ew, eh;
+    worldEyeSize(ctx, &ew, &eh);
+    float density = ctx->dio.set.density;
+    if (density > 0.0f) {
+        int streamLong = ctx->videoWidth > ctx->videoHeight ? ctx->videoWidth : ctx->videoHeight;
+        int side = (int)ceilf((float)streamLong * density);
+        side = side > DIORAMA_EYE_MAX ? DIORAMA_EYE_MAX : side;
+        ew = side > ew ? side : ew;
+        eh = side > eh ? side : eh;
+    }
+    if (ctx->maxEyeWidth > 0 && ew > ctx->maxEyeWidth) ew = ctx->maxEyeWidth;
+    if (ctx->maxEyeHeight > 0 && eh > ctx->maxEyeHeight) eh = ctx->maxEyeHeight;
+    *w = ew;
+    *h = eh;
+}
+
+static int makeDioramaTarget(XrCtx* ctx, int eyeW, int eyeH) {
+    if (!createArtSwapchain(ctx, eyeW * ROOM_EYES, eyeH, "create diorama swapchain",
+                            &ctx->dio.swapchain, &ctx->dio.images, &ctx->dio.imageCount)) {
+        return 0;
+    }
+    if (ctx->dio.depthBuffer == 0) {
+        glGenRenderbuffers(1, &ctx->dio.depthBuffer);
+    }
+    glBindRenderbuffer(GL_RENDERBUFFER, ctx->dio.depthBuffer);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, eyeW * ROOM_EYES, eyeH);
+    glBindRenderbuffer(GL_RENDERBUFFER, 0);
+    if (ctx->dio.fbo == 0) {
+        glGenFramebuffers(1, &ctx->dio.fbo);
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, ctx->dio.fbo);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER,
+                              ctx->dio.depthBuffer);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    ctx->dio.eyeW = eyeW;
+    ctx->dio.eyeH = eyeH;
+    return 1;
+}
+
+// A resolution that wants more than the swapchain holds grows it, between
+// frames, once; a lower one keeps it
+static void growDioramaTarget(XrCtx* ctx) {
+    int w, h;
+    dioramaWantedEye(ctx, &w, &h);
+    if (w <= ctx->dio.eyeW && h <= ctx->dio.eyeH) {
+        return;
+    }
+    w = w > ctx->dio.eyeW ? w : ctx->dio.eyeW;
+    h = h > ctx->dio.eyeH ? h : ctx->dio.eyeH;
+    destroyArtSwapchain(ctx, &ctx->dio.swapchain, &ctx->dio.images);
+    if (!makeDioramaTarget(ctx, w, h)) {
+        LOGEV("diorama: swapchain could not grow to %dx%d per eye, the screen instead", w, h);
+        ctx->dio.passReady = 0;
+        ctx->dio.passFailed = 1;
+        return;
+    }
+    LOGEV("diorama swapchain grown to %dx%d per eye for resolution %.0f%%", w, h,
+          ctx->dio.set.density * 100.0f);
+}
 
 int dioramaWanted(XrCtx* ctx) {
     return ctx->dio.set.on && !ctx->dio.passFailed && ctx->stereoMode == DEPTH_MODE_MODEL
@@ -71,6 +149,9 @@ static int initDioramaPass(XrCtx* ctx) {
     ctx->dio.gammaUniform = glGetUniformLocation(program, "u_gamma");
     ctx->dio.reliefUniform = glGetUniformLocation(program, "u_relief");
     ctx->dio.cutUniform = glGetUniformLocation(program, "u_cut");
+    ctx->dio.planeUniform = glGetUniformLocation(program, "u_plane");
+    ctx->dio.sharpenUniform = glGetUniformLocation(program, "u_sharpen");
+    ctx->dio.texelUniform = glGetUniformLocation(program, "u_texel");
     ctx->dio.gradeOnUniform = glGetUniformLocation(program, "u_gradeOn");
     ctx->dio.gradeUniform = glGetUniformLocation(program, "u_grade");
     glUseProgram(program);
@@ -84,32 +165,21 @@ static int initDioramaPass(XrCtx* ctx) {
     ctx->dio.flatAspectUniform = glGetUniformLocation(flat, "u_aspect");
     ctx->dio.flatGradeOnUniform = glGetUniformLocation(flat, "u_gradeOn");
     ctx->dio.flatGradeUniform = glGetUniformLocation(flat, "u_grade");
+    ctx->dio.flatColourUniform = glGetUniformLocation(flat, "u_colour");
     glUseProgram(flat);
     glUniform1i(glGetUniformLocation(flat, "u_texture"), 0);
 
     int eyeW;
     int eyeH;
-    worldEyeSize(ctx, &eyeW, &eyeH);
-    if (!createArtSwapchain(ctx, eyeW * ROOM_EYES, eyeH, "create diorama swapchain",
-                            &ctx->dio.swapchain, &ctx->dio.images, &ctx->dio.imageCount)) {
+    dioramaWantedEye(ctx, &eyeW, &eyeH);
+    if (!makeDioramaTarget(ctx, eyeW, eyeH)) {
         return 0;
     }
-    glGenRenderbuffers(1, &ctx->dio.depthBuffer);
-    glBindRenderbuffer(GL_RENDERBUFFER, ctx->dio.depthBuffer);
-    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, eyeW * ROOM_EYES, eyeH);
-    glBindRenderbuffer(GL_RENDERBUFFER, 0);
-    glGenFramebuffers(1, &ctx->dio.fbo);
-    glBindFramebuffer(GL_FRAMEBUFFER, ctx->dio.fbo);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER,
-                              ctx->dio.depthBuffer);
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glGenBuffers(1, &ctx->dio.uvBuffer);
     glGenBuffers(1, &ctx->dio.indexBuffer);
     if (ctx->timerSupported) {
         pfnGenQueries(2, ctx->dio.timerQueries);
     }
-    ctx->dio.eyeW = eyeW;
-    ctx->dio.eyeH = eyeH;
     ctx->dio.passReady = 1;
     ctx->dio.passFailed = 0;
     LOGEV("diorama pass ready at %dx%d per eye, swapchains alive %d", eyeW, eyeH,
@@ -221,9 +291,10 @@ static void sayActive(XrCtx* ctx, int active) {
     ctx->dio.activeSaid = active;
     const DioramaSettings* s = &ctx->dio.set;
     if (active) {
-        LOGEV("diorama shown: grid long side %d, relief %.2f widths, cut %.3f, curve %.2f, "
-              "back fill %s, box %s", s->gridLong, s->relief, s->cut, s->curve,
-              backName(s->back), s->box ? "on" : "off");
+        LOGEV("diorama shown: grid long side %d, relief %.2f widths, screen plane at %.0f%%, "
+              "cut %.3f, curve %.2f, backdrop %s, box %.0f%%, sharpen %.0f%%, resolution %.0f%%",
+              s->gridLong, s->relief, s->plane * 100.0f, s->cut, s->curve, backName(s->back),
+              s->box * 100.0f, s->sharpen * 100.0f, s->density * 100.0f);
     }
     else {
         LOGEV("diorama not shown (%s), the screen instead",
@@ -264,6 +335,41 @@ void renderDiorama(XrCtx* ctx, const float* texMatrix, XrSpace space, XrPosef po
     if (!dioramaGrid(ctx, mapW, mapH)) {
         return;
     }
+    growDioramaTarget(ctx);
+    if (!ctx->dio.passReady) {
+        return;
+    }
+    const DioramaSettings* s = &ctx->dio.set;
+    float model[16];
+    dioramaModelMatrix(pose, width, height, model);
+    // The part of each eye's view the object takes, and the pixels for it
+    float zBack = dioramaBackZ(s->relief, s->plane) - DIORAMA_BACK_GAP;
+    float zFront = dioramaZ(1.0f, s->relief, s->plane);
+    int legacyW, legacyH;
+    worldEyeSize(ctx, &legacyW, &legacyH);
+    for (int eye = 0; eye < ROOM_EYES; eye++) {
+        XrFovf view = ctx->dio.views[eye].fov;
+        XrFovf fov = view;
+        int tight = s->density > 0.0f
+                && dioramaTightFov(model, ctx->dio.views[eye].pose, view, zBack, zFront,
+                                   DIORAMA_FOV_MARGIN, &fov);
+        int rw, rh;
+        if (tight) {
+            float objTanW = (tanf(fov.angleRight) - tanf(fov.angleLeft))
+                    / (1.0f + 2.0f * DIORAMA_FOV_MARGIN);
+            int display = ctx->recommendedEyeWidth > 0 ? ctx->recommendedEyeWidth : legacyW;
+            dioramaRenderSize(fov, view, display, objTanW, ctx->videoWidth, s->density,
+                              DIORAMA_MAX_SUPER, ctx->dio.eyeW, ctx->dio.eyeH, &rw, &rh);
+        }
+        else {
+            fov = view;
+            rw = legacyW < ctx->dio.eyeW ? legacyW : ctx->dio.eyeW;
+            rh = legacyH < ctx->dio.eyeH ? legacyH : ctx->dio.eyeH;
+        }
+        ctx->dio.fov[eye] = fov;
+        ctx->dio.rectW[eye] = rw;
+        ctx->dio.rectH[eye] = rh;
+    }
 
     uint32_t index = 0;
     XrSwapchainImageAcquireInfo acquire = { XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO };
@@ -301,23 +407,24 @@ void renderDiorama(XrCtx* ctx, const float* texMatrix, XrSpace space, XrPosef po
     glBindTexture(GL_TEXTURE_2D, snapped ? ctx->upsampleTexture : ctx->depthTextures[read]);
     glActiveTexture(GL_TEXTURE0);
 
-    const DioramaSettings* s = &ctx->dio.set;
-    float model[16];
-    dioramaModelMatrix(pose, width, height, model);
     float gamma = dioramaGamma(s->curve);
     float lines[72];
-    dioramaBoxLines(s->relief, lines);
-    static const float BACK[12] = {
-        -0.5f, -0.5f, -DIORAMA_BACK_GAP, 0.5f, -0.5f, -DIORAMA_BACK_GAP,
-        -0.5f, 0.5f, -DIORAMA_BACK_GAP, 0.5f, 0.5f, -DIORAMA_BACK_GAP
+    dioramaBoxLines(s->relief, s->plane, lines);
+    // The backdrop on the far plane, which moves back with the farthest depth
+    // as the screen plane moves forward through the relief
+    const float BACK[12] = {
+        -0.5f, -0.5f, zBack, 0.5f, -0.5f, zBack,
+        -0.5f, 0.5f, zBack, 0.5f, 0.5f, zBack
     };
+    float texelX = ctx->videoWidth > 0 ? 1.0f / (float)ctx->videoWidth : 0.0f;
+    float texelY = ctx->videoHeight > 0 ? 1.0f / (float)ctx->videoHeight : 0.0f;
 
     for (int eye = 0; eye < ROOM_EYES; eye++) {
-        glViewport(eye * ctx->dio.eyeW, 0, ctx->dio.eyeW, ctx->dio.eyeH);
+        glViewport(eye * ctx->dio.eyeW, 0, ctx->dio.rectW[eye], ctx->dio.rectH[eye]);
         float proj[16];
         float view[16];
         float viewProj[16];
-        projectionFromFov(proj, ctx->dio.views[eye].fov, ROOM_NEAR_M, DIORAMA_FAR_M);
+        projectionFromFov(proj, ctx->dio.fov[eye], ROOM_NEAR_M, DIORAMA_FAR_M);
         viewFromPose(view, ctx->dio.views[eye].pose);
         matMul(viewProj, proj, view);
 
@@ -331,6 +438,9 @@ void renderDiorama(XrCtx* ctx, const float* texMatrix, XrSpace space, XrPosef po
         glUniform1f(ctx->dio.gammaUniform, gamma);
         glUniform1f(ctx->dio.reliefUniform, s->relief);
         glUniform1f(ctx->dio.cutUniform, s->cut);
+        glUniform1f(ctx->dio.planeUniform, s->plane);
+        glUniform1f(ctx->dio.sharpenUniform, s->sharpen);
+        glUniform2f(ctx->dio.texelUniform, texelX, texelY);
         setGradeUniforms(ctx, ctx->dio.gradeOnUniform, ctx->dio.gradeUniform, ctx->gradeOn);
         glBindBuffer(GL_ARRAY_BUFFER, ctx->dio.uvBuffer);
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ctx->dio.indexBuffer);
@@ -342,7 +452,7 @@ void renderDiorama(XrCtx* ctx, const float* texMatrix, XrSpace space, XrPosef po
 
         // Then what is behind it, after, so the depth test leaves it only
         // where the relief was cut; then the box's edges
-        if (s->back != DIORAMA_BACK_OFF || s->box) {
+        if (s->back != DIORAMA_BACK_OFF || s->box > 0.0f) {
             glUseProgram(ctx->dio.flatProgram);
             glUniformMatrix4fv(ctx->dio.flatViewProjUniform, 1, GL_FALSE, viewProj);
             glUniformMatrix4fv(ctx->dio.flatModelUniform, 1, GL_FALSE, model);
@@ -355,11 +465,18 @@ void renderDiorama(XrCtx* ctx, const float* texMatrix, XrSpace space, XrPosef po
                 glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 0, BACK);
                 glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
             }
-            if (s->box) {
+            if (s->box > 0.0f) {
+                // Premultiplied over what is drawn, the layer's own blend
                 glUniform1i(ctx->dio.flatModeUniform, 3);
-                glLineWidth(2.0f);
+                glUniform4f(ctx->dio.flatColourUniform, 0.9f, 0.92f, 0.96f, s->box);
+                glEnable(GL_BLEND);
+                glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+                glDepthMask(GL_FALSE);
+                glLineWidth((float)s->boxWidth);
                 glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 0, lines);
                 glDrawArrays(GL_LINES, 0, 24);
+                glDepthMask(GL_TRUE);
+                glDisable(GL_BLEND);
             }
         }
     }
@@ -387,47 +504,32 @@ void releaseDiorama(XrCtx* ctx) {
     destroyArtSwapchain(ctx, &ctx->dio.swapchain, &ctx->dio.images);
 }
 
-// The settings, at the start of the session and whenever the 2d settings or
-// the 3D tab move one. The mode is in force from the next frame; a new grid
-// is built on the frame loop when it next draws.
-JNIEXPORT void JNICALL
-Java_com_limelight_binding_video_XrRenderer_nativeSetDiorama(JNIEnv* env, jobject thiz,
-                                                             jlong handle, jboolean on,
-                                                             jint gridLong, jfloat relief,
-                                                             jfloat cut, jfloat curve, jint back,
-                                                             jboolean box) {
-    XrCtx* ctx = (XrCtx*)(intptr_t)handle;
-    if (ctx == NULL) {
-        return;
-    }
-    DioramaSettings s = { on ? 1 : 0, gridLong, relief, cut, curve, back, box ? 1 : 0 };
-    dioramaSettingsClamp(&s);
-    int switched = s.on != ctx->dio.set.on;
-    ctx->dio.set = s;
-    // The screen's warp draws both eyes again at once, a still picture too
-    if (switched) {
-        ctx->warpRedraw = 1;
-    }
-    LOGEV("diorama settings: %s, grid long side %d, relief %.2f widths, cut %.3f, curve %.2f, "
-          "back fill %s, box %s", s.on ? "diorama" : "screen", s.gridLong, s.relief, s.cut,
-          s.curve, backName(s.back), s.box ? "on" : "off");
-}
-
 // The stats line, or null while the screen shows: the grid, its triangles,
 // the pass's GPU time since the last call, and the values in force
 JNIEXPORT jstring JNICALL
 Java_com_limelight_binding_video_XrRenderer_nativeGetDioramaLine(JNIEnv* env, jobject thiz,
                                                                  jlong handle) {
     XrCtx* ctx = (XrCtx*)(intptr_t)handle;
-    if (ctx == NULL || !ctx->dio.set.on) {
+    if (ctx == NULL || ctx->stereoMode != DEPTH_MODE_MODEL) {
         return NULL;
+    }
+    if (!ctx->dio.set.on) {
+        // The screen view: only the Diorama tab's depth filters, which run
+        // for it too
+        char depth[200];
+        snprintf(depth, sizeof(depth),
+                 "Depth filters: %.1f ms a map, %s, %.1f%% of texels moving, %ld maps kept "
+                 "still", ctx->depthFilterMs,
+                 ctx->depthStill.frozen ? "frozen (still picture)" : "live",
+                 ctx->depthMovingShare * 100.0f, ctx->depthFrozenMaps);
+        return (*env)->NewStringUTF(env, depth);
     }
     if (ctx->dio.gpuSamples > 0) {
         ctx->dio.gpuMs = (float)(ctx->dio.gpuTotalNs / (double)ctx->dio.gpuSamples / 1e6);
         ctx->dio.gpuTotalNs = 0;
         ctx->dio.gpuSamples = 0;
     }
-    char line[200];
+    char line[320];
     const DioramaSettings* s = &ctx->dio.set;
     if (!ctx->dio.active) {
         snprintf(line, sizeof(line), "Diorama: not shown (%s)",
@@ -436,9 +538,12 @@ Java_com_limelight_binding_video_XrRenderer_nativeGetDioramaLine(JNIEnv* env, jo
     }
     else {
         snprintf(line, sizeof(line),
-                 "Diorama: grid %dx%d, %d k triangles, GPU %.2f ms, relief %.0f%%, cut %.0f%%, "
-                 "curve %+.0f%%", ctx->dio.cols, ctx->dio.rows, (int)(ctx->dio.indexCount / 3000),
-                 ctx->dio.gpuMs, s->relief * 100.0f, s->cut * 100.0f, s->curve * 100.0f);
+                 "Diorama: grid %dx%d, %d k triangles, GPU %.2f ms, drawn %dx%d of %dx%d per eye, "
+                 "relief %.0f%%, plane %.0f%%, depth filters %.1f ms, %s",
+                 ctx->dio.cols, ctx->dio.rows, (int)(ctx->dio.indexCount / 3000),
+                 ctx->dio.gpuMs, ctx->dio.rectW[0], ctx->dio.rectH[0], ctx->dio.eyeW,
+                 ctx->dio.eyeH, s->relief * 100.0f, s->plane * 100.0f, ctx->depthFilterMs,
+                 ctx->depthStill.frozen ? "depth frozen (still picture)" : "depth live");
     }
     return (*env)->NewStringUTF(env, line);
 }

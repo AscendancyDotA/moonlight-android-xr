@@ -14,6 +14,7 @@ import com.limelight.binding.video.DepthRates;
 import com.limelight.binding.video.ShapedModelPool;
 import com.limelight.binding.video.HoleFill;
 import com.limelight.binding.video.Diorama;
+import com.limelight.binding.video.Tune;
 import com.limelight.binding.video.InpaintNet;
 import com.limelight.binding.video.DepthPresets;
 import com.limelight.binding.video.MidasDepthSource;
@@ -429,6 +430,8 @@ public class PreferenceConfiguration {
     public float vrInpaintNetRate;
     // The diorama's mode and values (Diorama)
     public Diorama.Settings vrDiorama = new Diorama.Settings();
+    // The Diorama tab's values, TUNE_ order (Tune), the ones above included
+    public int[] vrTune = Tune.defaults();
     public int vrModelCache;
     public boolean vrDepthRateAuto;
     public boolean vrCaptureInput;
@@ -1549,6 +1552,8 @@ public class PreferenceConfiguration {
                 prefs.getString(VR_DIORAMA_CURVE_PREF_STRING, null));
         config.vrDiorama.back = Diorama.parseBack(prefs.getString(VR_DIORAMA_BACK_PREF_STRING, null));
         config.vrDiorama.box = prefs.getBoolean(VR_DIORAMA_BOX_PREF_STRING, false);
+        config.vrTune = Tune.fromSettings(config.vrDiorama, config.vrHoleFill, config.vrHoleMerge,
+                config.vrEdgeDilation, prefs.getAll());
         config.vrCropMode = XrCrop.parse(prefs.getString(VR_CROP_PREF_STRING, DEFAULT_VR_CROP));
         config.vrCropCustom = readCropCustom(prefs);
         config.vrDoffGrace = doffGraceOn(prefs);

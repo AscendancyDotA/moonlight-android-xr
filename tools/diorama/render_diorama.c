@@ -4,12 +4,23 @@
 // its depth map can be looked at as the object the headset shows.
 //
 //     render_diorama <picture.rgb> <w> <h> <depth.f32> <dw> <dh> <out-prefix>
-//                    [grid relief cut curve back box]
+//                    [grid relief cut curve back box plane flatten boxwidth sharpen]
+//     render_diorama ... <out-prefix> blur [same values]
 //
 // picture.rgb is w*h*3 bytes, top row first; depth.f32 is the model's raw
 // inverse depth, dw*dh floats, top row first, normalised here with the app's
-// robust range. Writes <out-prefix>_<view>.ppm for the left, front and right
-// views and prints what each took and how many triangles were cut.
+// robust range (a depth.f32 of all zeros is a flat map). box is the box's
+// opacity 0..1, plane the depth on the screen plane 0..1, flatten 0..1.
+// Writes <out-prefix>_<view>.ppm for the left, front and right views and
+// prints what each took and how many triangles were cut.
+//
+// blur: one eye's view of the picture as the headset's display shows it
+// (2064 px over a 90 degree view), three ways, each written as a ppm of the
+// display's pixels: the flat screen's own quad layer (the picture sampled
+// once at the display's pixels), round 6's diorama (the whole view drawn at
+// the 1680 px room eye size, then resampled to the display) and round 7's
+// (a view tight round the object drawn at the stream's density, capped at
+// twice the display's, then resampled), with round 7's sharpening.
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -24,8 +35,10 @@
 #define M_PI 3.14159265358979323846
 #endif
 
-#define OUT_W 960
-#define OUT_H 600
+static int OUT_W = 960;
+static int OUT_H = 600;
+// The sharpening the relief's fragment shader does, 0..1
+static float sharpen = 0.0f;
 
 typedef struct {
     float x, y, z, w;   // clip
@@ -100,19 +113,38 @@ static void samplePicture(const unsigned char* pic, int w, int h, float u, float
     }
 }
 
-// The back fill's colour, the shader's: a dark copy, or nine taps of blur
+// The relief's fragment shader: the picture, and the unsharp mask over the
+// stream pixel's four neighbours
+static void shadePicture(const unsigned char* pic, int w, int h, float u, float v, float c[3]) {
+    samplePicture(pic, w, h, u, v, c);
+    if (sharpen <= 0.0f) {
+        return;
+    }
+    float n[3] = { 0, 0, 0 }, t[3];
+    float du = 1.0f / w, dv = 1.0f / h;
+    samplePicture(pic, w, h, u + du, v, t); for (int k = 0; k < 3; k++) n[k] += t[k];
+    samplePicture(pic, w, h, u - du, v, t); for (int k = 0; k < 3; k++) n[k] += t[k];
+    samplePicture(pic, w, h, u, v + dv, t); for (int k = 0; k < 3; k++) n[k] += t[k];
+    samplePicture(pic, w, h, u, v - dv, t); for (int k = 0; k < 3; k++) n[k] += t[k];
+    for (int k = 0; k < 3; k++) {
+        float x = c[k] + sharpen * (c[k] - 0.25f * n[k]);
+        c[k] = x < 0 ? 0 : x > 255 ? 255 : x;
+    }
+}
+
+// The backdrop's colour, the shader's: a dark copy, or 25 taps of blur
 static void backColour(const unsigned char* pic, int w, int h, float u, float v, int back,
                        float c[3]) {
     if (back == DIORAMA_BACK_BLUR) {
         float acc[3] = { 0, 0, 0 };
-        for (int j = -1; j <= 1; j++) {
-            for (int i = -1; i <= 1; i++) {
+        for (int j = -2; j <= 2; j++) {
+            for (int i = -2; i <= 2; i++) {
                 float t[3];
-                samplePicture(pic, w, h, u + i * 0.03f, v + j * 0.03f * w / h, t);
+                samplePicture(pic, w, h, u + i * 0.02f, v + j * 0.02f * w / h, t);
                 for (int k = 0; k < 3; k++) acc[k] += t[k];
             }
         }
-        for (int k = 0; k < 3; k++) c[k] = acc[k] / 9.0f * 0.6f;
+        for (int k = 0; k < 3; k++) c[k] = acc[k] / 25.0f * 0.55f;
         return;
     }
     samplePicture(pic, w, h, u, v, c);
@@ -183,7 +215,7 @@ static void raster(const ClipVert* a, const ClipVert* b, const ClipVert* c, Shad
                     s->cutFragments++;
                     continue;
                 }
-                samplePicture(s->pic, s->w, s->h, u, vv, col);
+                shadePicture(s->pic, s->w, s->h, u, vv, col);
             }
             zbuf[p] = z;
             for (int k = 0; k < 3; k++) {
@@ -193,9 +225,12 @@ static void raster(const ClipVert* a, const ClipVert* b, const ClipVert* c, Shad
     }
 }
 
+static float boxAlpha = 1.0f;
+static int boxWidth = 2;
+
 static void line3d(const float* mvp, const float a[3], const float b[3]) {
-    for (int i = 0; i <= 400; i++) {
-        float t = i / 400.0f;
+    for (int i = 0; i <= 1600; i++) {
+        float t = i / 1600.0f;
         float p[3] = { a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t,
                        a[2] + (b[2] - a[2]) * t };
         float c[4];
@@ -204,13 +239,18 @@ static void line3d(const float* mvp, const float a[3], const float b[3]) {
         int x = (int)((c[0] / c[3] * 0.5f + 0.5f) * OUT_W);
         int y = (int)((1.0f - (c[1] / c[3] * 0.5f + 0.5f)) * OUT_H);
         float z = c[2] / c[3];
-        for (int dy = 0; dy <= 1; dy++) {
-            for (int dx = 0; dx <= 1; dx++) {
+        for (int dy = 0; dy < boxWidth; dy++) {
+            for (int dx = 0; dx < boxWidth; dx++) {
                 int xx = x + dx, yy = y + dy;
                 if (xx < 0 || yy < 0 || xx >= OUT_W || yy >= OUT_H) continue;
                 size_t q = (size_t)yy * OUT_W + xx;
                 if (z - 0.0005f > zbuf[q]) continue;
-                rgb[q * 3] = 230; rgb[q * 3 + 1] = 230; rgb[q * 3 + 2] = 235;
+                // The shader's colour, over what is there by its opacity
+                static const float COL[3] = { 0.9f * 255, 0.92f * 255, 0.96f * 255 };
+                for (int k = 0; k < 3; k++) {
+                    rgb[q * 3 + k] = (unsigned char)(rgb[q * 3 + k] * (1.0f - boxAlpha)
+                                                     + COL[k] * boxAlpha + 0.5f);
+                }
             }
         }
     }
@@ -231,60 +271,289 @@ static double msSince(struct timespec a) {
     return (b.tv_sec - a.tv_sec) * 1e3 + (b.tv_nsec - a.tv_nsec) / 1e6;
 }
 
+static void writePpm(const char* path, const unsigned char* px, int w, int h) {
+    FILE* f = fopen(path, "wb");
+    fprintf(f, "P6\n%d %d\n255\n", w, h);
+    fwrite(px, 1, (size_t)w * h * 3, f);
+    fclose(f);
+}
+
+// A projection from a field of view's tangents, as projectionFromFov in the
+// app builds it (column major)
+static void projectFov(float* m, float l, float r, float d, float u, float n, float f) {
+    memset(m, 0, 16 * sizeof(float));
+    m[0] = 2.0f / (r - l);
+    m[5] = 2.0f / (u - d);
+    m[8] = (r + l) / (r - l);
+    m[9] = (u + d) / (u - d);
+    m[10] = -(f + n) / (f - n);
+    m[11] = -1.0f;
+    m[14] = -2.0f * f * n / (f - n);
+}
+
+typedef struct {
+    const unsigned char* pic;
+    int w, h;
+    const float* local;
+    const float* edges;
+    const uint32_t* idx;
+    size_t nv, ni;
+    int cols, rows;
+    DioramaSettings set;
+    ClipVert* cv;
+} Scene;
+
+// The whole diorama through mvp into the buffers, over a grey room
+static Shade drawScene(const Scene* sc, const float* mvp, int clearGrey) {
+    for (int i = 0; i < OUT_W * OUT_H; i++) {
+        zbuf[i] = 1.0f;
+        int y = i / OUT_W;
+        unsigned char g = clearGrey ? (unsigned char)(58 + 40 * (1.0f - (float)y / OUT_H)) : 0;
+        rgb[i * 3] = g; rgb[i * 3 + 1] = g; rgb[i * 3 + 2] = (unsigned char)(g + (clearGrey ? 6 : 0));
+    }
+    for (int r = 0; r < sc->rows; r++) {
+        for (int c = 0; c < sc->cols; c++) {
+            size_t i = (size_t)r * sc->cols + c;
+            float clip[4];
+            xform(mvp, &sc->local[i * 3], clip);
+            sc->cv[i].x = clip[0]; sc->cv[i].y = clip[1]; sc->cv[i].z = clip[2]; sc->cv[i].w = clip[3];
+            sc->cv[i].u = (float)c / (sc->cols - 1);
+            sc->cv[i].v = (float)r / (sc->rows - 1);
+            sc->cv[i].edge = sc->edges[i];
+        }
+    }
+    Shade s = { sc->pic, sc->w, sc->h, sc->set.cut, 0, 0, 0 };
+    for (size_t t = 0; t < sc->ni; t += 3) {
+        raster(&sc->cv[sc->idx[t]], &sc->cv[sc->idx[t + 1]], &sc->cv[sc->idx[t + 2]], &s);
+    }
+    if (sc->set.back != DIORAMA_BACK_OFF) {
+        // On the far plane, after the relief as on the GPU, so the depth
+        // test leaves it only where the relief was cut or is missing
+        float z = dioramaBackZ(sc->set.relief, sc->set.plane) - DIORAMA_BACK_GAP;
+        float corners[4][3] = { { -0.5f, -0.5f, z }, { 0.5f, -0.5f, z }, { 0.5f, 0.5f, z },
+                                { -0.5f, 0.5f, z } };
+        ClipVert q[4];
+        for (int k = 0; k < 4; k++) {
+            float clip[4];
+            xform(mvp, corners[k], clip);
+            q[k].x = clip[0]; q[k].y = clip[1]; q[k].z = clip[2]; q[k].w = clip[3];
+            q[k].u = corners[k][0] + 0.5f;
+            q[k].v = corners[k][1] + 0.5f;
+            q[k].edge = 0;
+        }
+        Shade b = { sc->pic, sc->w, sc->h, 0, sc->set.back, 0, 0 };
+        raster(&q[0], &q[1], &q[2], &b);
+        raster(&q[0], &q[2], &q[3], &b);
+    }
+    if (sc->set.box > 0.0f) {
+        float lines[72];
+        dioramaBoxLines(sc->set.relief, sc->set.plane, lines);
+        boxAlpha = sc->set.box;
+        boxWidth = sc->set.boxWidth;
+        for (int e = 0; e < 12; e++) {
+            line3d(mvp, &lines[e * 6], &lines[e * 6 + 3]);
+        }
+    }
+    return s;
+}
+
+static void sampleImage(const unsigned char* im, int w, int h, float x, float y, unsigned char* o) {
+    x -= 0.5f; y -= 0.5f;
+    x = x < 0 ? 0 : x > w - 1 ? w - 1 : x;
+    y = y < 0 ? 0 : y > h - 1 ? h - 1 : y;
+    int x0 = (int)x, y0 = (int)y;
+    int x1 = x0 + 1 < w ? x0 + 1 : x0, y1 = y0 + 1 < h ? y0 + 1 : y0;
+    float fx = x - x0, fy = y - y0;
+    for (int k = 0; k < 3; k++) {
+        float a = im[((size_t)y0 * w + x0) * 3 + k] * (1 - fx) + im[((size_t)y0 * w + x1) * 3 + k] * fx;
+        float b = im[((size_t)y1 * w + x0) * 3 + k] * (1 - fx) + im[((size_t)y1 * w + x1) * 3 + k] * fx;
+        o[k] = (unsigned char)(a * (1 - fy) + b * fy + 0.5f);
+    }
+}
+
+// The display's pixels from an eye image drawn over the tangents l..r, d..u:
+// what the compositor does with a projection layer, one bilinear read per
+// display pixel
+static void compose(const unsigned char* im, int iw, int ih, float l, float r, float d, float u,
+                    unsigned char* disp, int dw, int dh, float dl, float dr, float dd, float du) {
+    for (int y = 0; y < dh; y++) {
+        float ty = du - (y + 0.5f) / dh * (du - dd);
+        for (int x = 0; x < dw; x++) {
+            float tx = dl + (x + 0.5f) / dw * (dr - dl);
+            unsigned char* o = &disp[((size_t)y * dw + x) * 3];
+            if (tx < l || tx > r || ty < d || ty > u) {
+                o[0] = o[1] = o[2] = 0;
+                continue;
+            }
+            sampleImage(im, iw, ih, (tx - l) / (r - l) * iw, (u - ty) / (u - d) * ih, o);
+        }
+    }
+}
+
 int main(int argc, char** argv) {
     if (argc < 8) {
-        fprintf(stderr, "usage: render_diorama pic.rgb w h depth.f32 dw dh out [grid relief cut curve back box]\n");
+        fprintf(stderr, "usage: render_diorama pic.rgb w h depth.f32 dw dh out [blur] "
+                "[grid relief cut curve back box plane flatten boxwidth sharpen]\n");
         return 2;
     }
     int w = atoi(argv[2]), h = atoi(argv[3]), dw = atoi(argv[5]), dh = atoi(argv[6]);
     const char* out = argv[7];
+    int blur = argc > 8 && strcmp(argv[8], "blur") == 0;
+    int a0 = blur ? 9 : 8;
     DioramaSettings set = { 1, DIORAMA_GRID_DEFAULT, DIORAMA_RELIEF_DEFAULT, DIORAMA_CUT_DEFAULT,
-                            DIORAMA_CURVE_DEFAULT, DIORAMA_BACK_DARK, 1 };
-    if (argc > 8) set.gridLong = atoi(argv[8]);
-    if (argc > 9) set.relief = (float)atof(argv[9]);
-    if (argc > 10) set.cut = (float)atof(argv[10]);
-    if (argc > 11) set.curve = (float)atof(argv[11]);
-    if (argc > 12) set.back = atoi(argv[12]);
-    if (argc > 13) set.box = atoi(argv[13]);
+                            DIORAMA_CURVE_DEFAULT, DIORAMA_BACK_BLUR, 0.0f, 2, 0.0f, 0.0f, 1.0f };
+    float flatten = 0.0f;
+    if (argc > a0) set.gridLong = atoi(argv[a0]);
+    if (argc > a0 + 1) set.relief = (float)atof(argv[a0 + 1]);
+    if (argc > a0 + 2) set.cut = (float)atof(argv[a0 + 2]);
+    if (argc > a0 + 3) set.curve = (float)atof(argv[a0 + 3]);
+    if (argc > a0 + 4) set.back = atoi(argv[a0 + 4]);
+    if (argc > a0 + 5) set.box = (float)atof(argv[a0 + 5]);
+    if (argc > a0 + 6) set.plane = (float)atof(argv[a0 + 6]);
+    if (argc > a0 + 7) flatten = (float)atof(argv[a0 + 7]);
+    if (argc > a0 + 8) set.boxWidth = atoi(argv[a0 + 8]);
+    if (argc > a0 + 9) set.sharpen = (float)atof(argv[a0 + 9]);
     dioramaSettingsClamp(&set);
 
     unsigned char* pic = readAll(argv[1], (size_t)w * h * 3);
     float* raw = (float*)readAll(argv[4], (size_t)dw * dh * sizeof(float));
-    // The app's range, then rows bottom up like the depth texture
+    // The app's range, then rows bottom up like the depth texture; a map
+    // with no range at all is flat
     float lo, hi;
     robustRange(raw, dw * dh, &lo, &hi);
+    int flat = 1;
+    for (int i = 0; i < dw * dh; i++) {
+        if (raw[i] != raw[0]) { flat = 0; break; }
+    }
     float* map = malloc((size_t)dw * dh * sizeof(float));
     for (int y = 0; y < dh; y++) {
         for (int x = 0; x < dw; x++) {
-            float n = (raw[(size_t)y * dw + x] - lo) / (hi - lo > 1e-6f ? hi - lo : 1e-6f);
+            float n = flat ? 0.5f : (raw[(size_t)y * dw + x] - lo) / (hi - lo > 1e-6f ? hi - lo : 1e-6f);
             map[(size_t)(dh - 1 - y) * dw + x] = n < 0 ? 0 : n > 1 ? 1 : n;
         }
     }
+    if (flatten > 0.0f) {
+        float coef[6];
+        depthFlatten(map, dw, dh, flatten, coef);
+        printf("flatten %.0f%%: took out x %.3f y %.3f x2 %.3f xy %.3f y2 %.3f\n", flatten * 100,
+               coef[1], coef[2], coef[3], coef[4], coef[5]);
+    }
 
-    int cols, rows;
-    dioramaGridFor(set.gridLong, dw, dh, &cols, &rows);
-    size_t nv = dioramaVertexCount(cols, rows), ni = dioramaIndexCount(cols, rows);
-    uint32_t* idx = malloc(ni * sizeof(uint32_t));
-    dioramaFillGrid(cols, rows, NULL, idx);
+    Scene sc;
+    sc.pic = pic; sc.w = w; sc.h = h; sc.set = set;
+    dioramaGridFor(set.gridLong, dw, dh, &sc.cols, &sc.rows);
+    sc.nv = dioramaVertexCount(sc.cols, sc.rows);
+    sc.ni = dioramaIndexCount(sc.cols, sc.rows);
+    uint32_t* idx = malloc(sc.ni * sizeof(uint32_t));
+    dioramaFillGrid(sc.cols, sc.rows, NULL, idx);
+    sc.idx = idx;
     float gamma = dioramaGamma(set.curve);
-    float* local = malloc(nv * 3 * sizeof(float));
-    float* edges = malloc(nv * sizeof(float));
+    float* local = malloc(sc.nv * 3 * sizeof(float));
+    float* edges = malloc(sc.nv * sizeof(float));
     struct timespec t0;
     clock_gettime(CLOCK_MONOTONIC, &t0);
-    for (int r = 0; r < rows; r++) {
-        for (int c = 0; c < cols; c++) {
-            size_t i = (size_t)r * cols + c;
-            dioramaVertex(map, dw, dh, cols, rows, c, r, gamma, set.relief, &local[i * 3], &edges[i]);
+    float flatWorst = 0.0f;
+    for (int r = 0; r < sc.rows; r++) {
+        for (int c = 0; c < sc.cols; c++) {
+            size_t i = (size_t)r * sc.cols + c;
+            dioramaVertex(map, dw, dh, sc.cols, sc.rows, c, r, gamma, set.relief, set.plane,
+                          &local[i * 3], &edges[i]);
+            float z = fabsf(local[i * 3 + 2]);
+            flatWorst = z > flatWorst ? z : flatWorst;
         }
     }
     double vertMs = msSince(t0);
+    printf("mesh: relief %.3f widths, plane %.2f, largest distance from the screen plane %.4f "
+           "widths\n", set.relief, set.plane, flatWorst);
+    sc.local = local;
+    sc.edges = edges;
+    sc.cv = malloc(sc.nv * sizeof(ClipVert));
+
+    if (blur) {
+        sharpen = 0.0f;
+        // A screen 1.6 tangents wide straight ahead, 1.4 m off: 2.24 m wide
+        float width = 2.24f, height = width * h / (float)w;
+        XrPosef pose = { { 0, 0, 0, 1 }, { 0.0f, 0.0f, -1.4f } };
+        float model[16];
+        dioramaModelMatrix(pose, width, height, model);
+        XrPosef eye = { { 0, 0, 0, 1 }, { 0.0f, 0.0f, 0.0f } };
+        XrFovf view = { atanf(-1.0f), atanf(1.0f), atanf(1.0f), atanf(-1.0f) };
+        const int DISP = 2064, REC = 1680;
+        float viewMat[16] = { 1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1 };
+        unsigned char* disp = malloc((size_t)DISP * DISP * 3);
+        float proj[16], vp[16], mvp[16];
+        char path[512];
+
+        // The flat screen's quad layer: the picture read once per display
+        // pixel, which a relief of 0 drawn straight at the display's pixels is
+        DioramaSettings keep = sc.set;
+        float* flatLocal = malloc(sc.nv * 3 * sizeof(float));
+        for (size_t i = 0; i < sc.nv; i++) {
+            flatLocal[i * 3] = local[i * 3];
+            flatLocal[i * 3 + 1] = local[i * 3 + 1];
+            flatLocal[i * 3 + 2] = 0.0f;
+        }
+        Scene flatScene = sc;
+        flatScene.local = flatLocal;
+        flatScene.set.back = DIORAMA_BACK_OFF;
+        flatScene.set.box = 0.0f;
+        flatScene.set.cut = 0.0f;
+        free(zbuf); free(rgb);
+        OUT_W = DISP; OUT_H = DISP;
+        zbuf = malloc(sizeof(float) * OUT_W * OUT_H);
+        rgb = malloc((size_t)OUT_W * OUT_H * 3);
+        projectFov(proj, -1, 1, -1, 1, 0.05f, 100.0f);
+        mat4Mul(vp, proj, viewMat);
+        mat4Mul(mvp, vp, model);
+        drawScene(&flatScene, mvp, 0);
+        snprintf(path, sizeof(path), "%s_screen.ppm", out);
+        writePpm(path, rgb, OUT_W, OUT_H);
+
+        // Round 6: the whole view at the room's eye size, then the compositor
+        free(zbuf); free(rgb);
+        OUT_W = REC; OUT_H = REC;
+        zbuf = malloc(sizeof(float) * OUT_W * OUT_H);
+        rgb = malloc((size_t)OUT_W * OUT_H * 3);
+        drawScene(&sc, mvp, 0);
+        compose(rgb, OUT_W, OUT_H, -1, 1, -1, 1, disp, DISP, DISP, -1, 1, -1, 1);
+        snprintf(path, sizeof(path), "%s_round6.ppm", out);
+        writePpm(path, disp, DISP, DISP);
+        printf("round 6: whole view at %dx%d per eye\n", REC, REC);
+
+        // Round 7: tight round the object at the stream's density, capped at
+        // twice the display's, sharpened, then the compositor
+        float zBack = dioramaBackZ(set.relief, set.plane) - DIORAMA_BACK_GAP;
+        float zFront = dioramaZ(1.0f, set.relief, set.plane);
+        XrFovf fov;
+        dioramaTightFov(model, eye, view, zBack, zFront, 0.03f, &fov);
+        float l = tanf(fov.angleLeft), r = tanf(fov.angleRight);
+        float d = tanf(fov.angleDown), u = tanf(fov.angleUp);
+        int rw, rh;
+        dioramaRenderSize(fov, view, REC, (r - l) / 1.06f, w, keep.density, 2.0f, 2048, 2048,
+                          &rw, &rh);
+        free(zbuf); free(rgb);
+        OUT_W = rw; OUT_H = rh;
+        zbuf = malloc(sizeof(float) * OUT_W * OUT_H);
+        rgb = malloc((size_t)OUT_W * OUT_H * 3);
+        projectFov(proj, l, r, d, u, 0.05f, 100.0f);
+        mat4Mul(vp, proj, viewMat);
+        mat4Mul(mvp, vp, model);
+        sharpen = keep.sharpen;
+        drawScene(&sc, mvp, 0);
+        compose(rgb, OUT_W, OUT_H, l, r, d, u, disp, DISP, DISP, -1, 1, -1, 1);
+        snprintf(path, sizeof(path), "%s_round7.ppm", out);
+        writePpm(path, disp, DISP, DISP);
+        printf("round 7: tight view %.3f..%.3f x %.3f..%.3f tangents drawn at %dx%d, sharpen %.2f\n",
+               l, r, d, u, rw, rh, keep.sharpen);
+        return 0;
+    }
 
     // An object 1.2 m wide on a stand, 1.6 m in front of where the head starts
     float width = 1.2f, height = width * h / (float)w;
     XrPosef pose = { { 0, 0, 0, 1 }, { 0.0f, 1.3f, -1.6f } };
     float model[16];
     dioramaModelMatrix(pose, width, height, model);
-    float centre[3] = { 0.0f, 1.3f, -1.6f + set.relief * width * 0.4f };
+    float centre[3] = { 0.0f, 1.3f, -1.6f };
 
     static const struct { const char* name; float eye[3]; } VIEWS[3] = {
         { "left", { -0.8f, 1.5f, -0.75f } },
@@ -293,73 +562,23 @@ int main(int argc, char** argv) {
     };
     zbuf = malloc(sizeof(float) * OUT_W * OUT_H);
     rgb = malloc((size_t)OUT_W * OUT_H * 3);
-    ClipVert* cv = malloc(nv * sizeof(ClipVert));
+    sharpen = set.sharpen;
     for (int vi = 0; vi < 3; vi++) {
         float view[16], proj[16], vp[16], mvp[16];
         lookAt(view, VIEWS[vi].eye, centre);
         perspective(proj, 62.0f * (float)M_PI / 180.0f, (float)OUT_W / OUT_H, 0.05f, 50.0f);
         mat4Mul(vp, proj, view);
         mat4Mul(mvp, vp, model);
-        for (int i = 0; i < OUT_W * OUT_H; i++) {
-            zbuf[i] = 1.0f;
-            int y = i / OUT_W;
-            // A grey room, lighter toward the top, standing in for passthrough
-            unsigned char g = (unsigned char)(58 + 40 * (1.0f - (float)y / OUT_H));
-            rgb[i * 3] = g; rgb[i * 3 + 1] = g; rgb[i * 3 + 2] = (unsigned char)(g + 6);
-        }
         struct timespec t1;
         clock_gettime(CLOCK_MONOTONIC, &t1);
-        for (int r = 0; r < rows; r++) {
-            for (int c = 0; c < cols; c++) {
-                size_t i = (size_t)r * cols + c;
-                float clip[4];
-                xform(mvp, &local[i * 3], clip);
-                cv[i].x = clip[0]; cv[i].y = clip[1]; cv[i].z = clip[2]; cv[i].w = clip[3];
-                cv[i].u = (float)c / (cols - 1);
-                cv[i].v = (float)r / (rows - 1);
-                cv[i].edge = edges[i];
-            }
-        }
-        Shade s = { pic, w, h, set.cut, 0, 0, 0 };
-        for (size_t t = 0; t < ni; t += 3) {
-            raster(&cv[idx[t]], &cv[idx[t + 1]], &cv[idx[t + 2]], &s);
-        }
-        if (set.back != DIORAMA_BACK_OFF) {
-            // The back plane after the relief, as on the GPU, so the depth
-            // test leaves it only where the relief was cut or is missing
-            float z = -DIORAMA_BACK_GAP;
-            float corners[4][3] = { { -0.5f, -0.5f, z }, { 0.5f, -0.5f, z }, { 0.5f, 0.5f, z },
-                                    { -0.5f, 0.5f, z } };
-            ClipVert q[4];
-            for (int k = 0; k < 4; k++) {
-                float clip[4];
-                xform(mvp, corners[k], clip);
-                q[k].x = clip[0]; q[k].y = clip[1]; q[k].z = clip[2]; q[k].w = clip[3];
-                q[k].u = corners[k][0] + 0.5f;
-                q[k].v = corners[k][1] + 0.5f;
-                q[k].edge = 0;
-            }
-            Shade b = { pic, w, h, 0, set.back, 0, 0 };
-            raster(&q[0], &q[1], &q[2], &b);
-            raster(&q[0], &q[2], &q[3], &b);
-        }
-        if (set.box) {
-            float lines[72];
-            dioramaBoxLines(set.relief, lines);
-            for (int e = 0; e < 12; e++) {
-                line3d(mvp, &lines[e * 6], &lines[e * 6 + 3]);
-            }
-        }
+        Shade s = drawScene(&sc, mvp, 1);
         double ms = msSince(t1);
         char path[512];
         snprintf(path, sizeof(path), "%s_%s.ppm", out, VIEWS[vi].name);
-        FILE* f = fopen(path, "wb");
-        fprintf(f, "P6\n%d %d\n255\n", OUT_W, OUT_H);
-        fwrite(rgb, 1, (size_t)OUT_W * OUT_H * 3, f);
-        fclose(f);
+        writePpm(path, rgb, OUT_W, OUT_H);
         printf("%s: grid %dx%d, %zu triangles, vertices %.2f ms, raster %.1f ms (software), "
-               "%ld fragments, %.1f%% cut\n", path, cols, rows, ni / 3, vertMs, ms, s.fragments,
-               s.fragments ? 100.0 * s.cutFragments / s.fragments : 0.0);
+               "%ld fragments, %.1f%% cut\n", path, sc.cols, sc.rows, sc.ni / 3, vertMs, ms,
+               s.fragments, s.fragments ? 100.0 * s.cutFragments / s.fragments : 0.0);
     }
     return 0;
 }

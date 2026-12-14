@@ -1,0 +1,263 @@
+package com.limelight.binding.video;
+
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * The Diorama tab's values (TUNE_ in xr_shared.h) on this side: the stored
+ * units and where they live, the words the tab and its notices use, and the
+ * round trip of the values the 2d settings already had (view, grid, relief,
+ * cut, curve, backdrop, box, the hole fill, merge and edge dilation), which
+ * stay under their own keys so the 2d settings and the tab always agree.
+ * Every other value has an int key of its own. Plain values and maps, so the
+ * unit tests reach all of it.
+ */
+public final class Tune {
+
+    /** The new values' keys, by id; null where an older key holds it. */
+    static final String[] KEYS = new String[XrShared.TUNE_COUNT];
+    /** The words beside each track, by id. */
+    static final String[] LABELS = new String[XrShared.TUNE_COUNT];
+
+    static {
+        KEYS[XrShared.TUNE_PLANE] = "vr_tune_plane";
+        KEYS[XrShared.TUNE_BOX] = "vr_tune_box";
+        KEYS[XrShared.TUNE_BOX_WIDTH] = "vr_tune_box_width";
+        KEYS[XrShared.TUNE_SHARPEN] = "vr_tune_sharpen";
+        KEYS[XrShared.TUNE_RES] = "vr_tune_resolution";
+        KEYS[XrShared.TUNE_FLATTEN] = "vr_tune_flatten";
+        KEYS[XrShared.TUNE_TEMPORAL] = "vr_tune_temporal";
+        KEYS[XrShared.TUNE_RANGE] = "vr_tune_range";
+        KEYS[XrShared.TUNE_STILL] = "vr_tune_still";
+        KEYS[XrShared.TUNE_FREEZE] = "vr_tune_freeze";
+        KEYS[XrShared.TUNE_MEDIAN] = "vr_tune_median";
+        KEYS[XrShared.TUNE_BILATERAL] = "vr_tune_bilateral";
+        KEYS[XrShared.TUNE_DEPTH_AA] = "vr_tune_edge_aa";
+
+        LABELS[XrShared.TUNE_VIEW] = "View";
+        LABELS[XrShared.TUNE_GRID] = "Grid";
+        LABELS[XrShared.TUNE_RELIEF] = "Relief";
+        LABELS[XrShared.TUNE_PLANE] = "Screen plane";
+        LABELS[XrShared.TUNE_CUT] = "Cut";
+        LABELS[XrShared.TUNE_CURVE] = "Curve";
+        LABELS[XrShared.TUNE_BACKDROP] = "Backdrop";
+        LABELS[XrShared.TUNE_BOX] = "Box";
+        LABELS[XrShared.TUNE_BOX_WIDTH] = "Box lines";
+        LABELS[XrShared.TUNE_SHARPEN] = "Sharpen";
+        LABELS[XrShared.TUNE_RES] = "Resolution";
+        LABELS[XrShared.TUNE_FLATTEN] = "Flatten";
+        LABELS[XrShared.TUNE_TEMPORAL] = "Smooth time";
+        LABELS[XrShared.TUNE_RANGE] = "Stable range";
+        LABELS[XrShared.TUNE_STILL] = "Still calm";
+        LABELS[XrShared.TUNE_FREEZE] = "Freeze still";
+        LABELS[XrShared.TUNE_MEDIAN] = "Median";
+        LABELS[XrShared.TUNE_BILATERAL] = "Bilateral";
+        LABELS[XrShared.TUNE_DEPTH_AA] = "Edge AA";
+        LABELS[XrShared.TUNE_DILATION] = "Edge dilation";
+        LABELS[XrShared.TUNE_HOLES] = "Hole fill";
+        LABELS[XrShared.TUNE_MERGE] = "Soft merge";
+    }
+
+    /** The two pages' names, page order. */
+    static final String[] PAGES = { "Diorama look", "Depth filters (both views)" };
+    /** The A/B button's word. */
+    static final String AB = "A/B last change";
+
+    private static final int[][] LANES = {
+        { XrShared.TUNE_VIEW_MIN, XrShared.TUNE_VIEW_MAX, XrShared.TUNE_VIEW_DEF },
+        { XrShared.TUNE_GRID_MIN, XrShared.TUNE_GRID_MAX, XrShared.TUNE_GRID_DEF },
+        { XrShared.TUNE_RELIEF_MIN, XrShared.TUNE_RELIEF_MAX, XrShared.TUNE_RELIEF_DEF },
+        { XrShared.TUNE_PLANE_MIN, XrShared.TUNE_PLANE_MAX, XrShared.TUNE_PLANE_DEF },
+        { XrShared.TUNE_CUT_MIN, XrShared.TUNE_CUT_MAX, XrShared.TUNE_CUT_DEF },
+        { XrShared.TUNE_CURVE_MIN, XrShared.TUNE_CURVE_MAX, XrShared.TUNE_CURVE_DEF },
+        { XrShared.TUNE_BACKDROP_MIN, XrShared.TUNE_BACKDROP_MAX, XrShared.TUNE_BACKDROP_DEF },
+        { XrShared.TUNE_BOX_MIN, XrShared.TUNE_BOX_MAX, XrShared.TUNE_BOX_DEF },
+        { XrShared.TUNE_BOX_WIDTH_MIN, XrShared.TUNE_BOX_WIDTH_MAX, XrShared.TUNE_BOX_WIDTH_DEF },
+        { XrShared.TUNE_SHARPEN_MIN, XrShared.TUNE_SHARPEN_MAX, XrShared.TUNE_SHARPEN_DEF },
+        { XrShared.TUNE_RES_MIN, XrShared.TUNE_RES_MAX, XrShared.TUNE_RES_DEF },
+        { XrShared.TUNE_FLATTEN_MIN, XrShared.TUNE_FLATTEN_MAX, XrShared.TUNE_FLATTEN_DEF },
+        { XrShared.TUNE_TEMPORAL_MIN, XrShared.TUNE_TEMPORAL_MAX, XrShared.TUNE_TEMPORAL_DEF },
+        { XrShared.TUNE_RANGE_MIN, XrShared.TUNE_RANGE_MAX, XrShared.TUNE_RANGE_DEF },
+        { XrShared.TUNE_STILL_MIN, XrShared.TUNE_STILL_MAX, XrShared.TUNE_STILL_DEF },
+        { XrShared.TUNE_FREEZE_MIN, XrShared.TUNE_FREEZE_MAX, XrShared.TUNE_FREEZE_DEF },
+        { XrShared.TUNE_MEDIAN_MIN, XrShared.TUNE_MEDIAN_MAX, XrShared.TUNE_MEDIAN_DEF },
+        { XrShared.TUNE_BILATERAL_MIN, XrShared.TUNE_BILATERAL_MAX, XrShared.TUNE_BILATERAL_DEF },
+        { XrShared.TUNE_DEPTH_AA_MIN, XrShared.TUNE_DEPTH_AA_MAX, XrShared.TUNE_DEPTH_AA_DEF },
+        { XrShared.TUNE_DILATION_MIN, XrShared.TUNE_DILATION_MAX, XrShared.TUNE_DILATION_DEF },
+        { XrShared.TUNE_HOLES_MIN, XrShared.TUNE_HOLES_MAX, XrShared.TUNE_HOLES_DEF },
+        { XrShared.TUNE_MERGE_MIN, XrShared.TUNE_MERGE_MAX, XrShared.TUNE_MERGE_DEF },
+    };
+
+    private Tune() {
+    }
+
+    public static int min(int id) {
+        return LANES[id][0];
+    }
+
+    public static int max(int id) {
+        return LANES[id][1];
+    }
+
+    public static int def(int id) {
+        return LANES[id][2];
+    }
+
+    public static int clamp(int id, int units) {
+        return Math.max(min(id), Math.min(max(id), units));
+    }
+
+    /** Every value at its default. */
+    public static int[] defaults() {
+        int[] out = new int[XrShared.TUNE_COUNT];
+        for (int id = 0; id < out.length; id++) {
+            out[id] = def(id);
+        }
+        return out;
+    }
+
+    /** The rows of a page, and the value a row of it is (-1 past them). */
+    public static int pageRows(int page) {
+        return page == 0 ? XrShared.TUNE_PAGE0_ROWS
+                : page == 1 ? XrShared.TUNE_COUNT - XrShared.TUNE_PAGE0_ROWS : 0;
+    }
+
+    public static int idAt(int page, int row) {
+        if (row < 0 || row >= pageRows(page)) {
+            return -1;
+        }
+        return page == 0 ? row : XrShared.TUNE_PAGE0_ROWS + row;
+    }
+
+    /**
+     * The values from what the settings hold: the older settings' parsed
+     * values for the ids they cover, the int keys for the rest, each kept
+     * in its lane. stored is the preferences' map (getAll), any value type.
+     */
+    public static int[] fromSettings(Diorama.Settings d, int holeFill, boolean holeMerge,
+                                     int edgeDilation, Map<String, ?> stored) {
+        int[] t = defaults();
+        t[XrShared.TUNE_VIEW] = d.on ? 1 : 0;
+        t[XrShared.TUNE_GRID] = d.grid;
+        t[XrShared.TUNE_RELIEF] = Math.round(d.relief * 100.0f);
+        t[XrShared.TUNE_CUT] = Math.round(d.cut * 1000.0f);
+        t[XrShared.TUNE_CURVE] = Math.round(d.curve * 100.0f);
+        t[XrShared.TUNE_BACKDROP] = d.back;
+        t[XrShared.TUNE_HOLES] = holeFill;
+        t[XrShared.TUNE_MERGE] = holeMerge ? 1 : 0;
+        t[XrShared.TUNE_DILATION] = edgeDilation;
+        // Round 6's box was a switch; on, it comes in at 60 % until the tab
+        // sets an opacity of its own
+        if (d.box) {
+            t[XrShared.TUNE_BOX] = 60;
+        }
+        for (int id = 0; id < XrShared.TUNE_COUNT; id++) {
+            String key = KEYS[id];
+            Object v = key != null && stored != null ? stored.get(key) : null;
+            if (v instanceof Integer) {
+                t[id] = (Integer)v;
+            }
+            else if (v instanceof String) {
+                Float f = Diorama.number((String)v);
+                if (f != null) {
+                    t[id] = Math.round(f);
+                }
+            }
+            t[id] = clamp(id, t[id]);
+        }
+        return t;
+    }
+
+    /** What to write for a value: the key and the value, as a key's type wants it. */
+    public static final class Stored {
+        public final String key;
+        public final Object value;
+
+        Stored(String key, Object value) {
+            this.key = key;
+            this.value = value;
+        }
+    }
+
+    /**
+     * Where a value is stored and as what. The older settings keep their own
+     * keys and forms (percent strings, list values, switches), so the 2d
+     * settings show what the tab set. The box writes both its opacity and
+     * round 6's switch.
+     */
+    public static Stored[] store(int id, int units) {
+        units = clamp(id, units);
+        switch (id) {
+            case XrShared.TUNE_VIEW:
+                return one("list_vr_view_mode", Diorama.modeValue(units != 0));
+            case XrShared.TUNE_GRID:
+                return one("edit_vr_diorama_grid", Integer.toString(units));
+            case XrShared.TUNE_RELIEF:
+                return one("edit_vr_diorama_relief", Integer.toString(units));
+            case XrShared.TUNE_CUT:
+                return one("edit_vr_diorama_cut", Diorama.percent(units / 1000.0f));
+            case XrShared.TUNE_CURVE:
+                return one("edit_vr_diorama_curve", Integer.toString(units));
+            case XrShared.TUNE_BACKDROP:
+                return one("list_vr_diorama_back", Diorama.backValue(units));
+            case XrShared.TUNE_BOX:
+                return new Stored[] { new Stored(KEYS[id], units),
+                                      new Stored("checkbox_vr_diorama_box", units > 0) };
+            case XrShared.TUNE_HOLES:
+                return one("list_vr_hole_fill", HoleFill.value(units));
+            case XrShared.TUNE_MERGE:
+                return one("checkbox_vr_hole_merge", units != 0);
+            case XrShared.TUNE_DILATION:
+                return one("list_vr_edge_dilation", Integer.toString(units));
+            default:
+                return one(KEYS[id], units);
+        }
+    }
+
+    private static Stored[] one(String key, Object value) {
+        return new Stored[] { new Stored(key, value) };
+    }
+
+    private static final String[] BACKDROPS = { "Off", "Dark", "Blurred" };
+    private static final String[] VIEWS = { "Screen", "Diorama" };
+
+    /** The value as the strip beside its track says it. */
+    public static String format(int id, int units) {
+        switch (id) {
+            case XrShared.TUNE_VIEW:
+                return VIEWS[clamp(id, units)];
+            case XrShared.TUNE_GRID:
+                return Integer.toString(units);
+            case XrShared.TUNE_CUT:
+                return units <= 0 ? "Off" : DepthRates.format(units / 10.0f) + "%";
+            case XrShared.TUNE_CURVE:
+                return units == 0 ? "Even" : (units > 0 ? "+" : "") + units + "%";
+            case XrShared.TUNE_BACKDROP:
+                return BACKDROPS[clamp(id, units)];
+            case XrShared.TUNE_BOX_WIDTH:
+                return units + " px";
+            case XrShared.TUNE_RES:
+                return units <= 0 ? "R6" : units + "%";
+            case XrShared.TUNE_TEMPORAL:
+            case XrShared.TUNE_RANGE:
+                return units <= 0 ? "Off" : units >= 1000
+                        ? DepthRates.format(units / 1000.0f) + " s" : units + " ms";
+            case XrShared.TUNE_FREEZE:
+            case XrShared.TUNE_MERGE:
+                return units != 0 ? "On" : "Off";
+            case XrShared.TUNE_DILATION:
+                return units <= 0 ? "Off" : Integer.toString(units);
+            case XrShared.TUNE_HOLES:
+                return HoleFill.name(clamp(id, units));
+            case XrShared.TUNE_PLANE:
+                return units + "%";
+            default:
+                return units <= 0 ? "Off" : units + "%";
+        }
+    }
+
+    /** The notice a change from the tab's A/B button says. */
+    public static String abNotice(int id, int units) {
+        return String.format(Locale.ROOT, "A/B: %s %s", LABELS[id], format(id, units));
+    }
+}

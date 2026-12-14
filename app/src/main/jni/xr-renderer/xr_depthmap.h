@@ -244,4 +244,45 @@ int depthResetsTake(DepthResets* r, int pair);
 // This pair's capture made no map, so its resets go to the next one made
 void depthResetsDrop(DepthResets* r, int pair);
 
+
+// Round 7. A still picture: the per texel average with each texel's own
+// pace, alphaMove where its guide colour moved since the last map by more
+// than thresh (summed R+G+B bytes) and alphaStill where it did not, so the
+// model's noise on an unchanged picture is averaged out slowly while
+// anything that moves follows at once. v and avg top row first, the guides
+// RGBA bottom row first as read back; no previous guide counts as moved.
+// Returns how many texels moved.
+int depthStillBlend(float* avg, const float* v, const unsigned char* guide,
+                    const unsigned char* prevGuide, int w, int h, float alphaMove,
+                    float alphaStill, int thresh, int seed);
+#define DEPTH_STILL_TEXEL_DIFF 24
+// A map with no more than this share of its texels moved counts as still,
+// so a cursor or a blinking caret does not wake it
+#define DEPTH_STILL_SHARE 0.002f
+// Still for this long, the map is frozen as it stands until something moves
+#define DEPTH_STILL_HOLD_S 1.0f
+typedef struct {
+    float stillSec;
+    int frozen;
+} DepthStill;
+// Steps the stillness on by one map; returns whether the map is frozen
+int depthStillStep(DepthStill* s, int moving, int count, float dtSec, float holdSec);
+
+// The filters on the normalised map (0..1, any row order), each blended in
+// by strength 0..1 and a no-op at 0. tmp is a scratch map of w by h.
+// A 3x3 median
+void depthMedian3(float* d, float* tmp, int w, int h, float strength);
+// A 5x5 bilateral weighted by the guide's colour (RGBA bytes in the map's
+// row order), so depth is smoothed within a surface and not across a colour
+// edge
+void depthJointBilateral(float* d, const unsigned char* guide, float* tmp, int w, int h,
+                         float strength);
+// Stair steps taken out of depth edges: a five tap average along each edge
+// (FXAA-like), where the gradient is; the cheap stand in for iw3's depth_aa
+void depthEdgeAntiAlias(float* d, float* tmp, int w, int h, float strength);
+// The quadric (tilt and bowl) a least squares fit finds in the map taken out
+// by strength, its level kept; coef gets the fit (1, x, y, x2, xy, y2 over
+// -1..1) when not NULL. Returns 0 when nothing was done.
+int depthFlatten(float* d, int w, int h, float strength, float coef[6]);
+
 #endif

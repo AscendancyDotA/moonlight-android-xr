@@ -1,4 +1,5 @@
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "xr_depthmap.h"
@@ -564,4 +565,268 @@ int depthResetsTake(DepthResets* r, int pair) {
 void depthResetsDrop(DepthResets* r, int pair) {
     r->carry |= r->pair[pair];
     r->pair[pair] = 0;
+}
+
+
+// ---- Round 7: a still picture keeps a still map, and the filters ----
+
+// The texel's colour moved between the two guides by more than this, summed
+// over R, G and B in bytes: past what a video encoder's noise moves an
+// unchanged screen by
+static int guideMoved(const unsigned char* a, const unsigned char* b, int thresh) {
+    int d = abs((int)a[0] - (int)b[0]) + abs((int)a[1] - (int)b[1]) + abs((int)a[2] - (int)b[2]);
+    return d > thresh;
+}
+
+int depthStillBlend(float* avg, const float* v, const unsigned char* guide,
+                    const unsigned char* prevGuide, int w, int h, float alphaMove,
+                    float alphaStill, int thresh, int seed) {
+    int moving = 0;
+    for (int y = 0; y < h; y++) {
+        // v and avg run top row first, the guides bottom row first
+        const unsigned char* g = guide != NULL ? guide + (size_t)(h - 1 - y) * w * 4 : NULL;
+        const unsigned char* p = prevGuide != NULL ? prevGuide + (size_t)(h - 1 - y) * w * 4
+                                                   : NULL;
+        float* a = avg + (size_t)y * w;
+        const float* s = v + (size_t)y * w;
+        for (int x = 0; x < w; x++) {
+            int moved = g == NULL || p == NULL || guideMoved(g + x * 4, p + x * 4, thresh);
+            moving += moved;
+            float val = s[x];
+            if (seed) {
+                a[x] = val;
+            }
+            else if (isfinite(val)) {
+                float cur = a[x];
+                float k = moved ? alphaMove : alphaStill;
+                a[x] = isfinite(cur) ? cur + k * (val - cur) : val;
+            }
+        }
+    }
+    return moving;
+}
+
+int depthStillStep(DepthStill* s, int moving, int count, float dtSec, float holdSec) {
+    float share = count > 0 ? (float)moving / (float)count : 1.0f;
+    if (share > DEPTH_STILL_SHARE) {
+        s->stillSec = 0.0f;
+        s->frozen = 0;
+        return 0;
+    }
+    float dt = dtSec < 0.0f ? 0.0f : dtSec > DEPTH_TAU_DT_MAX_S ? DEPTH_TAU_DT_MAX_S : dtSec;
+    s->stillSec += dt;
+    if (s->stillSec >= holdSec) {
+        s->frozen = 1;
+    }
+    return s->frozen;
+}
+
+static int cmpSwap(float* a, float* b) {
+    if (*a > *b) {
+        float t = *a;
+        *a = *b;
+        *b = t;
+    }
+    return 0;
+}
+
+// The median of nine by the 19 exchange network
+static float median9(float p[9]) {
+    cmpSwap(&p[1], &p[2]); cmpSwap(&p[4], &p[5]); cmpSwap(&p[7], &p[8]);
+    cmpSwap(&p[0], &p[1]); cmpSwap(&p[3], &p[4]); cmpSwap(&p[6], &p[7]);
+    cmpSwap(&p[1], &p[2]); cmpSwap(&p[4], &p[5]); cmpSwap(&p[7], &p[8]);
+    cmpSwap(&p[0], &p[3]); cmpSwap(&p[5], &p[8]); cmpSwap(&p[4], &p[7]);
+    cmpSwap(&p[3], &p[6]); cmpSwap(&p[1], &p[4]); cmpSwap(&p[2], &p[5]);
+    cmpSwap(&p[4], &p[7]); cmpSwap(&p[4], &p[2]); cmpSwap(&p[6], &p[4]);
+    cmpSwap(&p[4], &p[2]);
+    return p[4];
+}
+
+void depthMedian3(float* d, float* tmp, int w, int h, float strength) {
+    if (!(strength > 0.0f) || w < 3 || h < 3) {
+        return;
+    }
+    if (strength > 1.0f) strength = 1.0f;
+    memcpy(tmp, d, (size_t)w * h * sizeof(float));
+    for (int y = 0; y < h; y++) {
+        const float* up = tmp + (size_t)(y > 0 ? y - 1 : 0) * w;
+        const float* mid = tmp + (size_t)y * w;
+        const float* dn = tmp + (size_t)(y < h - 1 ? y + 1 : h - 1) * w;
+        float* o = d + (size_t)y * w;
+        for (int x = 0; x < w; x++) {
+            int l = x > 0 ? x - 1 : 0, r = x < w - 1 ? x + 1 : w - 1;
+            float p[9] = { up[l], up[x], up[r], mid[l], mid[x], mid[r], dn[l], dn[x], dn[r] };
+            float m = median9(p);
+            o[x] = mid[x] + strength * (m - mid[x]);
+        }
+    }
+}
+
+// exp(-(dc / sigma)^2 / 2) for a colour distance dc of 0..765 summed bytes,
+// tabled once per sigma
+static void colourWeights(float* table, float sigma) {
+    for (int i = 0; i < 766; i++) {
+        float t = (float)i / sigma;
+        table[i] = expf(-0.5f * t * t);
+    }
+}
+
+void depthJointBilateral(float* d, const unsigned char* guide, float* tmp, int w, int h,
+                         float strength) {
+    if (!(strength > 0.0f) || w < 5 || h < 5) {
+        return;
+    }
+    if (strength > 1.0f) strength = 1.0f;
+    // Wider in colour the stronger it is: at full strength texels a fifth
+    // of the colour range apart still count half
+    static float table[766];
+    static float tableSigma = -1.0f;
+    float sigma = 12.0f + 60.0f * strength;
+    if (sigma != tableSigma) {
+        colourWeights(table, sigma);
+        tableSigma = sigma;
+    }
+    // 5x5, spatial sigma 1.2 texels
+    static const float SPATIAL[3] = { 1.0f, 0.7066483f, 0.2493522f };
+    memcpy(tmp, d, (size_t)w * h * sizeof(float));
+    for (int y = 0; y < h; y++) {
+        for (int x = 0; x < w; x++) {
+            const unsigned char* c0 = guide + ((size_t)y * w + x) * 4;
+            float sum = 0.0f, wsum = 0.0f;
+            for (int j = -2; j <= 2; j++) {
+                int yy = y + j < 0 ? 0 : y + j >= h ? h - 1 : y + j;
+                const float* row = tmp + (size_t)yy * w;
+                const unsigned char* grow = guide + (size_t)yy * w * 4;
+                float sj = SPATIAL[j < 0 ? -j : j];
+                for (int i = -2; i <= 2; i++) {
+                    int xx = x + i < 0 ? 0 : x + i >= w ? w - 1 : x + i;
+                    const unsigned char* c = grow + xx * 4;
+                    int dc = abs((int)c[0] - (int)c0[0]) + abs((int)c[1] - (int)c0[1])
+                            + abs((int)c[2] - (int)c0[2]);
+                    float wt = sj * SPATIAL[i < 0 ? -i : i] * table[dc];
+                    sum += wt * row[xx];
+                    wsum += wt;
+                }
+            }
+            float f = sum / wsum;
+            float cur = tmp[(size_t)y * w + x];
+            d[(size_t)y * w + x] = cur + strength * (f - cur);
+        }
+    }
+}
+
+static float sampleClamped(const float* m, int w, int h, float x, float y) {
+    x = x < 0.0f ? 0.0f : x > (float)(w - 1) ? (float)(w - 1) : x;
+    y = y < 0.0f ? 0.0f : y > (float)(h - 1) ? (float)(h - 1) : y;
+    int x0 = (int)x, y0 = (int)y;
+    int x1 = x0 + 1 < w ? x0 + 1 : x0, y1 = y0 + 1 < h ? y0 + 1 : y0;
+    float fx = x - (float)x0, fy = y - (float)y0;
+    float a = m[(size_t)y0 * w + x0] + fx * (m[(size_t)y0 * w + x1] - m[(size_t)y0 * w + x0]);
+    float b = m[(size_t)y1 * w + x0] + fx * (m[(size_t)y1 * w + x1] - m[(size_t)y1 * w + x0]);
+    return a + fy * (b - a);
+}
+
+void depthEdgeAntiAlias(float* d, float* tmp, int w, int h, float strength) {
+    if (!(strength > 0.0f) || w < 3 || h < 3) {
+        return;
+    }
+    if (strength > 1.0f) strength = 1.0f;
+    memcpy(tmp, d, (size_t)w * h * sizeof(float));
+    for (int y = 1; y < h - 1; y++) {
+        const float* up = tmp + (size_t)(y - 1) * w;
+        const float* mid = tmp + (size_t)y * w;
+        const float* dn = tmp + (size_t)(y + 1) * w;
+        for (int x = 1; x < w - 1; x++) {
+            // Sobel, then a five tap average along the edge (across the
+            // gradient), which takes the stair steps out of an edge without
+            // moving it
+            float gx = (up[x + 1] + 2.0f * mid[x + 1] + dn[x + 1])
+                    - (up[x - 1] + 2.0f * mid[x - 1] + dn[x - 1]);
+            float gy = (dn[x - 1] + 2.0f * dn[x] + dn[x + 1])
+                    - (up[x - 1] + 2.0f * up[x] + up[x + 1]);
+            float g2 = gx * gx + gy * gy;
+            if (g2 < 1e-6f) {
+                continue;
+            }
+            float inv = 1.0f / sqrtf(g2);
+            float tx = -gy * inv, ty = gx * inv;
+            float s = mid[x] * 0.3f;
+            s += 0.225f * (sampleClamped(tmp, w, h, x + tx, y + ty)
+                           + sampleClamped(tmp, w, h, x - tx, y - ty));
+            s += 0.125f * (sampleClamped(tmp, w, h, x + 2.0f * tx, y + 2.0f * ty)
+                           + sampleClamped(tmp, w, h, x - 2.0f * tx, y - 2.0f * ty));
+            // Only where there is an edge: weight by the gradient against a
+            // tenth of the range per texel
+            float e = sqrtf(g2) * 2.5f;
+            e = e > 1.0f ? 1.0f : e;
+            d[(size_t)y * w + x] = mid[x] + strength * e * (s - mid[x]);
+        }
+    }
+}
+
+int depthFlatten(float* d, int w, int h, float strength, float coef[6]) {
+    if (!(strength > 0.0f) || w < 4 || h < 4) {
+        return 0;
+    }
+    if (strength > 1.0f) strength = 1.0f;
+    // Least squares of a quadric in x, y in -1..1 over a lattice of texels:
+    // 1, x, y, x^2, xy, y^2
+    double ata[6][6] = { { 0 } }, atb[6] = { 0 };
+    int stepX = w / 64 > 1 ? w / 64 : 1, stepY = h / 64 > 1 ? h / 64 : 1;
+    for (int y = 0; y < h; y += stepY) {
+        double fy = 2.0 * (y + 0.5) / h - 1.0;
+        for (int x = 0; x < w; x += stepX) {
+            double fx = 2.0 * (x + 0.5) / w - 1.0;
+            double b[6] = { 1.0, fx, fy, fx * fx, fx * fy, fy * fy };
+            double v = d[(size_t)y * w + x];
+            for (int i = 0; i < 6; i++) {
+                atb[i] += b[i] * v;
+                for (int j = 0; j < 6; j++) {
+                    ata[i][j] += b[i] * b[j];
+                }
+            }
+        }
+    }
+    // Gauss-Jordan with partial pivoting
+    double m[6][7];
+    for (int i = 0; i < 6; i++) {
+        for (int j = 0; j < 6; j++) m[i][j] = ata[i][j];
+        m[i][6] = atb[i];
+    }
+    for (int c = 0; c < 6; c++) {
+        int piv = c;
+        for (int r = c + 1; r < 6; r++) {
+            if (fabs(m[r][c]) > fabs(m[piv][c])) piv = r;
+        }
+        if (fabs(m[piv][c]) < 1e-12) {
+            return 0;
+        }
+        if (piv != c) {
+            for (int k = 0; k < 7; k++) {
+                double t = m[c][k]; m[c][k] = m[piv][k]; m[piv][k] = t;
+            }
+        }
+        for (int r = 0; r < 6; r++) {
+            if (r == c) continue;
+            double f = m[r][c] / m[c][c];
+            for (int k = c; k < 7; k++) m[r][k] -= f * m[c][k];
+        }
+    }
+    float k[6];
+    for (int i = 0; i < 6; i++) {
+        k[i] = (float)(m[i][6] / m[i][i]);
+        if (coef != NULL) coef[i] = k[i];
+    }
+    // Only the shape goes: the constant stays, so the map keeps its level
+    for (int y = 0; y < h; y++) {
+        float fy = 2.0f * (y + 0.5f) / h - 1.0f;
+        float* row = d + (size_t)y * w;
+        for (int x = 0; x < w; x++) {
+            float fx = 2.0f * (x + 0.5f) / w - 1.0f;
+            float shape = k[1] * fx + k[2] * fy + k[3] * fx * fx + k[4] * fx * fy + k[5] * fy * fy;
+            float v = row[x] - strength * shape;
+            row[x] = v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v;
+        }
+    }
+    return 1;
 }

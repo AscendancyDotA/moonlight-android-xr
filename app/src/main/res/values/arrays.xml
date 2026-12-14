@@ -262,9 +262,9 @@
         <item>diorama</item>
     </string-array>
     <string-array name="vr_diorama_back_names">
-        <item>Off</item>
-        <item>Dark</item>
-        <item>Blurred</item>
+        <item>Off (only the room behind the cuts)</item>
+        <item>Dark copy of the picture</item>
+        <item>Blurred copy of the picture</item>
     </string-array>
     <string-array name="vr_diorama_back_values" translatable="false">
         <item>off</item>

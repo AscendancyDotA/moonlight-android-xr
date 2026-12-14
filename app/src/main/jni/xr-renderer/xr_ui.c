@@ -97,6 +97,9 @@ float effectiveCurvature(XrCtx* ctx) {
 // dead while one is on, and the first tab is the Room tab instead. Which rows
 // the panel shows, which the input side has to agree with.
 int cogFace(XrCtx* ctx) {
+    if (ctx->cogTab == COG_TAB_DIORAMA) {
+        return ctx->tunePage == 1 ? COG_FACE_DIO_DEPTH : COG_TAB_DIORAMA;
+    }
     return ctx->cogTab == COG_TAB_SCREEN && roomEffective(ctx) > 0 ? COG_FACE_ROOM
                                                                     : ctx->cogTab;
 }
@@ -108,6 +111,13 @@ int cogFace(XrCtx* ctx) {
 // greyed, which the room's display tab always has.
 int cogArt(XrCtx* ctx) {
     int style = roomEffective(ctx);
+    if (ctx->cogTab == COG_TAB_DIORAMA) {
+        int depthPage = ctx->tunePage == 1;
+        if (style <= 0) {
+            return depthPage ? COG_ART_DIO_DEPTH : COG_TAB_DIORAMA;
+        }
+        return depthPage ? COG_ART_ROOM_DIO_DEPTH : COG_ART_ROOM_DIORAMA;
+    }
     if (style <= 0) {
         if (!ctx->headLockedPref && ctx->cogTab == COG_TAB_SCREEN) {
             return COG_ART_SCREEN_WORLD;
@@ -518,6 +528,9 @@ int exitPromptZone(float u, float v) {
 
 // How many rows a face has, whatever kind they are
 int cogTabRowCount(int face) {
+    if (cogFaceIsDio(face)) {
+        return 1 + tunePageRows(cogDioPage(face));
+    }
     if (face == COG_TAB_SCREEN) {
         return COG_SCREEN_ROW_COUNT;
     }
@@ -539,6 +552,9 @@ int cogTabRowCount(int face) {
 
 // Whether a row is a track to drag rather than a row of cells to press
 int cogRowIsTrack(int face, int row) {
+    if (cogFaceIsDio(face)) {
+        return row != COG_DIO_ROW_PAGE;
+    }
     if (face == COG_TAB_DISPLAY) {
         return row == COG_DISPLAY_SLIDER_ROW;
     }
@@ -553,6 +569,9 @@ int cogRowIsTrack(int face, int row) {
 
 // How many cells a row of cells has, on whichever face it is
 int cogRowCells(int face, int row) {
+    if (cogFaceIsDio(face)) {
+        return TUNE_PAGES;
+    }
     if (face == COG_FACE_ROOM) {
         return COG_ROOM_SWITCH_CELLS;
     }
@@ -583,6 +602,11 @@ int cogRowCells(int face, int row) {
 // Whether a row can do anything here. A dead row is drawn greyed, carries no
 // thumb and takes no press, so the art, the layers and the hit test all ask.
 int cogRowLive(XrCtx* ctx, int face, int row) {
+    // The pages always switch; every value needs the depth model, in either
+    // view, and is live in both
+    if (cogFaceIsDio(face)) {
+        return row == COG_DIO_ROW_PAGE || ctx->stereoMode == DEPTH_MODE_MODEL;
+    }
     // Curving needs a layer type this runtime may not have
     if (face == COG_TAB_SCREEN && row == COG_SLIDER_CURVE) {
         return ctx->cylinderSupported;
@@ -626,7 +650,11 @@ float cogSliderValue(XrCtx* ctx, int face, int slider) {
     XrVector3f p = ctx->screenPose.position;
     float t = 0.0f;
 
-    if (face == COG_TAB_DISPLAY) {
+    if (cogFaceIsDio(face)) {
+        int id = cogDioTune(face, slider);
+        t = id >= 0 ? tunePlace(id, tuneGet(ctx, id)) : 0.0f;
+    }
+    else if (face == COG_TAB_DISPLAY) {
         // Only one row on this tab has a thumb, so which one it is does not
         // need asking
         t = ctx->ambiIntensity;
@@ -701,6 +729,15 @@ float cogSliderValue(XrCtx* ctx, int face, int slider) {
 // thumb travels stops short of the track's ends, where the step buttons are.
 void cogApplySlider(XrCtx* ctx, int face, int slider, float pu) {
     float t = cogRunPlace(pu);
+
+    // Whole units of the value's lane, in force at once in either view
+    if (cogFaceIsDio(face)) {
+        int id = cogDioTune(face, slider);
+        if (id >= 0) {
+            tuneSet(ctx, id, tuneUnitsAt(id, t));
+        }
+        return;
+    }
 
     if (face == COG_FACE_ROOM) {
         // Whole units, the ones each preference is stored in, so the thumb
@@ -1044,6 +1081,9 @@ void cogApplyRoomCell(XrCtx* ctx, int row, int cell, float* out) {
 // none is. A separation dragged to somewhere between the presets is none of
 // them, so their row carries no ring.
 int cogCellInForce(XrCtx* ctx, int face, int row) {
+    if (cogFaceIsDio(face)) {
+        return row == COG_DIO_ROW_PAGE ? cogDioPage(face) : -1;
+    }
     if (face == COG_FACE_ROOM) {
         return cogRoomCellValue(ctx, row);
     }
@@ -1109,6 +1149,7 @@ static void cogApply3dCell(XrCtx* ctx, int row, int cell, float* out) {
     // Takes effect here at once; Java only stores it
     if (row == COG_ROW3D_HOLES && cell >= 0 && cell < HOLE_FILL_COUNT) {
         ctx->holeFill = cell;
+        ctx->tune[TUNE_HOLES] = cell;
         out[IN_SETTING] = (float)SETTING_HOLE_FILL;
         out[IN_SETTING_VALUE] = (float)cell;
         LOGEV("hole fill %d from the panel", cell);
@@ -1126,11 +1167,7 @@ static void cogApply3dCell(XrCtx* ctx, int row, int cell, float* out) {
     // grid, relief, cut and curve are Java's, which hands the values back
     if (row == COG_ROW3D_VIEW && cell >= 0 && cell < DIORAMA_CELLS) {
         if (cell == DIORAMA_CELL_SCREEN || cell == DIORAMA_CELL_DIORAMA) {
-            int on = cell == DIORAMA_CELL_DIORAMA;
-            if (on != ctx->dio.set.on) {
-                ctx->dio.set.on = on;
-                ctx->warpRedraw = 1;
-            }
+            setDioramaOn(ctx, cell == DIORAMA_CELL_DIORAMA);
         }
         out[IN_SETTING] = (float)SETTING_DIORAMA;
         out[IN_SETTING_VALUE] = (float)cell;
@@ -1160,6 +1197,14 @@ static void cogApply3dCell(XrCtx* ctx, int row, int cell, float* out) {
 // A press on a cell, whichever tab it is on, applied here and now and handed
 // to Java to store in the same frame
 void cogApplyCell(XrCtx* ctx, int face, int row, int cell, float* out) {
+    // The page switch is this session's only
+    if (cogFaceIsDio(face)) {
+        if (row == COG_DIO_ROW_PAGE && cell >= 0 && cell < TUNE_PAGES) {
+            ctx->tunePage = cell;
+            ctx->cogHoverSlider = -1;
+        }
+        return;
+    }
     if (face == COG_FACE_ROOM) {
         cogApplyRoomCell(ctx, row, cell, out);
         return;
@@ -1196,6 +1241,20 @@ void cogDragEnded(XrCtx* ctx, float* out) {
     ctx->cogDragByGaze = 0;
 
     if (slider < 0) {
+        return;
+    }
+    if (cogFaceIsDio(face)) {
+        int id = cogDioTune(face, slider);
+        if (id >= 0) {
+            int units = tuneGet(ctx, id);
+            if (id != ctx->tuneLast) {
+                ctx->tuneLast = id;
+                ctx->tuneSaved = tuneOff(id);
+            }
+            out[IN_SETTING] = (float)SETTING_TUNE;
+            out[IN_SETTING_VALUE] = tunePack(id, units);
+            LOGEV("diorama tab: %s %d from the panel", tuneName(id), units);
+        }
         return;
     }
     if (face == COG_TAB_SCREEN && slider == COG_SLIDER_AIM_SENSITIVITY) {
@@ -1313,6 +1372,14 @@ void cogReadouts(XrCtx* ctx, int* values) {
         return;
     }
     int face = cogFace(ctx);
+    if (cogFaceIsDio(face)) {
+        values[0] = READOUT_TUNE + cogDioPage(face);
+        int rows = cogTabRowCount(face);
+        for (int row = 1; row < rows && 1 + row < READOUT_VALUES; row++) {
+            values[1 + row] = tuneGet(ctx, cogDioTune(face, row));
+        }
+        return;
+    }
     if (face == COG_TAB_PICTURE) {
         values[0] = READOUT_PICTURE;
         for (int row = 0; row < PICTURE_VALUES; row++) {
@@ -1486,4 +1553,126 @@ Java_com_limelight_binding_video_XrRenderer_nativeSetPicture(JNIEnv* env, jobjec
           ctx->pictureUnits[PICTURE_BRIGHTNESS], ctx->pictureUnits[PICTURE_CONTRAST],
           ctx->pictureUnits[PICTURE_GAMMA], ctx->pictureUnits[PICTURE_SATURATION],
           ctx->gradeOn ? "on" : "off");
+}
+
+// ---- The Diorama tab's values (TUNE_ in xr_shared.h) ----
+
+// The view, kept in step with the tab's first value, and the screen's warp
+// drawn again at once so a still picture shows the switch
+void setDioramaOn(XrCtx* ctx, int on) {
+    on = on ? 1 : 0;
+    ctx->tune[TUNE_VIEW] = on;
+    if (on != ctx->dio.set.on) {
+        ctx->dio.set.on = on;
+        ctx->warpRedraw = 1;
+    }
+}
+
+// A value as it is in force now: the ones the 3D tab and the 2d settings move
+// as well are read where they live
+int tuneGet(XrCtx* ctx, int id) {
+    switch (id) {
+        case TUNE_VIEW: return ctx->dio.set.on;
+        case TUNE_HOLES: return ctx->holeFill;
+        case TUNE_MERGE: return ctx->holeMerge;
+        case TUNE_DILATION: return ctx->edgeDilation;
+        case TUNE_TEMPORAL: return ctx->depthTauMs;
+        case TUNE_RANGE: return ctx->rangeTauMs;
+        default: return id >= 0 && id < TUNE_COUNT ? ctx->tune[id] : 0;
+    }
+}
+
+// One value put in force at once: the diorama's on its next frame, the depth
+// filters on the stage thread's next map, the hole fill on the warp's next
+// draw
+void tuneSet(XrCtx* ctx, int id, int units) {
+    if (id < 0 || id >= TUNE_COUNT) {
+        return;
+    }
+    units = tuneClamp(id, units);
+    ctx->tune[id] = units;
+    switch (id) {
+        case TUNE_VIEW:
+            setDioramaOn(ctx, units);
+            return;
+        case TUNE_HOLES:
+            ctx->holeFill = units;
+            return;
+        case TUNE_MERGE:
+            ctx->holeMerge = units;
+            return;
+        case TUNE_DILATION:
+            ctx->edgeDilation = units;
+            return;
+        case TUNE_TEMPORAL:
+            ctx->depthTauMs = units;
+            return;
+        case TUNE_RANGE:
+            ctx->rangeTauMs = units;
+            return;
+        default:
+            break;
+    }
+    if (id < TUNE_PAGE0_ROWS) {
+        int on = ctx->dio.set.on;
+        dioramaSettingsFromTune(ctx->tune, &ctx->dio.set);
+        ctx->dio.set.on = on;
+    }
+}
+
+// Every value at once, from Java at the start of the session
+void tuneSetAll(XrCtx* ctx, const int* units) {
+    for (int id = 0; id < TUNE_COUNT; id++) {
+        ctx->tune[id] = tuneClamp(id, units[id]);
+    }
+    int on = ctx->tune[TUNE_VIEW];
+    dioramaSettingsFromTune(ctx->tune, &ctx->dio.set);
+    ctx->dio.set.on = 0;
+    setDioramaOn(ctx, on);
+    ctx->holeFill = ctx->tune[TUNE_HOLES];
+    ctx->holeMerge = ctx->tune[TUNE_MERGE];
+    ctx->edgeDilation = ctx->tune[TUNE_DILATION];
+    ctx->depthTauMs = ctx->tune[TUNE_TEMPORAL];
+    ctx->rangeTauMs = ctx->tune[TUNE_RANGE];
+}
+
+// The A/B button: the last value moved flipped between where it is and off
+// (round 6's way for the values with no off), in force and stored at once
+void tuneAb(XrCtx* ctx, float* out) {
+    int id = ctx->tuneLast;
+    if (id < 0) {
+        LOGEV("diorama tab: A/B with nothing moved yet");
+        return;
+    }
+    int before = tuneGet(ctx, id);
+    int after = tuneFlip(id, before, &ctx->tuneSaved);
+    tuneSet(ctx, id, after);
+    out[IN_SETTING] = (float)SETTING_TUNE_AB;
+    out[IN_SETTING_VALUE] = tunePack(id, tuneGet(ctx, id));
+    LOGEV("diorama tab: A/B %s %d to %d", tuneName(id), before, tuneGet(ctx, id));
+}
+
+// Every value of the Diorama tab, TUNE_ order, handed down at the start of
+// the session and whenever Java moves one (the 3D tab's view steps, the 2d
+// settings)
+JNIEXPORT void JNICALL
+Java_com_limelight_binding_video_XrRenderer_nativeSetTune(JNIEnv* env, jobject thiz, jlong handle,
+                                                          jintArray values) {
+    XrCtx* ctx = (XrCtx*)(intptr_t)handle;
+    if (ctx == NULL || values == NULL || (*env)->GetArrayLength(env, values) < TUNE_COUNT) {
+        return;
+    }
+    int units[TUNE_COUNT];
+    (*env)->GetIntArrayRegion(env, values, 0, TUNE_COUNT, units);
+    tuneSetAll(ctx, units);
+    const DioramaSettings* s = &ctx->dio.set;
+    LOGEV("diorama tab: %s, grid %d, relief %.2f, plane %.2f, cut %.3f, curve %.2f, backdrop %d, "
+          "box %.2f x%d, sharpen %.2f, resolution %.2f, flatten %d; depth: temporal %d ms, "
+          "range %d ms, still %d%%, freeze %d, median %d, bilateral %d, edge aa %d, dilation %d, "
+          "hole fill %d, merge %d", s->on ? "diorama" : "screen", s->gridLong, s->relief,
+          s->plane, s->cut, s->curve, s->back, s->box, s->boxWidth, s->sharpen, s->density,
+          ctx->tune[TUNE_FLATTEN], ctx->tune[TUNE_TEMPORAL], ctx->tune[TUNE_RANGE],
+          ctx->tune[TUNE_STILL], ctx->tune[TUNE_FREEZE], ctx->tune[TUNE_MEDIAN],
+          ctx->tune[TUNE_BILATERAL], ctx->tune[TUNE_DEPTH_AA], ctx->tune[TUNE_DILATION],
+          ctx->tune[TUNE_HOLES], ctx->tune[TUNE_MERGE]);
 }

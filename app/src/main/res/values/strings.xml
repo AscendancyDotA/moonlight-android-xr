@@ -601,10 +601,11 @@
     <string name="summary_vr_diorama_cut">Where the depth jumps by more than this share of the whole depth range between neighbouring vertices, the mesh is cut, so a near edge does not stretch like rubber over the background. 0 cuts nothing, higher cuts less. Empty keeps 6.</string>
     <string name="title_vr_diorama_curve">Diorama depth curve</string>
     <string name="summary_vr_diorama_curve">-100 to 100: below 0 spreads the far depths, above 0 the near ones, 0 keeps them even. Empty keeps 0.</string>
-    <string name="title_vr_diorama_back">Diorama back fill</string>
-    <string name="summary_vr_diorama_back">What shows through the cuts: nothing, a dark copy of the picture, or a blurred one</string>
+    <string name="title_vr_diorama_back">Diorama backdrop (far plane)</string>
+    <string name="summary_vr_diorama_back">The flat backdrop on the diorama\'s far plane, at its farthest depth, which shows where the relief is cut at depth jumps: nothing (the room shows through), a dark copy of the picture, or a blurred one. It moves back with the farthest depth when the screen plane is set forward. Also on the Diorama tab, with every other diorama value.</string>
     <string name="title_vr_diorama_box">Diorama box</string>
-    <string name="summary_vr_diorama_box">Draw thin edges of a box round the diorama</string>
+    <string name="summary_vr_diorama_box">Draw the edges of a box round the diorama. Its opacity and line width are on the Diorama tab.</string>
+    <string name="vr_panel_tab_diorama">Diorama</string>
     <string name="summary_vr_depth_detail">The short side of the picture as the ZipDepth model looks at it; the long side follows the picture\'s own shape, like iw3. More detail costs the GPU more time per depth map. Auto starts at 288 and moves between 224 and 384 to hold the depth maps a second set below. 448 and 512 are experimental. XR2 Gen 2 headsets only.</string>
     <string name="title_vr_crop">Picture crop</string>
     <string name="summary_vr_crop">Shows only part of the stream, and runs the 3D on that part alone. Auto finds black bars around the picture, 4:3 and Cinema cut a fixed shape, Custom uses the four edges below.</string>

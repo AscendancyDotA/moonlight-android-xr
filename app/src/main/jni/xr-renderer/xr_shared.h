@@ -181,6 +181,158 @@
 #define DIORAMA_BACK_BLUR 2
 #define DIORAMA_BACK_COUNT 3
 
+// The Diorama tab (round 7): every value of the diorama's look and every
+// depth map filter, each a track of whole units with its own lane, live in
+// both views. Two pages of rows under a page switch, and an A/B button that
+// flips the last value moved between where it is and off. A value's id is
+// its place in this list; page 0 holds the first TUNE_PAGE0_ROWS, page 1 the
+// rest. Java stores each under its own key (Tune.java), the native side keeps
+// them in force (xr_tune.c).
+#define TUNE_VIEW 0
+#define TUNE_GRID 1
+#define TUNE_RELIEF 2
+#define TUNE_PLANE 3
+#define TUNE_CUT 4
+#define TUNE_CURVE 5
+#define TUNE_BACKDROP 6
+#define TUNE_BOX 7
+#define TUNE_BOX_WIDTH 8
+#define TUNE_SHARPEN 9
+#define TUNE_RES 10
+#define TUNE_FLATTEN 11
+#define TUNE_TEMPORAL 12
+#define TUNE_RANGE 13
+#define TUNE_STILL 14
+#define TUNE_FREEZE 15
+#define TUNE_MEDIAN 16
+#define TUNE_BILATERAL 17
+#define TUNE_DEPTH_AA 18
+#define TUNE_DILATION 19
+#define TUNE_HOLES 20
+#define TUNE_MERGE 21
+#define TUNE_COUNT 22
+#define TUNE_PAGE0_ROWS 12
+#define TUNE_PAGES 2
+// The most rows a page has
+#define TUNE_PAGE_ROWS 12
+// The lanes, in whole units: min, max, default, and the units one step of
+// the track's buttons moves. The view: 0 screen, 1 diorama.
+#define TUNE_VIEW_MIN 0
+#define TUNE_VIEW_MAX 1
+#define TUNE_VIEW_DEF 0
+#define TUNE_VIEW_STEP 1
+// Vertices along the long side
+#define TUNE_GRID_MIN 16
+#define TUNE_GRID_MAX 1024
+#define TUNE_GRID_DEF 256
+#define TUNE_GRID_STEP 16
+// Percent of the object's width from the farthest to the nearest depth
+#define TUNE_RELIEF_MIN 0
+#define TUNE_RELIEF_MAX 200
+#define TUNE_RELIEF_DEF 30
+#define TUNE_RELIEF_STEP 1
+// Which depth sits on the screen plane, percent from the nearest (0: the
+// whole relief in front of the screen, as round 6) to the farthest (100: all
+// of it behind)
+#define TUNE_PLANE_MIN 0
+#define TUNE_PLANE_MAX 100
+#define TUNE_PLANE_DEF 50
+#define TUNE_PLANE_STEP 5
+// Tenths of a percent of the depth range a step between neighbours may be
+#define TUNE_CUT_MIN 0
+#define TUNE_CUT_MAX 500
+#define TUNE_CUT_DEF 60
+#define TUNE_CUT_STEP 5
+// Percent, -100 spreads the far depths, 100 the near ones
+#define TUNE_CURVE_MIN -100
+#define TUNE_CURVE_MAX 100
+#define TUNE_CURVE_DEF 0
+#define TUNE_CURVE_STEP 5
+// The backdrop on the far plane, DIORAMA_BACK_ order
+#define TUNE_BACKDROP_MIN 0
+#define TUNE_BACKDROP_MAX 2
+#define TUNE_BACKDROP_DEF 2
+#define TUNE_BACKDROP_STEP 1
+// The box's opacity in percent, 0 for no box, and its lines' width in pixels
+#define TUNE_BOX_MIN 0
+#define TUNE_BOX_MAX 100
+#define TUNE_BOX_DEF 0
+#define TUNE_BOX_STEP 5
+#define TUNE_BOX_WIDTH_MIN 1
+#define TUNE_BOX_WIDTH_MAX 8
+#define TUNE_BOX_WIDTH_DEF 2
+#define TUNE_BOX_WIDTH_STEP 1
+// Unsharp mask on the picture, percent
+#define TUNE_SHARPEN_MIN 0
+#define TUNE_SHARPEN_MAX 100
+#define TUNE_SHARPEN_DEF 25
+#define TUNE_SHARPEN_STEP 5
+// Pixels drawn per stream pixel on the object, percent; 0 is round 6's way
+// (the whole view at the room's eye size)
+#define TUNE_RES_MIN 0
+#define TUNE_RES_MAX 200
+#define TUNE_RES_DEF 100
+#define TUNE_RES_STEP 10
+// How much of the bowl or tilt the model puts in a flat picture is taken
+// out, percent
+#define TUNE_FLATTEN_MIN 0
+#define TUNE_FLATTEN_MAX 100
+#define TUNE_FLATTEN_DEF 0
+#define TUNE_FLATTEN_STEP 10
+// The per texel average's time constant, ms, 0 off
+#define TUNE_TEMPORAL_MIN 0
+#define TUNE_TEMPORAL_MAX 2000
+#define TUNE_TEMPORAL_DEF 60
+#define TUNE_TEMPORAL_STEP 10
+// The depth range's time constant, ms, 0 is a range of its own per map
+#define TUNE_RANGE_MIN 0
+#define TUNE_RANGE_MAX 5000
+#define TUNE_RANGE_DEF 1000
+#define TUNE_RANGE_STEP 50
+// Texels whose colour has not moved are averaged this much more slowly,
+// percent, 0 off
+#define TUNE_STILL_MIN 0
+#define TUNE_STILL_MAX 100
+#define TUNE_STILL_DEF 60
+#define TUNE_STILL_STEP 5
+// A picture that has not moved keeps its map as it is, 0 off 1 on
+#define TUNE_FREEZE_MIN 0
+#define TUNE_FREEZE_MAX 1
+#define TUNE_FREEZE_DEF 1
+#define TUNE_FREEZE_STEP 1
+// The 3x3 median and the colour guided bilateral on the map, percent
+#define TUNE_MEDIAN_MIN 0
+#define TUNE_MEDIAN_MAX 100
+#define TUNE_MEDIAN_DEF 0
+#define TUNE_MEDIAN_STEP 10
+#define TUNE_BILATERAL_MIN 0
+#define TUNE_BILATERAL_MAX 100
+#define TUNE_BILATERAL_DEF 0
+#define TUNE_BILATERAL_STEP 10
+// iw3's depth anti-aliasing, the edge-aware stand in (xr_depthmap.c), percent
+#define TUNE_DEPTH_AA_MIN 0
+#define TUNE_DEPTH_AA_MAX 100
+#define TUNE_DEPTH_AA_DEF 0
+#define TUNE_DEPTH_AA_STEP 10
+// iw3's edge dilation passes, the hole fill (HOLE_FILL_ order) and the soft
+// merge, the same values the 3D tab and the 2d settings move
+#define TUNE_DILATION_MIN 0
+#define TUNE_DILATION_MAX 4
+#define TUNE_DILATION_DEF 2
+#define TUNE_DILATION_STEP 1
+#define TUNE_HOLES_MIN 0
+#define TUNE_HOLES_MAX 3
+#define TUNE_HOLES_DEF 0
+#define TUNE_HOLES_STEP 1
+#define TUNE_MERGE_MIN 0
+#define TUNE_MERGE_MAX 1
+#define TUNE_MERGE_DEF 0
+#define TUNE_MERGE_STEP 1
+// The bar's 3D button cycles Off, 3D on the screen and the diorama
+#define STEREO_BUTTON_OFF 0
+#define STEREO_BUTTON_3D 1
+#define STEREO_BUTTON_DIO 2
+
 // The stats overlay's texture, room for every line at the normal text size
 // with the depth, inpaint, crop, capture and guard lines all up; the panel
 // shows only the part its lines take (OverlayLayout), so it grows with them
@@ -271,11 +423,14 @@
 // share of the room's screen, -1 in a room whose size is fixed. The Picture
 // tab's four are its values in their own whole units. The Screen tab's two
 // are head aim's pixels a degree and dead zone, only while its rows are live.
+// The Diorama tab's are the units of its page's values, one a row after the
+// page switch's (READOUT_TUNE plus the page says which).
 #define IN_READOUT  24
-#define READOUT_VALUES 5
+#define READOUT_VALUES (2 + TUNE_PAGE_ROWS)
 #define READOUT_ROOM 0
 #define READOUT_PICTURE 1
 #define READOUT_SCREEN 2
+#define READOUT_TUNE 3
 // 1 while the 3D is on, and 0 once the bar or the 3D tab has switched it off
 // for the rest of the session, or in a session started without it. Every
 // frame, since it says whether the model is to be fed.
@@ -416,6 +571,14 @@
 // The 3D tab's view row, DIORAMA_CELL_ order: the mode is live natively, the
 // steps are Java's
 #define SETTING_DIORAMA 29
+// A Diorama tab value: id * TUNE_PACK + units + TUNE_PACK / 2, so negative
+// units ride along
+#define SETTING_TUNE 30
+#define TUNE_PACK 16384
+// The bar's 3D button moved to STEREO_BUTTON_ value, for the view to be stored
+#define SETTING_STEREO_BUTTON 31
+// The A/B button flipped a Diorama tab value, packed as SETTING_TUNE
+#define SETTING_TUNE_AB 32
 
 // The lanes the Room tab's rows move along, in the units the preferences
 // hold. Brightness is the room's own in hundredths of the room as baked, from
@@ -557,23 +720,38 @@
 #define COG_TAB_SCREEN  0
 #define COG_TAB_DISPLAY 1
 #define COG_TAB_3D      2
-#define COG_TAB_PICTURE 3
-#define COG_TAB_ABOUT   4
-#define COG_TAB_COUNT   5
+#define COG_TAB_DIORAMA 3
+#define COG_TAB_PICTURE 4
+#define COG_TAB_ABOUT   5
+#define COG_TAB_COUNT   6
 // And the sheets a room shows instead. While one is up the first tab is the
 // Room tab, whose size row is live or greyed as the room allows, and the other
 // tabs are drawn again with that name over the first slot.
-#define COG_ART_ROOM         5
-#define COG_ART_ROOM_FIXED   6
-#define COG_ART_ROOM_DISPLAY 7
-#define COG_ART_ROOM_3D      8
-#define COG_ART_ROOM_PICTURE 9
-#define COG_ART_ROOM_ABOUT   10
+#define COG_ART_ROOM         6
+#define COG_ART_ROOM_FIXED   7
+#define COG_ART_ROOM_DISPLAY 8
+#define COG_ART_ROOM_3D      9
+#define COG_ART_ROOM_DIORAMA 10
+#define COG_ART_ROOM_PICTURE 11
+#define COG_ART_ROOM_ABOUT   12
 // And the screen and display tabs for a screen that is not locked to the head,
 // where head aim's rows are greyed, since it only acts on one that is
-#define COG_ART_SCREEN_WORLD 11
-#define COG_ART_DISPLAY_WORLD 12
-#define COG_ART_COUNT        13
+#define COG_ART_SCREEN_WORLD 13
+#define COG_ART_DISPLAY_WORLD 14
+// The Diorama tab's second page, Depth filters, outside a room and in one
+#define COG_ART_DIO_DEPTH    15
+#define COG_ART_ROOM_DIO_DEPTH 16
+#define COG_ART_COUNT        17
+// The Diorama tab's rows: the page switch, then the page's TUNE_ values in
+// their order, each a track, over the A/B button in the reset button's place.
+// Thirteen rows, so closer than the other tabs' with shallower cells; the
+// last row's band ends at 0.8325, clear of the button.
+#define COG_DIO_ROW_PAGE 0
+#define COG_DIO_ROW_COUNT (1 + TUNE_PAGE_ROWS)
+#define COG_DIO_ROW_V0 0.195f
+#define COG_DIO_ROW_STEP 0.051f
+#define COG_DIO_ROW_HALF 0.0255f
+#define COG_DIO_CELL_HALF 0.021f
 
 // Screen tab rows, in the order they are drawn: the six that place the
 // screen, which the reset button under them puts back, then head aim's two,
@@ -616,6 +794,12 @@
 #define COG_READOUT_TEX_H 448
 #define COG_READOUT_L 0.26f
 #define COG_READOUT_T 0.19f
+// The Diorama tab's twelve tracks would each want a thumb quad of their own,
+// past the runtime's layer limit, so Java draws its values and its thumbs
+// together on one strip from the values' column across the tracks, at the
+// readout's place, redrawn when a value moves
+#define COG_TUNE_TEX_W 528
+#define COG_TUNE_TEX_H 448
 
 // 3D tab rows, in the order they are drawn: a row of preset cells over two
 // sliders like the screen tab's, then the switch the bar's 3D button also

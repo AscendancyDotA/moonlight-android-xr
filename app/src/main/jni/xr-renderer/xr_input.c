@@ -2660,14 +2660,18 @@ static void updateCogPanel(XrCtx* ctx, InputFrame* f) {
         }
 
         // The screen, 3D and Picture tabs have a reset button under their
-        // rows
-        int onReset = (face == COG_TAB_SCREEN || face == COG_TAB_3D || face == COG_TAB_PICTURE)
+        // rows, the Diorama tab its A/B button there
+        int onReset = (face == COG_TAB_SCREEN || face == COG_TAB_3D || face == COG_TAB_PICTURE
+                       || cogFaceIsDio(face))
                 && pu >= COG_RESET_L && pu <= COG_RESET_R
                 && pv >= COG_RESET_T && pv <= COG_RESET_B;
         if (onReset && ctx->triggerEdge[h]) {
             ctx->clickPending = 1;
         }
-        if (onReset && ctx->triggerEdge[h] && face == COG_TAB_3D) {
+        if (onReset && ctx->triggerEdge[h] && cogFaceIsDio(face)) {
+            tuneAb(ctx, f->out);
+        }
+        else if (onReset && ctx->triggerEdge[h] && face == COG_TAB_3D) {
             // The running model's own pair, handed down when the session
             // started, so the button works the same way whatever the
             // preferences were left on. Still allowed while stereo is off,
@@ -3018,7 +3022,27 @@ static void updateFurniture(XrCtx* ctx, InputFrame* f) {
     else if (f->hover == HOVER_STEREOBUTTON) {
         ctx->stereoButtonHot = 1;
         if (ctx->triggerEdge[f->hand]) {
-            setStereoLive(ctx, !ctx->stereoLive, "the bar button");
+            // Off, 3D on the screen, the diorama, round again; the diorama
+            // only where the depth model runs. The view goes to Java to be
+            // stored, the switch is this session's as before.
+            int state = !ctx->stereoLive ? STEREO_BUTTON_OFF
+                    : ctx->dio.set.on ? STEREO_BUTTON_DIO : STEREO_BUTTON_3D;
+            int canDio = ctx->stereoMode == DEPTH_MODE_MODEL;
+            int next = state == STEREO_BUTTON_OFF ? STEREO_BUTTON_3D
+                    : state == STEREO_BUTTON_3D && canDio ? STEREO_BUTTON_DIO
+                    : STEREO_BUTTON_OFF;
+            if (next == STEREO_BUTTON_OFF) {
+                setStereoLive(ctx, 0, "the bar button");
+                setDioramaOn(ctx, 0);
+            }
+            else {
+                setDioramaOn(ctx, next == STEREO_BUTTON_DIO);
+                setStereoLive(ctx, 1, "the bar button");
+            }
+            f->out[IN_SETTING] = (float)SETTING_STEREO_BUTTON;
+            f->out[IN_SETTING_VALUE] = (float)next;
+            LOGEV("bar 3d button: %s", next == STEREO_BUTTON_DIO ? "diorama"
+                  : next == STEREO_BUTTON_3D ? "3d on the screen" : "off");
             // The 3D tab rings its switch, but from the bar the only sign
             // is the picture going flat, which is easy to miss
             noticePush(&ctx->notices, ctx->stereoLive ? TOAST_3D_ON : TOAST_3D_OFF, 0);

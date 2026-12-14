@@ -101,6 +101,8 @@ int createPointerSwapchain(XrCtx* ctx) {
     createArtSwapchain(ctx, COG_READOUT_TEX_W, COG_READOUT_TEX_H, "create cog readout swapchain",
                        &ctx->cogReadoutSwapchain, &ctx->cogReadoutImages,
                        &ctx->cogReadoutImageCount);
+    createArtSwapchain(ctx, COG_TUNE_TEX_W, COG_TUNE_TEX_H, "create cog tune swapchain",
+                       &ctx->cogTuneSwapchain, &ctx->cogTuneImages, &ctx->cogTuneImageCount);
     createArtSwapchain(ctx, COG_MARKS_TEX_W, COG_MARKS_TEX_H, "create cog marks swapchain",
                        &ctx->cogMarksSwapchain, &ctx->cogMarksImages, &ctx->cogMarksImageCount);
     createArtSwapchain(ctx, COG_CLOCK_TEX_W, COG_CLOCK_TEX_H, "create cog clock swapchain",
@@ -631,6 +633,24 @@ Java_com_limelight_binding_video_XrRenderer_nativeUploadCogReadout(JNIEnv* env, 
     memcpy(ctx->cogReadoutDrawn, drawn, sizeof(drawn));
 }
 
+// The Diorama tab's strip, its values and thumbs, drawn in Java whenever one
+// moved, and the values it was drawn with, which the panel shows it for
+JNIEXPORT void JNICALL
+Java_com_limelight_binding_video_XrRenderer_nativeUploadCogTune(JNIEnv* env, jobject thiz,
+                                                                jlong handle, jobject strip,
+                                                                jintArray values) {
+    XrCtx* ctx = (XrCtx*)(intptr_t)handle;
+    if (ctx == NULL || strip == NULL || values == NULL
+            || (*env)->GetArrayLength(env, values) < READOUT_VALUES) {
+        return;
+    }
+    int drawn[READOUT_VALUES];
+    (*env)->GetIntArrayRegion(env, values, 0, READOUT_VALUES, drawn);
+    uploadSheet(env, ctx, strip, ctx->cogTuneSwapchain, ctx->cogTuneImages, COG_TUNE_TEX_W,
+                COG_TUNE_TEX_H, &ctx->cogTuneReady);
+    memcpy(ctx->cogTuneDrawn, drawn, sizeof(drawn));
+}
+
 // The marks on the display tab's cells, drawn in Java the frame one of them
 // moved, so the strip is up to date by the time the frame that moved it ends
 JNIEXPORT void JNICALL
@@ -878,6 +898,19 @@ Java_com_limelight_binding_video_XrRenderer_nativeUploadStereoButton(JNIEnv* env
     }
     ctx->stereoButtonReady = uploadSwitch(env, ctx, off, on, BTN_CELL_STEREO);
     LOGI("3d button art %s", ctx->stereoButtonReady ? "ready" : "missing");
+}
+
+// The 3D switch's third face, the diorama, which the button cycles to
+// where the depth model runs
+JNIEXPORT void JNICALL
+Java_com_limelight_binding_video_XrRenderer_nativeUploadDioButton(JNIEnv* env, jobject thiz,
+                                                                  jlong handle, jobject face) {
+    XrCtx* ctx = (XrCtx*)(intptr_t)handle;
+    if (ctx == NULL || face == NULL || ctx->stereoMode == DEPTH_MODE_OFF) {
+        return;
+    }
+    uploadButton(env, ctx, face, BTN_CELL_DIO, &ctx->dioButtonReady);
+    LOGI("3d button diorama face %s", ctx->dioButtonReady ? "ready" : "missing");
 }
 
 // The ray switch's two faces, off and on, both or neither

@@ -7,6 +7,7 @@
 
 #include "check.h"
 #include "xr_diorama.h"
+#include "xr_tune.h"
 
 static void testGridFollowsTheMap(void) {
     int c, r;
@@ -79,9 +80,20 @@ static void testCurveAndRelief(void) {
     float far = dioramaCurved(0.95f, dioramaGamma(-1.0f)) - dioramaCurved(0.85f, dioramaGamma(-1.0f));
     CHECK(near > even && even > far);
     CHECK(dioramaCurved(-0.5f, 1.0f) == 0.0f && dioramaCurved(3.0f, 1.0f) == 1.0f);
-    // Farthest on the back plane, nearest relief widths toward the viewer
-    CHECK(dioramaZ(0.0f, 0.3f) == 0.0f);
-    CHECK_NEAR(dioramaZ(1.0f, 0.3f), 0.3, 1e-6);
+    // Plane 0 (round 6): farthest on the screen plane, nearest relief widths
+    // toward the viewer
+    CHECK(dioramaZ(0.0f, 0.3f, 0.0f) == 0.0f);
+    CHECK_NEAR(dioramaZ(1.0f, 0.3f, 0.0f), 0.3, 1e-6);
+    // Centred: half in front, half behind; 1: all of it behind
+    CHECK_NEAR(dioramaZ(0.0f, 0.3f, 0.5f), -0.15, 1e-6);
+    CHECK_NEAR(dioramaZ(1.0f, 0.3f, 0.5f), 0.15, 1e-6);
+    CHECK_NEAR(dioramaZ(0.5f, 0.3f, 0.5f), 0.0, 1e-6);
+    CHECK_NEAR(dioramaZ(0.0f, 0.3f, 1.0f), -0.3, 1e-6);
+    CHECK(dioramaZ(1.0f, 0.3f, 1.0f) == 0.0f);
+    // The far plane follows the farthest depth back
+    CHECK(dioramaBackZ(0.3f, 0.0f) == 0.0f);
+    CHECK_NEAR(dioramaBackZ(0.3f, 1.0f), -0.3, 1e-6);
+    CHECK_NEAR(dioramaBackZ(0.3f, 0.5f), dioramaZ(0.0f, 0.3f, 0.5f), 1e-7);
 }
 
 static void testCutOnlyAcrossSteps(void) {
@@ -106,7 +118,7 @@ static void testCutOnlyAcrossSteps(void) {
     for (int r = 0; r < rows; r++) {
         for (int c = 0; c < cols; c++) {
             float p[3], e;
-            dioramaVertex(map, w, h, cols, rows, c, r, 1.0f, 0.3f, p, &e);
+            dioramaVertex(map, w, h, cols, rows, c, r, 1.0f, 0.3f, 0.0f, p, &e);
             int cut = dioramaCutAway(e, DIORAMA_CUT_DEFAULT);
             int nearOutline = c >= 22 && c <= 41 && r >= 8 && r <= 27
                     && !(c >= 26 && c <= 37 && r >= 12 && r <= 23);
@@ -126,8 +138,8 @@ static void testCutOnlyAcrossSteps(void) {
     CHECK(cutOutline > 4 * 14);
     // The square stands out of the floor by the relief's share of the step
     float in[3], out[3];
-    dioramaVertex(map, w, h, cols, rows, 32, 18, 1.0f, 0.3f, in, NULL);
-    dioramaVertex(map, w, h, cols, rows, 4, 4, 1.0f, 0.3f, out, NULL);
+    dioramaVertex(map, w, h, cols, rows, 32, 18, 1.0f, 0.3f, 0.0f, in, NULL);
+    dioramaVertex(map, w, h, cols, rows, 4, 4, 1.0f, 0.3f, 0.0f, out, NULL);
     CHECK_NEAR(in[2] - out[2], 0.3 * 0.7, 1e-4);
     CHECK_NEAR(in[0], 32.0 / 63.0 - 0.5, 1e-6);
 
@@ -140,7 +152,7 @@ static void testCutOnlyAcrossSteps(void) {
     for (int r = 0; r < rows; r++) {
         for (int c = 0; c < cols; c++) {
             float p[3], e;
-            dioramaVertex(map, w, h, cols, rows, c, r, 1.0f, 0.3f, p, &e);
+            dioramaVertex(map, w, h, cols, rows, c, r, 1.0f, 0.3f, 0.0f, p, &e);
             ramp += dioramaCutAway(e, DIORAMA_CUT_DEFAULT);
         }
     }
@@ -201,13 +213,21 @@ static void testPlacement(void) {
 
 static void testBox(void) {
     float lines[72];
-    dioramaBoxLines(0.25f, lines);
+    dioramaBoxLines(0.25f, 0.0f, lines);
     int front = 0, back = 0;
     for (int i = 0; i < 24; i++) {
         float* p = &lines[i * 3];
         CHECK(fabsf(fabsf(p[0]) - 0.5f) < 1e-6 && fabsf(fabsf(p[1]) - 0.5f) < 1e-6);
         front += p[2] == 0.25f;
         back += p[2] == 0.0f;
+    }
+    CHECK(front == 12 && back == 12);
+    // With the screen plane at the far end the box stands behind the screen
+    dioramaBoxLines(0.25f, 1.0f, lines);
+    front = back = 0;
+    for (int i = 0; i < 24; i++) {
+        front += lines[i * 3 + 2] == 0.0f;
+        back += fabsf(lines[i * 3 + 2] + 0.25f) < 1e-6f;
     }
     CHECK(front == 12 && back == 12);
     // Every edge is one axis long
@@ -220,15 +240,194 @@ static void testBox(void) {
 }
 
 static void testSettingsClamp(void) {
-    DioramaSettings s = { 3, 0, -1.0f, 9.0f, NAN, 7, 5 };
+    DioramaSettings s = { 3, 0, -1.0f, 9.0f, NAN, 7, 5.0f, 0, -2.0f, 3.0f, NAN };
     dioramaSettingsClamp(&s);
     CHECK(s.on == 1 && s.gridLong == DIORAMA_GRID_DEFAULT);
     CHECK(s.relief == DIORAMA_RELIEF_DEFAULT && s.cut == DIORAMA_CUT_MAX);
-    CHECK(s.curve == DIORAMA_CURVE_DEFAULT && s.back == DIORAMA_BACK_DARK && s.box == 1);
-    DioramaSettings t = { 0, 4000, 5.0f, 0.0f, -4.0f, DIORAMA_BACK_BLUR, 0 };
+    CHECK(s.curve == DIORAMA_CURVE_DEFAULT && s.back == DIORAMA_BACK_BLUR && s.box == 1.0f);
+    CHECK(s.boxWidth == TUNE_BOX_WIDTH_MIN && s.plane == 0.0f && s.sharpen == 1.0f);
+    CHECK(s.density == 1.0f);
+    DioramaSettings t = { 0, 4000, 5.0f, 0.0f, -4.0f, DIORAMA_BACK_BLUR, 0.0f, 99, 0.5f, 0.0f,
+                          9.0f };
     dioramaSettingsClamp(&t);
     CHECK(t.gridLong == DIORAMA_GRID_MAX && t.relief == DIORAMA_RELIEF_MAX);
     CHECK(t.cut == 0.0f && t.curve == DIORAMA_CURVE_MIN && t.back == DIORAMA_BACK_BLUR);
+    CHECK(t.boxWidth == TUNE_BOX_WIDTH_MAX && t.density == 2.0f && t.plane == 0.5f);
+
+    // From the tab's units
+    int tune[TUNE_COUNT];
+    for (int id = 0; id < TUNE_COUNT; id++) {
+        tune[id] = tuneDefault(id);
+    }
+    DioramaSettings d;
+    dioramaSettingsFromTune(tune, &d);
+    CHECK(d.on == 0 && d.gridLong == 256);
+    CHECK_NEAR(d.relief, 0.30, 1e-6);
+    CHECK_NEAR(d.plane, 0.50, 1e-6);
+    CHECK_NEAR(d.cut, 0.06, 1e-6);
+    CHECK(d.back == DIORAMA_BACK_BLUR && d.box == 0.0f && d.boxWidth == 2);
+    CHECK_NEAR(d.sharpen, 0.25, 1e-6);
+    CHECK_NEAR(d.density, 1.0, 1e-6);
+}
+
+// Owner's round 6 finding: a nearly flat diorama looked like a U-shaped
+// screen. The mesh is planar by construction: at relief 0 every vertex lies
+// on the screen plane whatever the map, the curve or the screen plane's
+// depth, and at a small relief each vertex moves along the normal only, by
+// exactly its share of the relief, so any bowl seen comes from the map.
+static void testFlatAtReliefZero(void) {
+    int w = 64, h = 36;
+    float* map = malloc(sizeof(float) * w * h);
+    // A bowl and noise, the worst a model hands over for a flat screen
+    for (int y = 0; y < h; y++) {
+        for (int x = 0; x < w; x++) {
+            float fx = 2.0f * x / (w - 1) - 1.0f, fy = 2.0f * y / (h - 1) - 1.0f;
+            map[y * w + x] = 0.5f + 0.4f * (fx * fx + fy * fy) * 0.5f
+                    + 0.05f * (float)((x * 7 + y * 13) % 5) / 5.0f;
+        }
+    }
+    int cols = 200, rows = 113;
+    float worst = 0.0f, worstXY = 0.0f;
+    static const float PLANES[3] = { 0.0f, 0.5f, 1.0f };
+    static const float CURVES[3] = { -1.0f, 0.0f, 1.0f };
+    for (int pi = 0; pi < 3; pi++) {
+        for (int ci = 0; ci < 3; ci++) {
+            float gamma = dioramaGamma(CURVES[ci]);
+            for (int r = 0; r < rows; r++) {
+                for (int c = 0; c < cols; c++) {
+                    float p[3];
+                    dioramaVertex(map, w, h, cols, rows, c, r, gamma, 0.0f, PLANES[pi], p, NULL);
+                    worst = fabsf(p[2]) > worst ? fabsf(p[2]) : worst;
+                    float ex = (float)c / (cols - 1) - 0.5f, ey = (float)r / (rows - 1) - 0.5f;
+                    float dxy = fabsf(p[0] - ex) + fabsf(p[1] - ey);
+                    worstXY = dxy > worstXY ? dxy : worstXY;
+                    // A small relief: x and y untouched, z only
+                    float q[3];
+                    dioramaVertex(map, w, h, cols, rows, c, r, gamma, 0.01f, PLANES[pi], q, NULL);
+                    CHECK(q[0] == p[0] && q[1] == p[1]);
+                    float d = dioramaCurved(dioramaSampleDepth(map, w, h, (float)c / (cols - 1),
+                                                               (float)r / (rows - 1)), gamma);
+                    CHECK(fabsf(q[2] - (d - PLANES[pi]) * 0.01f) < 1e-6f);
+                }
+            }
+        }
+    }
+    printf("diorama at relief 0: worst distance from the screen plane %.2e widths, "
+           "worst x/y shift %.2e widths\n", worst, worstXY);
+    CHECK(worst < 1e-4f);
+    CHECK(worstXY < 1e-6f);
+    // Through the model matrix of a tilted screen the plane stays a plane:
+    // every vertex at the same distance along the screen's normal
+    float s2 = sqrtf(0.5f);
+    XrPosef pose = { { 0.2f * s2, 0.3f, 0.0f, 0.93f }, { 0.4f, 1.3f, -1.8f } };
+    float qn = sqrtf(pose.orientation.x * pose.orientation.x + pose.orientation.y
+                     * pose.orientation.y + pose.orientation.w * pose.orientation.w);
+    pose.orientation.x /= qn;
+    pose.orientation.y /= qn;
+    pose.orientation.w /= qn;
+    float m[16];
+    dioramaModelMatrix(pose, 1.6f, 0.9f, m);
+    float nx = m[8], ny = m[9], nz = m[10];
+    float nl = sqrtf(nx * nx + ny * ny + nz * nz);
+    float off = 0.0f;
+    for (int r = 0; r < rows; r += 7) {
+        for (int c = 0; c < cols; c += 7) {
+            float p[3], o[3];
+            dioramaVertex(map, w, h, cols, rows, c, r, 1.0f, 0.0f, 0.5f, p, NULL);
+            apply(m, p, o);
+            float dist = ((o[0] - m[12]) * nx + (o[1] - m[13]) * ny + (o[2] - m[14]) * nz) / nl;
+            off = fabsf(dist) > off ? fabsf(dist) : off;
+        }
+    }
+    CHECK(off < 1e-4f * 1.6f);
+    free(map);
+}
+
+// The tight field of view holds the whole object, stays inside the eye's
+// view, and the pixels for it follow the stream's density within the caps
+static void testTightFov(void) {
+    XrPosef pose = { { 0, 0, 0, 1 }, { 0.0f, 1.3f, -1.6f } };
+    float m[16];
+    dioramaModelMatrix(pose, 1.2f, 0.675f, m);
+    XrPosef eye = { { 0, 0, 0, 1 }, { -0.032f, 1.4f, 0.0f } };
+    XrFovf view = { -0.9f, 0.8f, 0.8f, -0.9f };
+    XrFovf fov;
+    CHECK(dioramaTightFov(m, eye, view, -0.15f, 0.15f, 0.03f, &fov));
+    CHECK(fov.angleLeft >= view.angleLeft && fov.angleRight <= view.angleRight);
+    CHECK(fov.angleDown >= view.angleDown && fov.angleUp <= view.angleUp);
+    // Every corner inside
+    for (int i = 0; i < 8; i++) {
+        float p[3] = { (i & 1) ? 0.5f : -0.5f, (i & 2) ? 0.5f : -0.5f, (i & 4) ? 0.15f : -0.15f };
+        float o[3];
+        apply(m, p, o);
+        float ex = o[0] - eye.position.x, ey = o[1] - eye.position.y, ez = o[2] - eye.position.z;
+        float tx = ex / -ez, ty = ey / -ez;
+        CHECK(tx >= tanf(fov.angleLeft) - 1e-5f && tx <= tanf(fov.angleRight) + 1e-5f);
+        CHECK(ty >= tanf(fov.angleDown) - 1e-5f && ty <= tanf(fov.angleUp) + 1e-5f);
+    }
+    // Much narrower than the view
+    CHECK(fov.angleRight - fov.angleLeft < 0.5f * (view.angleRight - view.angleLeft));
+    // An object behind the eye gives the view back
+    XrPosef behind = { { 0, 0, 0, 1 }, { 0.0f, 1.3f, 2.0f } };
+    dioramaModelMatrix(behind, 1.2f, 0.675f, m);
+    CHECK(!dioramaTightFov(m, eye, view, -0.15f, 0.15f, 0.03f, &fov));
+    CHECK(fov.angleLeft == view.angleLeft);
+
+    // Pixels: a 2560 stream over an object 2 tangents wide is 1280 px a
+    // tangent, under twice a 1680 px display over 1.7 tangents (1976)
+    XrFovf obj = { atanf(-0.42f), atanf(0.42f), atanf(0.25f), atanf(-0.25f) };
+    XrFovf eyeView = { atanf(-0.85f), atanf(0.85f), atanf(0.85f), atanf(-0.85f) };
+    int w, h;
+    dioramaRenderSize(obj, eyeView, 1680, 2.0f, 2560, 1.0f, 2.0f, 4096, 4096, &w, &h);
+    CHECK(abs(w - 1076) <= 1 && abs(h - 640) <= 1);
+    // Half the density, half the pixels
+    dioramaRenderSize(obj, eyeView, 1680, 2.0f, 2560, 0.5f, 2.0f, 4096, 4096, &w, &h);
+    CHECK(abs(w - 538) <= 1 && abs(h - 320) <= 1);
+    // A near object: capped at twice the display's own density
+    dioramaRenderSize(obj, eyeView, 1680, 0.8f, 2560, 1.0f, 2.0f, 4096, 4096, &w, &h);
+    CHECK(abs(w - 1661) <= 1 && abs(h - 989) <= 1);
+    // Held to the swapchain keeping the shape
+    dioramaRenderSize(obj, eyeView, 1680, 0.8f, 2560, 1.0f, 2.0f, 1024, 1024, &w, &h);
+    CHECK(w == 1024 && abs(h - 610) <= 1);
+    printf("diorama tight view: an object 0.84 x 0.5 tangents is drawn at %dx%d (twice the "
+           "display's density); round 6 drew it at %dx%d inside a 1680 wide whole view\n",
+           1661, 989, (int)(1680 * 0.84f / 1.7f), (int)(1680 * 0.5f / 1.7f));
+}
+
+static void testTune(void) {
+    // Lanes: steps whole, defaults inside, off inside
+    for (int id = 0; id < TUNE_COUNT; id++) {
+        CHECK((tuneMax(id) - tuneMin(id)) % tuneStep(id) == 0);
+        CHECK(tuneDefault(id) >= tuneMin(id) && tuneDefault(id) <= tuneMax(id));
+        CHECK(tuneOff(id) >= tuneMin(id) && tuneOff(id) <= tuneMax(id));
+        CHECK(tuneUnitsAt(id, tunePlace(id, tuneDefault(id))) == tuneDefault(id)
+              || (tuneDefault(id) - tuneMin(id)) % tuneStep(id) != 0);
+        int pid, pu;
+        CHECK(tuneUnpack(tunePack(id, tuneMin(id)), &pid, &pu) && pid == id && pu == tuneMin(id));
+        CHECK(tuneUnpack(tunePack(id, tuneMax(id)), &pid, &pu) && pid == id && pu == tuneMax(id));
+    }
+    CHECK(tuneClamp(TUNE_GRID, 5000) == TUNE_GRID_MAX);
+    CHECK(tuneUnitsAt(TUNE_CURVE, 0.5f) == 0);
+    CHECK(tuneUnitsAt(TUNE_GRID, 1.0f) == 1024);
+    // Pages
+    CHECK(tunePageRows(0) + tunePageRows(1) == TUNE_COUNT);
+    CHECK(tunePageRows(0) <= TUNE_PAGE_ROWS && tunePageRows(1) <= TUNE_PAGE_ROWS);
+    CHECK(tuneIdAt(0, 0) == TUNE_VIEW && tuneIdAt(1, 0) == TUNE_TEMPORAL);
+    CHECK(tuneIdAt(1, tunePageRows(1)) == -1);
+    // A/B: off and back to where it was, and to the default from off
+    int saved = 0;
+    int v = tuneFlip(TUNE_MEDIAN, 40, &saved);
+    CHECK(v == 0 && saved == 40);
+    v = tuneFlip(TUNE_MEDIAN, v, &saved);
+    CHECK(v == 40);
+    saved = 0;
+    CHECK(tuneFlip(TUNE_FREEZE, 0, &saved) == 1);
+    saved = 0;
+    CHECK(tuneFlip(TUNE_RES, 0, &saved) == TUNE_RES_DEF);
+    // The packing keeps negative units
+    int id, u;
+    CHECK(tuneUnpack(tunePack(TUNE_CURVE, -55), &id, &u) && id == TUNE_CURVE && u == -55);
+    CHECK(!tuneUnpack(-3.0f, &id, &u));
 }
 
 // What the frame loop does on a grid change: the uv and the indices, once.
@@ -263,6 +462,9 @@ int main(void) {
     testPlacement();
     testBox();
     testSettingsClamp();
+    testFlatAtReliefZero();
+    testTightFov();
+    testTune();
     testGridBuildTime();
     return checksDone("xr_diorama");
 }

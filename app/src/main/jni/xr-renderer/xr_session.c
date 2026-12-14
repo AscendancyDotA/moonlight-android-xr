@@ -802,6 +802,8 @@ static void destroyCtx(JNIEnv* env, XrCtx* ctx) {
     free(ctx->depthScratch);
     free(ctx->depthColSums);
     free(ctx->depthDilate);
+    free(ctx->depthGuidePrev);
+    ctx->depthGuidePrev = NULL;
 
     // Destroying the context below would take these anyway. Said explicitly so
     // the glow's resources go together with the swapchain it draws into.
@@ -853,6 +855,7 @@ static void destroyCtx(JNIEnv* env, XrCtx* ctx) {
     destroyArtSwapchain(ctx, &ctx->cogPanelSwapchain, &ctx->cogPanelImages);
     destroyArtSwapchain(ctx, &ctx->cogThumbSwapchain, &ctx->cogThumbImages);
     destroyArtSwapchain(ctx, &ctx->cogReadoutSwapchain, &ctx->cogReadoutImages);
+    destroyArtSwapchain(ctx, &ctx->cogTuneSwapchain, &ctx->cogTuneImages);
     destroyArtSwapchain(ctx, &ctx->cogMarksSwapchain, &ctx->cogMarksImages);
     destroyArtSwapchain(ctx, &ctx->cogClockSwapchain, &ctx->cogClockImages);
     destroyArtSwapchain(ctx, &ctx->kbPanelSwapchain, &ctx->kbPanelImages);
@@ -975,6 +978,14 @@ Java_com_limelight_binding_video_XrRenderer_nativeInit(JNIEnv* env, jobject thiz
     // scene cut starts both again rather than smoothing across it.
     ctx->depthTauMs = DEPTH_TAU_DEFAULT_MS;
     ctx->rangeTauMs = DEPTH_RANGE_TAU_DEFAULT_MS;
+    // The Diorama tab's values start at their defaults until Java hands the
+    // stored ones down (nativeSetTune), which also sets the two above
+    for (int id = 0; id < TUNE_COUNT; id++) {
+        ctx->tune[id] = tuneDefault(id);
+    }
+    ctx->tunePage = 0;
+    ctx->tuneLast = -1;
+    ctx->tuneSaved = 0;
     ctx->depthCutLevel = 1;
     // 0.25 measured best on a captured frame: same 5 px edge as tighter
     // values with a tenth of the speckle

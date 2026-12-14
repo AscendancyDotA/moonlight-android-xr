@@ -202,7 +202,7 @@
             android:entries="@array/vr_diorama_back_names"
             android:entryValues="@array/vr_diorama_back_values"
             android:summary="@string/summary_vr_diorama_back"
-            android:defaultValue="dark" />
+            android:defaultValue="blur" />
         <CheckBoxPreference
             android:key="checkbox_vr_diorama_box"
             android:title="@string/title_vr_diorama_box"

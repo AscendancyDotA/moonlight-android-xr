@@ -449,12 +449,14 @@ static void addDioramaLayer(XrCtx* ctx, FrameLayers* layers) {
         XrCompositionLayerProjectionView* projView = &layers->dioramaViews[eye];
         projView->type = XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW;
         projView->pose = ctx->dio.views[eye].pose;
-        projView->fov = ctx->dio.views[eye].fov;
+        // The field of view each eye was drawn with, tight round the object,
+        // and only the part of the swapchain that took it
+        projView->fov = ctx->dio.fov[eye];
         projView->subImage.swapchain = ctx->dio.swapchain;
         projView->subImage.imageRect.offset.x = eye * ctx->dio.eyeW;
         projView->subImage.imageRect.offset.y = 0;
-        projView->subImage.imageRect.extent.width = ctx->dio.eyeW;
-        projView->subImage.imageRect.extent.height = ctx->dio.eyeH;
+        projView->subImage.imageRect.extent.width = ctx->dio.rectW[eye];
+        projView->subImage.imageRect.extent.height = ctx->dio.rectH[eye];
         projView->subImage.imageArrayIndex = 0;
     }
     pushLayer(ctx, layers, dio);
@@ -764,8 +766,11 @@ static void addBarButtonLayers(XrCtx* ctx, const FrameView* view, FrameLayers* l
     // The 3D switch, furthest out on the right, showing which way it is set.
     // Never ready in a session without stereo.
     if (ctx->stereoButtonReady && view->barArea) {
+        // Three faces: off, 3D on the screen and the diorama, the last one
+        // only once its art has come
+        int dioFace = ctx->stereoLive && ctx->dio.set.on && ctx->dioButtonReady;
         addBarButton(ctx, view, layers, &layers->stereoButton,
-                     BTN_CELL_STEREO + (ctx->stereoLive ? 1 : 0),
+                     dioFace ? BTN_CELL_DIO : BTN_CELL_STEREO + (ctx->stereoLive ? 1 : 0),
                      BAR_SLOT_STEREO, ctx->stereoButtonHot, NULL);
     }
 }
@@ -982,7 +987,8 @@ static void addCogLayers(XrCtx* ctx, const FrameView* view, FrameLayers* layers)
                            ctx->cogHoverCell, cogOptionCells(option), 1.12f);
             }
         }
-        else if ((face == COG_FACE_ROOM || face == COG_TAB_3D) && ctx->outlineReady) {
+        else if ((face == COG_FACE_ROOM || face == COG_TAB_3D || cogFaceIsDio(face))
+                 && ctx->outlineReady) {
             // The Room and 3D tabs mix cells with tracks. Each live row of
             // cells rings the one in force, where there is one: the presets
             // ring none once the depth track is dragged off all three.
@@ -1051,8 +1057,28 @@ static void addCogLayers(XrCtx* ctx, const FrameView* view, FrameLayers* layers)
         // the Screen tab, once the strip says what the rows do now. A strip
         // still showing another tab's or another room's values, or a value a
         // drag has just moved past, stays down until Java has drawn it again.
-        if ((face == COG_FACE_ROOM || face == COG_TAB_PICTURE || face == COG_TAB_SCREEN)
-                && ctx->cogReadoutReady) {
+        if (cogFaceIsDio(face) && ctx->cogTuneReady) {
+            // The Diorama tab's values and thumbs, one strip (COG_TUNE_)
+            int readouts[READOUT_VALUES];
+            cogReadouts(ctx, readouts);
+            if (readouts[0] >= 0
+                    && memcmp(readouts, ctx->cogTuneDrawn, sizeof(readouts)) == 0) {
+                float stripW = (float)COG_TUNE_TEX_W / (float)COG_TEX_W;
+                float stripH = (float)COG_TUNE_TEX_H / (float)COG_TEX_H;
+                Vec3 local;
+                local.x = (COG_READOUT_L + stripW * 0.5f - 0.5f) * ctx->cogW;
+                local.y = (0.5f - (COG_READOUT_T + stripH * 0.5f)) * ctx->cogH;
+                local.z = 0.003f;
+                quadLayer(&layers->cogReadout, fadeNext(ctx, layers, FADE_COG, 1, level),
+                          XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT,
+                          ctx->cogTuneSwapchain, COG_TUNE_TEX_W, COG_TUNE_TEX_H,
+                          view->space, poseOffset(ctx->cogPose, local), stripW * ctx->cogW,
+                          stripH * ctx->cogH);
+                pushLayer(ctx, layers, &layers->cogReadout);
+            }
+        }
+        else if ((face == COG_FACE_ROOM || face == COG_TAB_PICTURE || face == COG_TAB_SCREEN)
+                 && ctx->cogReadoutReady) {
             int readouts[READOUT_VALUES];
             cogReadouts(ctx, readouts);
             if (readouts[0] >= 0
@@ -1072,7 +1098,8 @@ static void addCogLayers(XrCtx* ctx, const FrameView* view, FrameLayers* layers)
             }
         }
 
-        if (ctx->cogThumbReady) {
+        // The Diorama tab's thumbs are on its strip
+        if (ctx->cogThumbReady && !cogFaceIsDio(face)) {
             float thumbSize = ctx->cogH * cogThumbSize(face);
             int rowCount = cogTabRowCount(face);
             for (int s = 0; s < rowCount; s++) {

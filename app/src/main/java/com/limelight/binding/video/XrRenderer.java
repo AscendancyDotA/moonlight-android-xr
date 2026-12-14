@@ -354,6 +354,7 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
     // The values beside the Room or Picture tab's tracks, drawn on the frame
     // loop when the frame says one has moved, and the values last drawn
     private XrPanels.Readout cogReadout;
+    private XrPanels.TuneStrip cogTune;
     private final int[] readoutDrawn = new int[READOUT_VALUES];
     private final int[] readoutWanted = new int[READOUT_VALUES];
     // The toast's sheet, drawn on the frame loop when a notice goes up, and
@@ -388,6 +389,7 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
     // The 3D switch's two faces, only drawn in a session with stereo to switch
     private final AtomicReference<ByteBuffer> pendingStereoOff = new AtomicReference<>();
     private final AtomicReference<ByteBuffer> pendingStereoOn = new AtomicReference<>();
+    private final AtomicReference<ByteBuffer> pendingDioButton = new AtomicReference<>();
     // The ray's switch's two faces, drawn in every session
     private final AtomicReference<ByteBuffer> pendingRayOff = new AtomicReference<>();
     private final AtomicReference<ByteBuffer> pendingRayOn = new AtomicReference<>();
@@ -705,8 +707,13 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
     // the most the governor starts at and cuts from when the budget is missed
     private native void nativeSetDepthRate(long ctx, float perSecond, boolean fixed);
     // The diorama's mode and values, at the start and whenever one moves
-    private native void nativeSetDiorama(long ctx, boolean on, int gridLong, float relief,
-                                         float cut, float curve, int back, boolean box);
+    // The Diorama tab's values, TUNE_ order, at the start and whenever Java
+    // moves one (the 3D tab's view steps)
+    private native void nativeSetTune(long ctx, int[] values);
+    // The Diorama tab's strip of values and thumbs, and the values it shows
+    private native void nativeUploadCogTune(long ctx, ByteBuffer strip, int[] values);
+    // The 3D switch's third face, the diorama
+    private native void nativeUploadDioButton(long ctx, ByteBuffer face);
     // Its stats line, null while the screen shows
     private native String nativeGetDioramaLine(long ctx);
     // A new rate mid session, from the 3D tab or the Auto rate governor
@@ -1545,6 +1552,10 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
             if (stereoOff != null && stereoOnArt != null) {
                 nativeUploadStereoButton(nativeCtx, stereoOff, stereoOnArt);
             }
+            ByteBuffer dioArt = pendingDioButton.getAndSet(null);
+            if (dioArt != null) {
+                nativeUploadDioButton(nativeCtx, dioArt);
+            }
 
             ByteBuffer rayOff = pendingRayOff.getAndSet(null);
             ByteBuffer rayOn = pendingRayOn.getAndSet(null);
@@ -1634,6 +1645,7 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                     levels.light, levels.screen);
         }
         cogReadout = new XrPanels.Readout();
+        cogTune = new XrPanels.TuneStrip();
         // Nothing drawn yet, so the first look at either tab draws it
         Arrays.fill(readoutDrawn, -2);
         toast = new XrPanels.Toast();
@@ -1710,6 +1722,9 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
             ByteBuffer[] faces = panels.buildStereoButtons();
             pendingStereoOff.set(faces[0]);
             pendingStereoOn.set(faces[1]);
+            if (prefConfig.vrDepthMode == DEPTH_MODE_MODEL) {
+                pendingDioButton.set(panels.buildDioButton());
+            }
         }
         ByteBuffer[] rayFaces = panels.buildRayButtons();
         pendingRayOff.set(rayFaces[0]);
@@ -2214,7 +2229,7 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
     // the thread with the GL context. The native side only shows a strip drawn
     // from the values in force, so a stale one never reaches the panel.
     private void updateCogReadout() {
-        if (inputState[IN_READOUT] < 0.0f || cogReadout == null) {
+        if (inputState[IN_READOUT] < 0.0f || cogReadout == null || cogTune == null) {
             return;
         }
         boolean changed = false;
@@ -2225,7 +2240,12 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
         if (!changed) {
             return;
         }
-        nativeUploadCogReadout(nativeCtx, cogReadout.draw(readoutWanted), readoutWanted);
+        if (readoutWanted[0] == READOUT_TUNE || readoutWanted[0] == READOUT_TUNE + 1) {
+            nativeUploadCogTune(nativeCtx, cogTune.draw(readoutWanted), readoutWanted);
+        }
+        else {
+            nativeUploadCogReadout(nativeCtx, cogReadout.draw(readoutWanted), readoutWanted);
+        }
         System.arraycopy(readoutWanted, 0, readoutDrawn, 0, READOUT_VALUES);
     }
 
@@ -2688,6 +2708,7 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
             holeFill = fill;
             if (prefConfig != null) {
                 prefConfig.vrHoleFill = fill;
+                prefConfig.vrTune[TUNE_HOLES] = fill;
             }
             PreferenceManager.getDefaultSharedPreferences(prefsContext).edit()
                     .putString(PreferenceConfiguration.VR_HOLE_FILL_PREF_STRING,
@@ -2707,6 +2728,17 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
         }
         else if (setting == SETTING_DIORAMA) {
             setDioramaCell(value);
+        }
+        else if (setting == SETTING_TUNE || setting == SETTING_TUNE_AB) {
+            setTuneValue(value, setting == SETTING_TUNE_AB);
+        }
+        else if (setting == SETTING_STEREO_BUTTON) {
+            // Off, 3D or Dio from the bar: the view is stored, the switch
+            // stays this session's
+            if (value != STEREO_BUTTON_OFF && prefConfig != null) {
+                setTuneValue(TUNE_VIEW * TUNE_PACK + (value == STEREO_BUTTON_DIO ? 1 : 0)
+                        + TUNE_PACK / 2, false);
+            }
         }
         else if (setting == SETTING_CROP_MODE) {
             int mode = value >= 0 && value < CROP_MODE_COUNT ? value : XrCrop.OFF;
@@ -2936,13 +2968,81 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                 + detailRunning + " at " + next + (warning != null ? ", " + warning : ""));
     }
 
-    // The diorama's values handed down as they stand
+    // The Diorama tab's values handed down as they stand, the diorama's and
+    // the depth filters' together
     private void applyDiorama() {
         if (prefConfig == null || nativeCtx == 0) {
             return;
         }
+        // What the session runs for the hole fill wins over what was stored
+        prefConfig.vrTune[TUNE_HOLES] = Tune.clamp(TUNE_HOLES, holeFill);
+        prefConfig.vrTune[TUNE_MERGE] = holeMerge ? 1 : 0;
+        prefConfig.vrTune[TUNE_DILATION] = Tune.clamp(TUNE_DILATION, edgeDilation);
+        nativeSetTune(nativeCtx, prefConfig.vrTune);
+    }
+
+    // A Diorama tab value moved on the panel (already in force natively), or
+    // flipped by its A/B button: kept here and stored under its key, and the
+    // ones other parts of this side follow (the hole fill's network, the
+    // view) told
+    private void setTuneValue(int packed, boolean ab) {
+        int id = packed / TUNE_PACK;
+        if (id < 0 || id >= TUNE_COUNT || prefConfig == null) {
+            return;
+        }
+        int units = Tune.clamp(id, packed % TUNE_PACK - TUNE_PACK / 2);
+        prefConfig.vrTune[id] = units;
+        storeTune(id, units);
         Diorama.Settings d = prefConfig.vrDiorama;
-        nativeSetDiorama(nativeCtx, d.on, d.grid, d.relief, d.cut, d.curve, d.back, d.box);
+        switch (id) {
+            case TUNE_VIEW: d.on = units != 0; break;
+            case TUNE_GRID: d.grid = units; break;
+            case TUNE_RELIEF: d.relief = units / 100.0f; break;
+            case TUNE_CUT: d.cut = units / 1000.0f; break;
+            case TUNE_CURVE: d.curve = units / 100.0f; break;
+            case TUNE_BACKDROP: d.back = units; break;
+            case TUNE_BOX: d.box = units > 0; break;
+            case TUNE_MERGE:
+                holeMerge = units != 0;
+                prefConfig.vrHoleMerge = holeMerge;
+                break;
+            case TUNE_DILATION:
+                edgeDilation = units;
+                prefConfig.vrEdgeDilation = units;
+                break;
+            case TUNE_HOLES:
+                holeFill = units;
+                prefConfig.vrHoleFill = units;
+                if (units == HOLE_FILL_NET && prefConfig.vrDepthMode == DEPTH_MODE_MODEL) {
+                    startNetThread();
+                }
+                break;
+            default:
+                break;
+        }
+        String said = ab ? Tune.abNotice(id, units)
+                : Tune.LABELS[id] + " " + Tune.format(id, units);
+        if (ab) {
+            showNotice(said, null);
+        }
+        FileLog.event("diorama tab: " + said + " saved");
+    }
+
+    private void storeTune(int id, int units) {
+        SharedPreferences.Editor e = PreferenceManager.getDefaultSharedPreferences(prefsContext)
+                .edit();
+        for (Tune.Stored st : Tune.store(id, units)) {
+            if (st.value instanceof Integer) {
+                e.putInt(st.key, (Integer)st.value);
+            }
+            else if (st.value instanceof Boolean) {
+                e.putBoolean(st.key, (Boolean)st.value);
+            }
+            else {
+                e.putString(st.key, String.valueOf(st.value));
+            }
+        }
+        e.apply();
     }
 
     /**
@@ -2962,6 +3062,12 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
         if (cell != DIORAMA_CELL_SCREEN) {
             d.on = true;
         }
+        int[] t = prefConfig.vrTune;
+        t[TUNE_VIEW] = d.on ? 1 : 0;
+        t[TUNE_GRID] = Tune.clamp(TUNE_GRID, d.grid);
+        t[TUNE_RELIEF] = Tune.clamp(TUNE_RELIEF, Math.round(d.relief * 100.0f));
+        t[TUNE_CUT] = Tune.clamp(TUNE_CUT, Math.round(d.cut * 1000.0f));
+        t[TUNE_CURVE] = Tune.clamp(TUNE_CURVE, Math.round(d.curve * 100.0f));
         applyDiorama();
         PreferenceManager.getDefaultSharedPreferences(prefsContext).edit()
                 .putString(PreferenceConfiguration.VR_VIEW_MODE_PREF_STRING, Diorama.modeValue(d.on))

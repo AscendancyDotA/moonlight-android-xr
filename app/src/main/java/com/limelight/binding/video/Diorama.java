@@ -31,7 +31,7 @@ public final class Diorama {
         public float relief = XrShared.DIORAMA_RELIEF_DEFAULT;
         public float cut = XrShared.DIORAMA_CUT_DEFAULT;
         public float curve = XrShared.DIORAMA_CURVE_DEFAULT;
-        public int back = XrShared.DIORAMA_BACK_DARK;
+        public int back = XrShared.DIORAMA_BACK_BLUR;
         public boolean box;
     }
 
@@ -105,12 +105,12 @@ public final class Diorama {
                 return i;
             }
         }
-        return XrShared.DIORAMA_BACK_DARK;
+        return XrShared.DIORAMA_BACK_BLUR;
     }
 
     public static String backValue(int back) {
         return back >= 0 && back < BACK_VALUES.length ? BACK_VALUES[back]
-                : BACK_VALUES[XrShared.DIORAMA_BACK_DARK];
+                : BACK_VALUES[XrShared.DIORAMA_BACK_BLUR];
     }
 
     /** The view mode as stored. */

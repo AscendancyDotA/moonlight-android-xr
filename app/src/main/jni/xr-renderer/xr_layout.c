@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "xr_layout.h"
+#include "xr_tune.h"
 #include "xr_shared.h"
 
 int hoverTest(float u, float v, float width, float height, float cornerSide, int* corner) {
@@ -237,7 +238,25 @@ float roomCornerSide(float distance) {
     return CORNER_FRAC * STAND_IN_WIDTH_M * distance / STAND_IN_DISTANCE_M;
 }
 
+int cogFaceIsDio(int face) {
+    return face == COG_TAB_DIORAMA || face == COG_FACE_DIO_DEPTH;
+}
+
+int cogDioPage(int face) {
+    return face == COG_FACE_DIO_DEPTH ? 1 : 0;
+}
+
+int cogDioTune(int face, int row) {
+    if (!cogFaceIsDio(face) || row <= COG_DIO_ROW_PAGE) {
+        return -1;
+    }
+    return tuneIdAt(cogDioPage(face), row - 1);
+}
+
 float cogRowV(int tab, int row) {
+    if (cogFaceIsDio(tab)) {
+        return COG_DIO_ROW_V0 + row * COG_DIO_ROW_STEP;
+    }
     if (tab == COG_TAB_DISPLAY) {
         return COG_DISPLAY_ROW_V0 + row * COG_DISPLAY_ROW_STEP;
     }
@@ -251,12 +270,18 @@ float cogRowV(int tab, int row) {
 }
 
 float cogRowHalf(int tab) {
+    if (cogFaceIsDio(tab)) {
+        return COG_DIO_ROW_HALF;
+    }
     return tab == COG_TAB_DISPLAY ? COG_DISPLAY_ROW_HALF
             : tab == COG_TAB_SCREEN ? COG_SCREEN_ROW_HALF
             : tab == COG_TAB_3D ? COG_3D_ROW_HALF : COG_ROW_HALF;
 }
 
 float cogCellHalf(int tab) {
+    if (cogFaceIsDio(tab)) {
+        return COG_DIO_CELL_HALF;
+    }
     return tab == COG_TAB_DISPLAY ? COG_DISPLAY_CELL_HALF
             : tab == COG_TAB_SCREEN ? COG_SCREEN_CELL_HALF
             : tab == COG_TAB_3D ? COG_3D_CELL_HALF : COG_CELL_HALF;
@@ -266,6 +291,9 @@ float cogCellHalf(int tab) {
 // thumbs are a little smaller and two at the same place on neighbouring rows
 // stay apart. The display tab has only the one.
 float cogThumbSize(int tab) {
+    if (cogFaceIsDio(tab)) {
+        return 0.046f;
+    }
     return tab == COG_TAB_SCREEN ? 0.075f : tab == COG_TAB_3D ? 0.064f : 0.085f;
 }
 
@@ -303,6 +331,11 @@ int cogStepIndex(float t, int steps, int dir) {
 }
 
 int cogTrackSteps(int tab, int row) {
+    if (cogFaceIsDio(tab)) {
+        // Each value's own steps (xr_tune.c); the page switch is cells
+        int id = cogDioTune(tab, row);
+        return id >= 0 ? tuneSteps(id) : 0;
+    }
     if (tab == COG_TAB_SCREEN) {
         // Tenths of a metre out, five centimetres up, two and a half degrees
         // of tilt and six of roll, which both step clear of the snap to level

@@ -132,7 +132,9 @@ public class CogRowsTest {
         // Two more sheets for a screen not locked to the head, after the room's
         assertEquals(COG_ART_ROOM_ABOUT + 1, COG_ART_SCREEN_WORLD);
         assertEquals(COG_ART_SCREEN_WORLD + 1, COG_ART_DISPLAY_WORLD);
-        assertEquals(COG_ART_DISPLAY_WORLD + 1, COG_ART_COUNT);
+        // Then the Diorama tab's Depth page, outside a room and in one
+        assertEquals(COG_ART_DISPLAY_WORLD + 1, COG_ART_DIO_DEPTH);
+        assertEquals(COG_ART_ROOM_DIO_DEPTH + 1, COG_ART_COUNT);
     }
 
     @Test

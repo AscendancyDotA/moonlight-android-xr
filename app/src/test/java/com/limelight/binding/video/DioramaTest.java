@@ -35,7 +35,8 @@ public class DioramaTest {
         for (int b = 0; b < XrShared.DIORAMA_BACK_COUNT; b++) {
             assertEquals(b, Diorama.parseBack(Diorama.backValue(b)));
         }
-        assertEquals(XrShared.DIORAMA_BACK_DARK, Diorama.parseBack(null));
+        // Round 7: the backdrop starts blurred, not as a sharp dark copy
+        assertEquals(XrShared.DIORAMA_BACK_BLUR, Diorama.parseBack(null));
         assertTrue(Diorama.parseMode(Diorama.modeValue(true)));
         assertFalse(Diorama.parseMode(Diorama.modeValue(false)));
         assertFalse(Diorama.parseMode(null));

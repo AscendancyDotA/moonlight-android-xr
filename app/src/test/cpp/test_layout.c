@@ -6,6 +6,7 @@
 
 #include "check.h"
 #include "xr_layout.h"
+#include "xr_tune.h"
 #include "xr_shared.h"
 
 // A 3 m picture at the video's usual shape, the size a screen starts at
@@ -549,9 +550,10 @@ static void testTheRowsFit(void) {
     // The other tabs keep the rows they always had
     CHECK_NEAR(cogRowV(COG_TAB_COUNT, 2), COG_ROW_V0 + 2 * COG_ROW_STEP, 1e-6);
     CHECK_NEAR(cogCellHalf(COG_TAB_COUNT), COG_CELL_HALF, 1e-6);
-    // The Picture tab is the fourth, with the screen tab's spacing, and its
+    // The Picture tab is the fifth since round 7's Diorama tab, and its
     // last row's band ends well clear of the reset button
-    CHECK(COG_TAB_PICTURE == 3 && COG_TAB_ABOUT == 4 && COG_TAB_COUNT == 5);
+    CHECK(COG_TAB_DIORAMA == 3 && COG_TAB_PICTURE == 4 && COG_TAB_ABOUT == 5
+          && COG_TAB_COUNT == 6);
     CHECK_NEAR(cogRowV(COG_TAB_PICTURE, PICTURE_SATURATION),
                COG_ROW_V0 + PICTURE_SATURATION * COG_ROW_STEP, 1e-6);
     CHECK(cogRowV(COG_TAB_PICTURE, PICTURE_VALUES - 1) + cogRowHalf(COG_TAB_PICTURE)
@@ -561,7 +563,31 @@ static void testTheRowsFit(void) {
     CHECK(COG_ART_ROOM == COG_TAB_COUNT);
     CHECK(COG_ART_SCREEN_WORLD == COG_ART_ROOM + COG_TAB_COUNT + 1);
     CHECK(COG_ART_DISPLAY_WORLD == COG_ART_SCREEN_WORLD + 1);
-    CHECK(COG_ART_COUNT == COG_ART_DISPLAY_WORLD + 1);
+    CHECK(COG_ART_ROOM_DIORAMA == COG_ART_ROOM + COG_TAB_DIORAMA + 1);
+    CHECK(COG_ART_DIO_DEPTH == COG_ART_DISPLAY_WORLD + 1);
+    CHECK(COG_ART_COUNT == COG_ART_ROOM_DIO_DEPTH + 1);
+    // The Diorama tab: thirteen rows clear of the tab bar and the A/B button,
+    // its thumbs and cells inside a row, every value's steps whole
+    for (int face = COG_TAB_DIORAMA; face != -1;
+         face = face == COG_TAB_DIORAMA ? COG_FACE_DIO_DEPTH : -1) {
+        CHECK(cogFaceIsDio(face));
+        CHECK(cogRowV(face, 0) - cogRowHalf(face) >= COG_TAB_BAR_B);
+        CHECK(cogRowV(face, COG_DIO_ROW_COUNT - 1) + cogRowHalf(face) < COG_RESET_T);
+        CHECK(cogThumbSize(face) < COG_DIO_ROW_STEP);
+        CHECK(2.0f * cogCellHalf(face) < COG_DIO_ROW_STEP);
+        CHECK(2.0f * cogRowHalf(face) <= COG_DIO_ROW_STEP + 1e-6f);
+        CHECK(cogDioTune(face, 0) == -1);
+        CHECK(cogTrackSteps(face, 0) == 0);
+        for (int row = 1; row <= TUNE_PAGE_ROWS; row++) {
+            int id = cogDioTune(face, row);
+            if (id >= 0) {
+                CHECK(cogTrackSteps(face, row) == tuneSteps(id));
+            }
+        }
+    }
+    CHECK(cogDioTune(COG_TAB_DIORAMA, 1) == TUNE_VIEW);
+    CHECK(cogDioTune(COG_FACE_DIO_DEPTH, 1) == TUNE_TEMPORAL);
+    CHECK(!cogFaceIsDio(COG_TAB_PICTURE) && cogDioPage(COG_FACE_DIO_DEPTH) == 1);
     // The strip beside the tracks reaches every Picture and Room row, and
     // head aim's two on the Screen tab
     float stripB = COG_READOUT_T + (float)COG_READOUT_TEX_H / (float)COG_TEX_H;
@@ -820,11 +846,13 @@ static void testTheKofiButton(void) {
 // offsets in y, and a face written in lands in its cell the right way up for
 // a texture uploaded bottom row first, touching nothing else.
 static void testTheButtonCells(void) {
-    CHECK(BTN_ATLAS_W == 1536 && BTN_ATLAS_H == BUTTON_TEX);
+    CHECK(BTN_ATLAS_W == 13 * BUTTON_TEX && BTN_ATLAS_H == BUTTON_TEX);
     // Every switch has its on face in the cell after its off face, and the
     // last switch's on face is the last cell
     CHECK(BTN_CELL_STEREO + 1 < BTN_CELL_RAY && BTN_CELL_RAY + 1 < BTN_CELL_AIM);
-    CHECK(BTN_CELL_AIM + 1 < BTN_CELL_PAD && BTN_CELL_PAD + 1 == BTN_CELLS - 1);
+    CHECK(BTN_CELL_AIM + 1 < BTN_CELL_PAD && BTN_CELL_PAD + 1 == BTN_CELL_DIO - 1);
+    // The 3D switch's third face, the diorama, is the last cell
+    CHECK(BTN_CELL_DIO == BTN_CELLS - 1);
 
     int seen[BTN_ATLAS_COLS * BTN_ATLAS_ROWS] = { 0 };
     for (int cell = 0; cell < BTN_CELLS; cell++) {

@@ -873,6 +873,131 @@ static void testResetsInPipeline(void) {
     CHECK(got[5] == 0 && got[6] == 0);
 }
 
+// Round 7: a still picture's map stops moving. Noise on an unchanged guide
+// is averaged at the still pace, a texel whose colour moved follows at once,
+// and a picture still for the hold freezes until something moves.
+static void testStillBlend(void) {
+    int w = 16, h = 8, n = w * h;
+    float avg[128], v[128];
+    unsigned char g0[512], g1[512];
+    for (int i = 0; i < n * 4; i++) {
+        g0[i] = (unsigned char)(i * 37 % 200);
+        g1[i] = g0[i];
+    }
+    // Codec noise of a level or two is not movement
+    g1[4 * 5] += 2;
+    for (int i = 0; i < n; i++) {
+        v[i] = 1.0f;
+    }
+    CHECK(depthStillBlend(avg, v, g0, NULL, w, h, 0.5f, 0.05f, DEPTH_STILL_TEXEL_DIFF, 1) == n);
+    for (int i = 0; i < n; i++) {
+        v[i] = 2.0f;
+    }
+    int moving = depthStillBlend(avg, v, g1, g0, w, h, 0.5f, 0.05f, DEPTH_STILL_TEXEL_DIFF, 0);
+    CHECK(moving == 0);
+    CHECK_NEAR(avg[0], 1.05, 1e-6);
+    // One texel's colour moves: that texel (guide bottom row first, so the
+    // top row of the map is the guide's last) takes the moving pace
+    unsigned char g2[512];
+    memcpy(g2, g1, sizeof(g2));
+    int gx = 3, gy = h - 1;
+    g2[(gy * w + gx) * 4] ^= 0x80;
+    moving = depthStillBlend(avg, v, g2, g1, w, h, 0.5f, 0.05f, DEPTH_STILL_TEXEL_DIFF, 0);
+    CHECK(moving == 1);
+    CHECK_NEAR(avg[0 * w + 3], 1.05 + 0.5 * (2.0 - 1.05), 1e-5);
+    CHECK_NEAR(avg[0 * w + 4], 1.05 + 0.05 * (2.0 - 1.05), 1e-5);
+    // NaN stays out
+    v[7] = NAN;
+    depthStillBlend(avg, v, g2, g2, w, h, 0.5f, 0.05f, DEPTH_STILL_TEXEL_DIFF, 0);
+    CHECK(isfinite(avg[7]));
+
+    DepthStill st = { 0, 0 };
+    CHECK(!depthStillStep(&st, 0, n, 0.05f, 0.2f));
+    CHECK(!depthStillStep(&st, 0, n, 0.05f, 0.2f));
+    CHECK(!depthStillStep(&st, 0, n, 0.05f, 0.2f));
+    CHECK(depthStillStep(&st, 0, n, 0.05f, 0.2f));
+    // A cursor's few texels keep it frozen, a moving region wakes it at once
+    CHECK(depthStillStep(&st, 0, 1000, 0.05f, 0.2f));
+    CHECK(depthStillStep(&st, 2, 1000, 0.05f, 0.2f));
+    CHECK(!depthStillStep(&st, 50, 1000, 0.05f, 0.2f));
+    CHECK(!depthStillStep(&st, 0, 1000, 0.05f, 0.2f));
+}
+
+static void testFilters(void) {
+    enum { W = 40, H = 30 };
+    static float d[W * H], tmp[W * H], ref[W * H];
+    static unsigned char guide[W * H * 4];
+    // A step edge in depth and colour, plus one speck of noise
+    for (int y = 0; y < H; y++) {
+        for (int x = 0; x < W; x++) {
+            int near = x >= 20;
+            d[y * W + x] = near ? 0.8f : 0.2f;
+            unsigned char c = near ? 200 : 40;
+            guide[(y * W + x) * 4] = c;
+            guide[(y * W + x) * 4 + 1] = c;
+            guide[(y * W + x) * 4 + 2] = c;
+            guide[(y * W + x) * 4 + 3] = 255;
+        }
+    }
+    d[10 * W + 5] = 0.6f;
+    memcpy(ref, d, sizeof(d));
+    // Off is off
+    depthMedian3(d, tmp, W, H, 0.0f);
+    depthJointBilateral(d, guide, tmp, W, H, 0.0f);
+    depthEdgeAntiAlias(d, tmp, W, H, 0.0f);
+    CHECK(depthFlatten(d, W, H, 0.0f, NULL) == 0);
+    CHECK(memcmp(d, ref, sizeof(d)) == 0);
+    // The median takes the speck and keeps the edge where it is
+    depthMedian3(d, tmp, W, H, 1.0f);
+    CHECK_NEAR(d[10 * W + 5], 0.2, 1e-6);
+    CHECK_NEAR(d[10 * W + 19], 0.2, 1e-6);
+    CHECK_NEAR(d[10 * W + 20], 0.8, 1e-6);
+    // The bilateral smooths within a colour and not across the colour edge
+    memcpy(d, ref, sizeof(d));
+    depthJointBilateral(d, guide, tmp, W, H, 1.0f);
+    CHECK(d[10 * W + 5] < 0.6f && d[10 * W + 5] > 0.2f);
+    CHECK(fabsf(d[10 * W + 19] - 0.2f) < 0.01f);
+    CHECK(fabsf(d[10 * W + 20] - 0.8f) < 0.01f);
+    // Edge anti-aliasing: a straight edge stays where it is; a staircase
+    // edge gets its steps softened
+    memcpy(d, ref, sizeof(d));
+    d[10 * W + 5] = 0.2f;
+    depthEdgeAntiAlias(d, tmp, W, H, 1.0f);
+    CHECK(fabsf(d[10 * W + 19] - 0.2f) < 1e-4f && fabsf(d[10 * W + 20] - 0.8f) < 1e-4f);
+    for (int y = 0; y < H; y++) {
+        for (int x = 0; x < W; x++) {
+            d[y * W + x] = x >= 10 + y / 3 * 2 ? 0.8f : 0.2f;
+        }
+    }
+    memcpy(ref, d, sizeof(d));
+    depthEdgeAntiAlias(d, tmp, W, H, 1.0f);
+    float moved = 0.0f;
+    for (int i = 0; i < W * H; i++) {
+        moved += fabsf(d[i] - ref[i]);
+        CHECK(d[i] >= 0.2f - 1e-5f && d[i] <= 0.8f + 1e-5f);
+    }
+    CHECK(moved > 0.5f);
+    // Flatten takes a bowl out and keeps the level
+    for (int y = 0; y < H; y++) {
+        for (int x = 0; x < W; x++) {
+            float fx = 2.0f * (x + 0.5f) / W - 1.0f, fy = 2.0f * (y + 0.5f) / H - 1.0f;
+            d[y * W + x] = 0.5f + 0.2f * (fx * fx + fy * fy) + 0.1f * fx;
+        }
+    }
+    float coef[6];
+    CHECK(depthFlatten(d, W, H, 1.0f, coef));
+    CHECK_NEAR(coef[1], 0.1, 1e-3);
+    CHECK_NEAR(coef[3], 0.2, 1e-3);
+    CHECK_NEAR(coef[5], 0.2, 1e-3);
+    float lo = 1.0f, hi = 0.0f;
+    for (int i = 0; i < W * H; i++) {
+        lo = d[i] < lo ? d[i] : lo;
+        hi = d[i] > hi ? d[i] : hi;
+    }
+    CHECK(hi - lo < 1e-3f);
+    CHECK_NEAR(lo, 0.5, 1e-3);
+}
+
 int main(void) {
     testRobustRange();
     testLowPass();
@@ -893,5 +1018,7 @@ int main(void) {
     testCutPictures();
     testResets();
     testResetsInPipeline();
+    testStillBlend();
+    testFilters();
     return checksDone("xr_depthmap");
 }

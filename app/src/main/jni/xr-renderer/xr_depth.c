@@ -119,7 +119,9 @@ int initDepthModel(XrCtx* ctx) {
     ctx->depthScratch = malloc(count * sizeof(float));
     ctx->depthColSums = malloc((size_t)(w > h ? w : h) * sizeof(float));
     ctx->depthDilate = malloc(count * sizeof(float));
+    ctx->depthGuidePrev = malloc(count * 4);
     if (!pairsOk || ctx->depthUploadBuf == NULL || ctx->depthNorm == NULL ||
+            ctx->depthGuidePrev == NULL ||
             ctx->depthTau == NULL || ctx->depthLow == NULL ||
             ctx->depthScratch == NULL || ctx->depthColSums == NULL
             || ctx->depthDilate == NULL) {
@@ -169,6 +171,9 @@ Java_com_limelight_binding_video_XrRenderer_nativeSetHoles(JNIEnv* env, jobject 
     ctx->holeMerge = merge ? 1 : 0;
     ctx->edgeDilation = dilation < 0 ? 0 : (dilation > EDGE_DILATION_MAX ? EDGE_DILATION_MAX
                                                                          : dilation);
+    ctx->tune[TUNE_HOLES] = ctx->holeFill;
+    ctx->tune[TUNE_MERGE] = ctx->holeMerge;
+    ctx->tune[TUNE_DILATION] = ctx->edgeDilation;
     ctx->inpaintShort = inpaintShort;
     ctx->inpaintRate = inpaintRate < 0 ? INPAINT_RATE_DEPTH
                        : (inpaintRate > INPAINT_RATE_MAX ? INPAINT_RATE_MAX : inpaintRate);
@@ -527,21 +532,61 @@ Java_com_limelight_binding_video_XrRenderer_nativeUnbindDepthStageContext(JNIEnv
 // whatever rate the model manages. It runs on the raw output, ahead of the
 // range, since the range is smoothed over a history of its own and has to be
 // found on the map that is drawn. Hands back the map to normalise, which is
-// the model output itself when the time constant is 0.
-static const float* depthTauMap(XrCtx* ctx, const float* output, int count, int64_t now) {
+// the model output itself when nothing averages.
+//
+// Round 7: with the Diorama tab's still value up, a texel whose colour has
+// not moved since the last map is averaged that much more slowly (5 s more
+// at 100 %), which is what takes the model's own noise off an unchanged
+// picture; with freeze on, a picture still for DEPTH_STILL_HOLD_S keeps its
+// map as it stands (*frozen) until something in it moves.
+static const float* depthTauMap(XrCtx* ctx, int pair, int w, int h, int64_t now,
+                                int* frozen) {
+    const float* output = ctx->modelOutput[pair];
+    const int count = w * h;
     int tauMs = ctx->depthTauMs;
-    if (tauMs <= 0) {
-        ctx->depthTauValid = 0;
-        return output;
+    int still = ctx->tune[TUNE_STILL];
+    int freeze = ctx->tune[TUNE_FREEZE];
+    *frozen = 0;
+    float dt = (float)(now - ctx->depthTauNs) / 1e9f;
+    const unsigned char* guide = ctx->guideRgba[pair];
+    const unsigned char* prev = ctx->depthGuidePrevW == w && ctx->depthGuidePrevH == h
+            ? ctx->depthGuidePrev : NULL;
+    const float* result = output;
+    if (still > 0 || freeze) {
+        int seed = !ctx->depthTauValid;
+        float aMove = tauMs > 0 ? depthTauAlpha(dt, (float)tauMs / 1000.0f) : 1.0f;
+        float aStill = still > 0
+                ? depthTauAlpha(dt, (float)tauMs / 1000.0f + 5.0f * (float)still / 100.0f)
+                : aMove;
+        int moving = depthStillBlend(ctx->depthTau, output, guide, prev, w, h, aMove, aStill,
+                                     DEPTH_STILL_TEXEL_DIFF, seed);
+        ctx->depthMovingShare = count > 0 ? (float)moving / (float)count : 1.0f;
+        ctx->depthTauValid = 1;
+        result = ctx->depthTau;
+        if (freeze) {
+            *frozen = depthStillStep(&ctx->depthStill, prev != NULL ? moving : count, count, dt,
+                                     DEPTH_STILL_HOLD_S);
+        }
+        else {
+            ctx->depthStill.frozen = 0;
+            ctx->depthStill.stillSec = 0.0f;
+        }
     }
-    int seed = !ctx->depthTauValid;
-    float alpha = seed ? 1.0f
-                       : depthTauAlpha((float)(now - ctx->depthTauNs) / 1e9f,
-                                       (float)tauMs / 1000.0f);
-    depthTauBlend(ctx->depthTau, output, count, alpha, seed);
-    ctx->depthTauValid = 1;
+    else if (tauMs > 0) {
+        int seed = !ctx->depthTauValid;
+        float alpha = seed ? 1.0f : depthTauAlpha(dt, (float)tauMs / 1000.0f);
+        depthTauBlend(ctx->depthTau, output, count, alpha, seed);
+        ctx->depthTauValid = 1;
+        result = ctx->depthTau;
+    }
+    else {
+        ctx->depthTauValid = 0;
+    }
     ctx->depthTauNs = now;
-    return ctx->depthTau;
+    memcpy(ctx->depthGuidePrev, guide, (size_t)count * 4);
+    ctx->depthGuidePrevW = w;
+    ctx->depthGuidePrevH = h;
+    return result;
 }
 
 // Normalizes a pair's model output to 0..1 and uploads it as the depth map the
@@ -590,12 +635,24 @@ Java_com_limelight_binding_video_XrRenderer_nativeUploadDepth(JNIEnv* env, jobje
     }
     if (resets & DEPTH_RESET_TEXEL) {
         ctx->depthTauValid = 0;
+        ctx->depthStill.stillSec = 0.0f;
+        ctx->depthStill.frozen = 0;
+        ctx->depthGuidePrevW = 0;
     }
     if (resets & DEPTH_RESET_RANGE) {
         ctx->depthRange.valid = 0;
     }
 
-    const float* raw = depthTauMap(ctx, ctx->modelOutput[pair], w * h, startNs);
+    int frozen = 0;
+    const float* raw = depthTauMap(ctx, pair, w, h, startNs, &frozen);
+    // A still picture keeps the map already up, which then cannot wobble
+    int staged = atomic_load_explicit(&ctx->depthStagedIndex, memory_order_relaxed);
+    if (frozen && ctx->depthPublished && ctx->depthSlotW[staged] == w
+            && ctx->depthSlotH[staged] == h) {
+        ctx->depthFrozenMaps++;
+        ctx->rangeNs = startNs;
+        return nowNs() - startNs;
+    }
     float lo, hi;
     robustRange(raw, w * h, &lo, &hi);
     depthRangeStep(&ctx->depthRange, lo, hi, (float)(startNs - ctx->rangeNs) / 1e9f,
@@ -605,6 +662,19 @@ Java_com_limelight_binding_video_XrRenderer_nativeUploadDepth(JNIEnv* env, jobje
     const float scale = depthRangeScale(&ctx->depthRange);
 
     depthNormalize(raw, ctx->depthNorm, w, h, lo, rangeLo, scale);
+
+    // The Diorama tab's filters, each off at 0: the bowl a flat picture gets
+    // taken out, then a median, a colour guided bilateral and the edge
+    // anti-aliasing, all on the normalised map ahead of iw3's dilation.
+    // depthLow is free until the low pass below.
+    int64_t filterNs = nowNs();
+    depthFlatten(ctx->depthNorm, w, h, (float)ctx->tune[TUNE_FLATTEN] / 100.0f, NULL);
+    depthMedian3(ctx->depthNorm, ctx->depthLow, w, h, (float)ctx->tune[TUNE_MEDIAN] / 100.0f);
+    depthJointBilateral(ctx->depthNorm, ctx->guideRgba[pair], ctx->depthLow, w, h,
+                        (float)ctx->tune[TUNE_BILATERAL] / 100.0f);
+    depthEdgeAntiAlias(ctx->depthNorm, ctx->depthLow, w, h,
+                       (float)ctx->tune[TUNE_DEPTH_AA] / 100.0f);
+    ctx->depthFilterMs = (float)(nowNs() - filterNs) / 1e6f;
 
     // iw3's edge dilation, on the normalised map so its weights see the
     // same edges whatever scale the model put out
@@ -676,6 +746,7 @@ Java_com_limelight_binding_video_XrRenderer_nativeUploadDepth(JNIEnv* env, jobje
     atomic_store_explicit(&ctx->depthLastPair, pair, memory_order_relaxed);
     // Counted for the splash, which waits for the first
     atomic_fetch_add_explicit(&ctx->depthMapsStaged, 1, memory_order_relaxed);
+    ctx->depthPublished = 1;
 
     // Always the next slot in the rotation, never a function of where the
     // frame loop currently is, which is what keeps this from landing on a slot

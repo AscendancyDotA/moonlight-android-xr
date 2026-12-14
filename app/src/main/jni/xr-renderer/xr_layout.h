@@ -137,8 +137,10 @@ int barSlotHit(int slot, float u, float v, float width, float height);
 #define BTN_CELL_RAY    6
 #define BTN_CELL_AIM    8
 #define BTN_CELL_PAD    10
-#define BTN_CELLS       12
-#define BTN_ATLAS_COLS  12
+// The 3D switch's third face, the diorama
+#define BTN_CELL_DIO    12
+#define BTN_CELLS       13
+#define BTN_ATLAS_COLS  13
 #define BTN_ATLAS_ROWS  1
 #define BTN_ATLAS_W     (BTN_ATLAS_COLS * BUTTON_TEX)
 #define BTN_ATLAS_H     (BTN_ATLAS_ROWS * BUTTON_TEX)
@@ -176,6 +178,16 @@ int lanePercent(int units, int min, int max);
 // cells is drawn, half of it. The display and screen tabs pack their rows
 // closer than the rest. tab is one of the COG_TAB_ values, or anything past
 // them for a face that is not a tab.
+// The Diorama tab's second page, Depth filters, as a face of its own past
+// the Room tab's (COG_TAB_COUNT), so every row function knows its rows
+#define COG_FACE_DIO_DEPTH (COG_TAB_COUNT + 1)
+// Whether a face is either page of the Diorama tab, and which page
+int cogFaceIsDio(int face);
+int cogDioPage(int face);
+// The Diorama tab value a row of one of its faces moves, -1 for the page
+// switch or past its rows
+int cogDioTune(int face, int row);
+
 float cogRowV(int tab, int row);
 float cogRowHalf(int tab);
 float cogCellHalf(int tab);

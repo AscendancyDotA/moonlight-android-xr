@@ -79,8 +79,12 @@ float dioramaCurved(float depth, float gamma) {
     return powf(d, gamma);
 }
 
-float dioramaZ(float curved, float relief) {
-    return curved * relief;
+float dioramaZ(float curved, float relief, float plane) {
+    return (curved - plane) * relief;
+}
+
+float dioramaBackZ(float relief, float plane) {
+    return -plane * relief;
 }
 
 float dioramaEdge(float center, float left, float right, float down, float up) {
@@ -118,7 +122,7 @@ float dioramaSampleDepth(const float* map, int w, int h, float u, float v) {
 }
 
 void dioramaVertex(const float* map, int w, int h, int cols, int rows, int col, int row,
-                   float gamma, float relief, float out[3], float* edge) {
+                   float gamma, float relief, float plane, float out[3], float* edge) {
     float u = (float)col / (float)(cols - 1);
     float v = (float)row / (float)(rows - 1);
     float du = 1.0f / (float)(cols - 1);
@@ -133,7 +137,7 @@ void dioramaVertex(const float* map, int w, int h, int cols, int rows, int col, 
     }
     out[0] = u - 0.5f;
     out[1] = v - 0.5f;
-    out[2] = dioramaZ(d, relief);
+    out[2] = dioramaZ(d, relief, plane);
 }
 
 void dioramaModelMatrix(XrPosef pose, float width, float height, float* m) {
@@ -184,13 +188,13 @@ XrPosef dioramaPoseIn(XrPosef frame, XrPosef local) {
     return out;
 }
 
-void dioramaBoxLines(float relief, float out[72]) {
-    // The eight corners, back plane first
+void dioramaBoxLines(float relief, float plane, float out[72]) {
+    // The eight corners, far plane first
     float c[8][3];
     for (int i = 0; i < 8; i++) {
         c[i][0] = (i & 1) ? 0.5f : -0.5f;
         c[i][1] = (i & 2) ? 0.5f : -0.5f;
-        c[i][2] = (i & 4) ? relief : 0.0f;
+        c[i][2] = (i & 4) ? dioramaZ(1.0f, relief, plane) : dioramaBackZ(relief, plane);
     }
     static const int EDGES[12][2] = {
         { 0, 1 }, { 2, 3 }, { 0, 2 }, { 1, 3 },
@@ -216,6 +220,100 @@ void dioramaSettingsClamp(DioramaSettings* s) {
     s->curve = !(s->curve >= DIORAMA_CURVE_MIN) ? (isnan(s->curve) ? DIORAMA_CURVE_DEFAULT
                                                                    : DIORAMA_CURVE_MIN)
             : s->curve > DIORAMA_CURVE_MAX ? DIORAMA_CURVE_MAX : s->curve;
-    s->back = s->back >= 0 && s->back < DIORAMA_BACK_COUNT ? s->back : DIORAMA_BACK_DARK;
-    s->box = s->box ? 1 : 0;
+    s->back = s->back >= 0 && s->back < DIORAMA_BACK_COUNT ? s->back : DIORAMA_BACK_BLUR;
+    s->box = !(s->box >= 0.0f) ? 0.0f : s->box > 1.0f ? 1.0f : s->box;
+    s->boxWidth = s->boxWidth < TUNE_BOX_WIDTH_MIN ? TUNE_BOX_WIDTH_MIN
+            : s->boxWidth > TUNE_BOX_WIDTH_MAX ? TUNE_BOX_WIDTH_MAX : s->boxWidth;
+    s->plane = !(s->plane >= 0.0f) ? 0.0f : s->plane > 1.0f ? 1.0f : s->plane;
+    s->sharpen = !(s->sharpen >= 0.0f) ? 0.0f : s->sharpen > 1.0f ? 1.0f : s->sharpen;
+    s->density = !(s->density >= 0.0f) ? 1.0f : s->density > 2.0f ? 2.0f : s->density;
+}
+
+void dioramaSettingsFromTune(const int tune[TUNE_COUNT], DioramaSettings* s) {
+    s->on = tune[TUNE_VIEW] != 0;
+    s->gridLong = tune[TUNE_GRID];
+    s->relief = (float)tune[TUNE_RELIEF] / 100.0f;
+    s->plane = (float)tune[TUNE_PLANE] / 100.0f;
+    s->cut = (float)tune[TUNE_CUT] / 1000.0f;
+    s->curve = (float)tune[TUNE_CURVE] / 100.0f;
+    s->back = tune[TUNE_BACKDROP];
+    s->box = (float)tune[TUNE_BOX] / 100.0f;
+    s->boxWidth = tune[TUNE_BOX_WIDTH];
+    s->sharpen = (float)tune[TUNE_SHARPEN] / 100.0f;
+    s->density = (float)tune[TUNE_RES] / 100.0f;
+    dioramaSettingsClamp(s);
+}
+
+// The inverse of a pose applied to a point: into the pose's own frame
+static XrVector3f intoPose(XrPosef pose, XrVector3f p) {
+    XrVector3f d = { p.x - pose.position.x, p.y - pose.position.y, p.z - pose.position.z };
+    XrQuaternionf inv = { -pose.orientation.x, -pose.orientation.y, -pose.orientation.z,
+                          pose.orientation.w };
+    return rotate(inv, d);
+}
+
+int dioramaTightFov(const float model[16], XrPosef eye, XrFovf view, float zBack,
+                    float zFront, float margin, XrFovf* out) {
+    *out = view;
+    float tl = tanf(view.angleLeft), tr = tanf(view.angleRight);
+    float td = tanf(view.angleDown), tu = tanf(view.angleUp);
+    float minX = INFINITY, maxX = -INFINITY, minY = INFINITY, maxY = -INFINITY;
+    for (int i = 0; i < 8; i++) {
+        float lx = (i & 1) ? 0.5f : -0.5f;
+        float ly = (i & 2) ? 0.5f : -0.5f;
+        float lz = (i & 4) ? zFront : zBack;
+        XrVector3f w = {
+            model[0] * lx + model[4] * ly + model[8] * lz + model[12],
+            model[1] * lx + model[5] * ly + model[9] * lz + model[13],
+            model[2] * lx + model[6] * ly + model[10] * lz + model[14]
+        };
+        XrVector3f e = intoPose(eye, w);
+        // Looking down -z; a corner at or behind the eye has no angle
+        if (!(e.z < -1e-3f)) {
+            return 0;
+        }
+        float x = e.x / -e.z, y = e.y / -e.z;
+        minX = x < minX ? x : minX;
+        maxX = x > maxX ? x : maxX;
+        minY = y < minY ? y : minY;
+        maxY = y > maxY ? y : maxY;
+    }
+    float mx = (maxX - minX) * margin, my = (maxY - minY) * margin;
+    minX -= mx;
+    maxX += mx;
+    minY -= my;
+    maxY += my;
+    minX = minX < tl ? tl : minX;
+    maxX = maxX > tr ? tr : maxX;
+    minY = minY < td ? td : minY;
+    maxY = maxY > tu ? tu : maxY;
+    if (!(maxX - minX > 1e-4f) || !(maxY - minY > 1e-4f)) {
+        return 0;
+    }
+    out->angleLeft = atanf(minX);
+    out->angleRight = atanf(maxX);
+    out->angleDown = atanf(minY);
+    out->angleUp = atanf(maxY);
+    return 1;
+}
+
+void dioramaRenderSize(XrFovf fov, XrFovf view, int displayW, float objTanW, int streamW,
+                       float density, float maxSuper, int maxW, int maxH, int* outW, int* outH) {
+    float fw = tanf(fov.angleRight) - tanf(fov.angleLeft);
+    float fh = tanf(fov.angleUp) - tanf(fov.angleDown);
+    float vw = tanf(view.angleRight) - tanf(view.angleLeft);
+    float display = vw > 0.0f ? (float)displayW / vw : 0.0f;
+    float wanted = objTanW > 1e-4f ? (float)streamW * density / objTanW : display;
+    if (display > 0.0f && wanted > display * maxSuper) {
+        wanted = display * maxSuper;
+    }
+    float w = wanted * fw, h = wanted * fh;
+    float shrink = 1.0f;
+    if (w > (float)maxW) shrink = (float)maxW / w;
+    if (h * shrink > (float)maxH) shrink = (float)maxH / h;
+    w *= shrink;
+    h *= shrink;
+    int iw = (int)ceilf(w), ih = (int)ceilf(h);
+    *outW = iw < 16 ? 16 : iw > maxW ? maxW : iw;
+    *outH = ih < 16 ? 16 : ih > maxH ? maxH : ih;
 }

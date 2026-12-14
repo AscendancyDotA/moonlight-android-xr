@@ -42,10 +42,10 @@ $(OUT)/test_roommesh: test_roommesh.c check.h $(SRC)/xr_roommesh.c $(SRC)/xr_roo
 
 # The hover zones, the stand in, the Room tab's lanes and the 3D tab's track
 # and presets, with the screen maths the stand in is hit tested through
-$(OUT)/test_layout: test_layout.c check.h $(SRC)/xr_layout.c $(SRC)/xr_layout.h $(SRC)/xr_math.c \
+$(OUT)/test_layout: test_layout.c check.h $(SRC)/xr_layout.c $(SRC)/xr_layout.h $(SRC)/xr_tune.c $(SRC)/xr_math.c \
                     $(SRC)/xr_math.h $(SRC)/xr_shared.h
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(INCLUDES) -o $@ test_layout.c $(SRC)/xr_layout.c $(SRC)/xr_math.c -lm
+	$(CC) $(CFLAGS) $(INCLUDES) -o $@ test_layout.c $(SRC)/xr_layout.c $(SRC)/xr_math.c $(SRC)/xr_tune.c -lm
 
 # The display refresh rate choice, the frame budget that steps it down, and
 # the depth rate governor and capture gate spent before it
@@ -147,6 +147,6 @@ $(OUT)/test_netfill: test_netfill.c check.h $(SRC)/xr_netfill.c $(SRC)/xr_netfil
 
 # The diorama's grid, depth curve, cut, placement and what its mesh costs to
 # build at every grid size
-$(OUT)/test_diorama: test_diorama.c check.h $(SRC)/xr_diorama.c $(SRC)/xr_diorama.h $(SRC)/xr_shared.h
+$(OUT)/test_diorama: test_diorama.c check.h $(SRC)/xr_diorama.c $(SRC)/xr_diorama.h $(SRC)/xr_shared.h $(SRC)/xr_tune.c $(SRC)/xr_tune.h
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -O2 $(INCLUDES) -o $@ test_diorama.c $(SRC)/xr_diorama.c -lm
+	$(CC) $(CFLAGS) -O2 $(INCLUDES) -o $@ test_diorama.c $(SRC)/xr_diorama.c $(SRC)/xr_tune.c -lm
