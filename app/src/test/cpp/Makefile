@@ -15,7 +15,7 @@ TESTS := $(OUT)/test_math $(OUT)/test_depthmap $(OUT)/test_atlas $(OUT)/test_roo
          $(OUT)/test_pinch $(OUT)/test_notice $(OUT)/test_glow $(OUT)/test_grade \
          $(OUT)/test_keys $(OUT)/test_controller $(OUT)/test_headaim $(OUT)/test_gamepad \
          $(OUT)/test_crop $(OUT)/test_boundary $(OUT)/test_stagecost $(OUT)/test_kbplace \
-         $(OUT)/test_netfill
+         $(OUT)/test_netfill $(OUT)/test_diorama
 
 .PHONY: test clean
 
@@ -144,3 +144,9 @@ clean:
 $(OUT)/test_netfill: test_netfill.c check.h $(SRC)/xr_netfill.c $(SRC)/xr_netfill.h $(SRC)/xr_shared.h
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) $(INCLUDES) -o $@ test_netfill.c $(SRC)/xr_netfill.c -lm
+
+# The diorama's grid, depth curve, cut, placement and what its mesh costs to
+# build at every grid size
+$(OUT)/test_diorama: test_diorama.c check.h $(SRC)/xr_diorama.c $(SRC)/xr_diorama.h $(SRC)/xr_shared.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -O2 $(INCLUDES) -o $@ test_diorama.c $(SRC)/xr_diorama.c -lm

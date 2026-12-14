@@ -503,7 +503,11 @@ void renderVideoFrame(XrCtx* ctx, const float* texMatrix, float separation) {
     // run.
     int warping = ctx->stereoMode != DEPTH_MODE_OFF && ctx->stereoLive && !ctx->stereoWaiting;
     int upsampling = warping && ctx->stereoMode == DEPTH_MODE_MODEL && ctx->upsampleEnabled;
-    int occluding = upsampling && ctx->occlusionEnabled && separation > 0.0f;
+    // The diorama shows the picture as a relief of its own, so the warp only
+    // keeps the flat frame up for a frame the relief cannot be drawn on, and
+    // the upsample, whose edge snapped map the relief is made from
+    int diorama = dioramaWanted(ctx);
+    int occluding = upsampling && !diorama && ctx->occlusionEnabled && separation > 0.0f;
 
     // Capture frames do readbacks and file writes inside what would be the
     // query window, which both ruins the number and, on this driver, leaves a
@@ -614,7 +618,7 @@ void renderVideoFrame(XrCtx* ctx, const float* texMatrix, float separation) {
     // switched off lands in the left half of the double wide chain. Stereo
     // draws the left eye into the left half and the right eye into the right
     // half, with opposite disparity signs
-    int eyes = warping ? 2 : 1;
+    int eyes = warping && !diorama ? 2 : 1;
 
     // Half a texel of the frame, which the shifted sample is held inside, or
     // with the clamp off a whole frame outside either edge, so nothing is held

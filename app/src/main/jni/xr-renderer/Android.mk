@@ -33,6 +33,8 @@ LOCAL_SRC_FILES := xr_log.c \
                    xr_ambilight.c \
                    xr_room.c \
                    xr_model.c \
+                   xr_diorama.c \
+                   xr_diorama_gl.c \
                    xr_input.c \
                    xr_ui.c \
                    xr_assets.c \

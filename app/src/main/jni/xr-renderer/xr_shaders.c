@@ -772,3 +772,113 @@ const char* const MODEL_FRAGMENT_SRC =
     "void main() {\n"
     "    fragColor = vec4(v_color, 1.0);\n"
     "}\n";
+
+// The diorama's relief (xr_diorama_gl.c), the same sums as dioramaVertex in
+// xr_diorama.c: each vertex of the grid reads the depth map where it lies,
+// curved by u_gamma, and stands that share of u_relief widths out of the back
+// plane toward the viewer. Its edge is the strongest step in curved depth to
+// the four vertices a grid cell away, which the fragment shader cuts against,
+// so the triangles across a near edge go rather than stretch over the
+// background. The map's own temporal filter is all the smoothing it needs.
+const char* const DIORAMA_VERTEX_SRC =
+    "#version 300 es\n"
+    "precision highp float;\n"
+    "in vec2 a_uv;\n"
+    "uniform mat4 u_viewproj;\n"
+    "uniform mat4 u_model;\n"
+    "uniform mat4 u_texmatrix;\n"
+    "uniform sampler2D u_depth;\n"
+    "uniform vec2 u_cell;\n"
+    "uniform float u_gamma;\n"
+    "uniform float u_relief;\n"
+    "out vec2 v_tex;\n"
+    "out float v_edge;\n"
+    "float curved(vec2 uv) {\n"
+    "    return pow(clamp(textureLod(u_depth, uv, 0.0).a, 0.0, 1.0), u_gamma);\n"
+    "}\n"
+    "void main() {\n"
+    "    float d = curved(a_uv);\n"
+    "    float l = curved(a_uv - vec2(u_cell.x, 0.0));\n"
+    "    float r = curved(a_uv + vec2(u_cell.x, 0.0));\n"
+    "    float b = curved(a_uv - vec2(0.0, u_cell.y));\n"
+    "    float t = curved(a_uv + vec2(0.0, u_cell.y));\n"
+    "    v_edge = max(max(abs(l - d), abs(r - d)), max(abs(b - d), abs(t - d)));\n"
+    "    v_tex = (u_texmatrix * vec4(a_uv, 0.0, 1.0)).xy;\n"
+    "    gl_Position = u_viewproj * (u_model * vec4(a_uv - 0.5, d * u_relief, 1.0));\n"
+    "}\n";
+
+const char* const DIORAMA_FRAGMENT_SRC =
+    "#version 300 es\n"
+    "#extension GL_OES_EGL_image_external_essl3 : require\n"
+    "precision highp float;\n"
+    "in vec2 v_tex;\n"
+    "in float v_edge;\n"
+    "uniform samplerExternalOES u_texture;\n"
+    "uniform float u_cut;\n"
+    GRADE_GLSL
+    "out vec4 fragColor;\n"
+    "void main() {\n"
+    "    if (u_cut > 0.0 && v_edge > u_cut) {\n"
+    "        discard;\n"
+    "    }\n"
+    "    vec3 c = texture(u_texture, v_tex).rgb;\n"
+    "    if (u_gradeOn > 0.5) {\n"
+    "        c = grade(c);\n"
+    "    }\n"
+    "    fragColor = vec4(c, 1.0);\n"
+    "}\n";
+
+// The diorama's flat parts: the back fill a hair behind the back plane, a
+// dark or blurred copy of the picture that shows through the cuts, and the
+// box's edges in one colour. u_mode is DIORAMA_BACK_DARK, DIORAMA_BACK_BLUR,
+// or 3 for the box.
+const char* const DIORAMA_FLAT_VERTEX_SRC =
+    "#version 300 es\n"
+    "precision highp float;\n"
+    "in vec3 a_position;\n"
+    "uniform mat4 u_viewproj;\n"
+    "uniform mat4 u_model;\n"
+    "out vec2 v_plain;\n"
+    "void main() {\n"
+    "    v_plain = a_position.xy + 0.5;\n"
+    "    gl_Position = u_viewproj * (u_model * vec4(a_position, 1.0));\n"
+    "}\n";
+
+const char* const DIORAMA_FLAT_FRAGMENT_SRC =
+    "#version 300 es\n"
+    "#extension GL_OES_EGL_image_external_essl3 : require\n"
+    "precision highp float;\n"
+    "in vec2 v_plain;\n"
+    "uniform samplerExternalOES u_texture;\n"
+    "uniform mat4 u_texmatrix;\n"
+    "uniform int u_mode;\n"
+    "uniform float u_aspect;\n"
+    GRADE_GLSL
+    "out vec4 fragColor;\n"
+    "vec3 at(vec2 p) {\n"
+    "    return texture(u_texture, (u_texmatrix * vec4(clamp(p, 0.0, 1.0), 0.0, 1.0)).xy).rgb;\n"
+    "}\n"
+    "void main() {\n"
+    "    if (u_mode == 3) {\n"
+    "        fragColor = vec4(0.9, 0.9, 0.92, 1.0);\n"
+    "        return;\n"
+    "    }\n"
+    "    vec3 c;\n"
+    "    if (u_mode == 2) {\n"
+    "        vec2 s = vec2(0.03, 0.03 * u_aspect);\n"
+    "        c = vec3(0.0);\n"
+    "        for (int j = -1; j <= 1; j++) {\n"
+    "            for (int i = -1; i <= 1; i++) {\n"
+    "                c += at(v_plain + vec2(float(i), float(j)) * s);\n"
+    "            }\n"
+    "        }\n"
+    "        c *= 0.6 / 9.0;\n"
+    "    }\n"
+    "    else {\n"
+    "        c = at(v_plain) * 0.35;\n"
+    "    }\n"
+    "    if (u_gradeOn > 0.5) {\n"
+    "        c = grade(c);\n"
+    "    }\n"
+    "    fragColor = vec4(c, 1.0);\n"
+    "}\n";

@@ -13,6 +13,7 @@ import com.limelight.binding.video.DepthInput;
 import com.limelight.binding.video.DepthRates;
 import com.limelight.binding.video.ShapedModelPool;
 import com.limelight.binding.video.HoleFill;
+import com.limelight.binding.video.Diorama;
 import com.limelight.binding.video.InpaintNet;
 import com.limelight.binding.video.DepthPresets;
 import com.limelight.binding.video.MidasDepthSource;
@@ -100,6 +101,14 @@ public class PreferenceConfiguration {
     public static final String VR_INPAINT_RATE_PREF_STRING = "edit_vr_inpaint_rate";
     public static final String VR_INPAINT_NET_SHORT_PREF_STRING = "edit_vr_inpaint_net_short";
     public static final String VR_INPAINT_NET_RATE_PREF_STRING = "edit_vr_inpaint_net_rate";
+    // The 3D shown on the screen or as a diorama, and the diorama's values
+    public static final String VR_VIEW_MODE_PREF_STRING = "list_vr_view_mode";
+    public static final String VR_DIORAMA_GRID_PREF_STRING = "edit_vr_diorama_grid";
+    public static final String VR_DIORAMA_RELIEF_PREF_STRING = "edit_vr_diorama_relief";
+    public static final String VR_DIORAMA_CUT_PREF_STRING = "edit_vr_diorama_cut";
+    public static final String VR_DIORAMA_CURVE_PREF_STRING = "edit_vr_diorama_curve";
+    public static final String VR_DIORAMA_BACK_PREF_STRING = "list_vr_diorama_back";
+    public static final String VR_DIORAMA_BOX_PREF_STRING = "checkbox_vr_diorama_box";
     public static final String VR_CROP_PREF_STRING = "list_vr_crop";
     public static final String[] VR_CROP_EDGE_PREF_STRINGS = {
         "seekbar_vr_crop_left", "seekbar_vr_crop_top", "seekbar_vr_crop_right",
@@ -418,6 +427,8 @@ public class PreferenceConfiguration {
     // 0 for one pair with every depth map
     public int vrInpaintNetShort;
     public float vrInpaintNetRate;
+    // The diorama's mode and values (Diorama)
+    public Diorama.Settings vrDiorama = new Diorama.Settings();
     public int vrModelCache;
     public boolean vrDepthRateAuto;
     public boolean vrCaptureInput;
@@ -1529,6 +1540,15 @@ public class PreferenceConfiguration {
                 ShapedModelPool.CAPACITY_DEFAULT));
         config.vrInpaintNetRate = InpaintNet.parseRate(
                 prefs.getString(VR_INPAINT_NET_RATE_PREF_STRING, null), InpaintNet.RATE_DEPTH);
+        config.vrDiorama.on = Diorama.parseMode(prefs.getString(VR_VIEW_MODE_PREF_STRING, null));
+        config.vrDiorama.grid = Diorama.parseGrid(prefs.getString(VR_DIORAMA_GRID_PREF_STRING, null));
+        config.vrDiorama.relief = Diorama.parseRelief(
+                prefs.getString(VR_DIORAMA_RELIEF_PREF_STRING, null));
+        config.vrDiorama.cut = Diorama.parseCut(prefs.getString(VR_DIORAMA_CUT_PREF_STRING, null));
+        config.vrDiorama.curve = Diorama.parseCurve(
+                prefs.getString(VR_DIORAMA_CURVE_PREF_STRING, null));
+        config.vrDiorama.back = Diorama.parseBack(prefs.getString(VR_DIORAMA_BACK_PREF_STRING, null));
+        config.vrDiorama.box = prefs.getBoolean(VR_DIORAMA_BOX_PREF_STRING, false);
         config.vrCropMode = XrCrop.parse(prefs.getString(VR_CROP_PREF_STRING, DEFAULT_VR_CROP));
         config.vrCropCustom = readCropCustom(prefs);
         config.vrDoffGrace = doffGraceOn(prefs);

@@ -42,6 +42,7 @@
 #include "xr_boundary.h"
 #include "xr_crop.h"
 #include "xr_kbplace.h"
+#include "xr_diorama.h"
 
 // XR_META_boundary_visibility arrived in the Khronos headers after the 1.1.49
 // loader this app builds against, so its few definitions are spelled out here
@@ -1461,6 +1462,64 @@ typedef struct {
     int rumbleOn;
     long rumblePulses;
     int rumbleResultSaid[HAND_COUNT];
+    // The diorama (xr_diorama_gl.c): the picture and its depth as a relief
+    // object where the screen is, drawn per eye into a projection layer of
+    // its own in place of the picture's layers. The settings, then what its
+    // pass draws with, made the first time it shows; one failure is enough to
+    // stop trying for the session.
+    struct {
+        DioramaSettings set;
+        int passReady;
+        int passFailed;
+        GLuint program;
+        GLint viewProjUniform;
+        GLint modelUniform;
+        GLint texMatrixUniform;
+        GLint cellUniform;
+        GLint gammaUniform;
+        GLint reliefUniform;
+        GLint cutUniform;
+        GLint gradeOnUniform;
+        GLint gradeUniform;
+        GLuint flatProgram;
+        GLint flatViewProjUniform;
+        GLint flatModelUniform;
+        GLint flatTexMatrixUniform;
+        GLint flatModeUniform;
+        GLint flatAspectUniform;
+        GLint flatGradeOnUniform;
+        GLint flatGradeUniform;
+        // The grid in its buffers and the long side and map it was made for
+        GLuint uvBuffer;
+        GLuint indexBuffer;
+        GLsizei indexCount;
+        int cols;
+        int rows;
+        int builtLong;
+        int builtMapW;
+        int builtMapH;
+        XrSwapchain swapchain;
+        uint32_t imageCount;
+        XrSwapchainImageOpenGLESKHR* images;
+        GLuint fbo;
+        GLuint depthBuffer;
+        int eyeW;
+        int eyeH;
+        // The eyes the image was drawn from, and whether there is one this
+        // frame for the layer
+        XrView views[ROOM_EYES];
+        int rendered;
+        // Shown in place of the screen this frame, and what the log said last
+        int active;
+        int activeSaid;
+        GLuint timerQueries[2];
+        int timerSlot;
+        int timerPending[2];
+        int timerPendingFrames[2];
+        int64_t gpuTotalNs;
+        long gpuSamples;
+        float gpuMs;
+    } dio;
     // The bundled controller model, drawn at each hand's grip into a
     // projection layer of its own over the picture: whether it is wanted, the
     // setting the Display tab's row also writes, and its buffers once Java has
@@ -1947,6 +2006,12 @@ void worldEyeSize(XrCtx* ctx, int* outW, int* outH);
 // xr_model.c: the bundled controller model
 void updateControllerModels(XrCtx* ctx);
 void renderControllerModels(XrCtx* ctx);
+// The diorama (xr_diorama_gl.c): whether it shows in place of the screen this
+// frame, its pass for the frame, and its share of the teardown
+int dioramaWanted(XrCtx* ctx);
+void renderDiorama(XrCtx* ctx, const float* texMatrix, XrSpace space, XrPosef pose,
+                   float width, float height);
+void releaseDiorama(XrCtx* ctx);
 
 // xr_input.c: actions, hands, the ray and the per frame input pass
 int initXrInput(XrCtx* ctx);

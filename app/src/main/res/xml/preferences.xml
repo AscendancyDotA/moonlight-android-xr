@@ -161,6 +161,53 @@
             android:inputType="numberDecimal"
             android:maxLength="6"
             android:defaultValue="" />
+        <ListPreference
+            android:key="list_vr_view_mode"
+            android:title="@string/title_vr_view_mode"
+            android:entries="@array/vr_view_mode_names"
+            android:entryValues="@array/vr_view_mode_values"
+            android:summary="@string/summary_vr_view_mode"
+            android:defaultValue="screen" />
+        <EditTextPreference
+            android:key="edit_vr_diorama_grid"
+            android:title="@string/title_vr_diorama_grid"
+            android:summary="@string/summary_vr_diorama_grid"
+            android:inputType="number"
+            android:maxLength="4"
+            android:defaultValue="" />
+        <EditTextPreference
+            android:key="edit_vr_diorama_relief"
+            android:title="@string/title_vr_diorama_relief"
+            android:summary="@string/summary_vr_diorama_relief"
+            android:inputType="numberDecimal"
+            android:maxLength="6"
+            android:defaultValue="" />
+        <EditTextPreference
+            android:key="edit_vr_diorama_cut"
+            android:title="@string/title_vr_diorama_cut"
+            android:summary="@string/summary_vr_diorama_cut"
+            android:inputType="numberDecimal"
+            android:maxLength="6"
+            android:defaultValue="" />
+        <EditTextPreference
+            android:key="edit_vr_diorama_curve"
+            android:title="@string/title_vr_diorama_curve"
+            android:summary="@string/summary_vr_diorama_curve"
+            android:inputType="numberSigned|numberDecimal"
+            android:maxLength="6"
+            android:defaultValue="" />
+        <ListPreference
+            android:key="list_vr_diorama_back"
+            android:title="@string/title_vr_diorama_back"
+            android:entries="@array/vr_diorama_back_names"
+            android:entryValues="@array/vr_diorama_back_values"
+            android:summary="@string/summary_vr_diorama_back"
+            android:defaultValue="dark" />
+        <CheckBoxPreference
+            android:key="checkbox_vr_diorama_box"
+            android:title="@string/title_vr_diorama_box"
+            android:summary="@string/summary_vr_diorama_box"
+            android:defaultValue="false" />
         <EditTextPreference
             android:key="edit_vr_model_cache"
             android:title="@string/title_vr_model_cache"

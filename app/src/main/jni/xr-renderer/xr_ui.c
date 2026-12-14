@@ -566,6 +566,9 @@ int cogRowCells(int face, int row) {
         if (row == COG_ROW3D_NET) {
             return NET_CELLS;
         }
+        if (row == COG_ROW3D_VIEW) {
+            return DIORAMA_CELLS;
+        }
         if (row == COG_ROW3D_CROP) {
             return CROP_MODE_COUNT;
         }
@@ -601,7 +604,8 @@ int cogRowLive(XrCtx* ctx, int face, int row) {
         return ctx->stereoMode == DEPTH_MODE_MODEL && ctx->depthDetailLive;
     }
     if (face == COG_TAB_3D
-            && (row == COG_ROW3D_RATE || row == COG_ROW3D_HOLES || row == COG_ROW3D_NET)) {
+            && (row == COG_ROW3D_RATE || row == COG_ROW3D_HOLES || row == COG_ROW3D_NET
+                || row == COG_ROW3D_VIEW)) {
         return ctx->stereoMode == DEPTH_MODE_MODEL;
     }
     // With stereo off there is nothing for any 3D row to move or switch
@@ -1064,6 +1068,9 @@ int cogCellInForce(XrCtx* ctx, int face, int row) {
     if (face == COG_TAB_3D && row == COG_ROW3D_NET) {
         return atomic_load_explicit(&ctx->net.cell, memory_order_relaxed);
     }
+    if (face == COG_TAB_3D && row == COG_ROW3D_VIEW) {
+        return ctx->dio.set.on ? DIORAMA_CELL_DIORAMA : DIORAMA_CELL_SCREEN;
+    }
     return -1;
 }
 
@@ -1113,6 +1120,21 @@ static void cogApply3dCell(XrCtx* ctx, int row, int cell, float* out) {
         out[IN_SETTING] = (float)SETTING_NET_FILL;
         out[IN_SETTING_VALUE] = (float)cell;
         LOGEV("inpaint net cell %d from the panel", cell);
+        return;
+    }
+    // The mode is in force here at once and Java stores it; the steps of the
+    // grid, relief, cut and curve are Java's, which hands the values back
+    if (row == COG_ROW3D_VIEW && cell >= 0 && cell < DIORAMA_CELLS) {
+        if (cell == DIORAMA_CELL_SCREEN || cell == DIORAMA_CELL_DIORAMA) {
+            int on = cell == DIORAMA_CELL_DIORAMA;
+            if (on != ctx->dio.set.on) {
+                ctx->dio.set.on = on;
+                ctx->warpRedraw = 1;
+            }
+        }
+        out[IN_SETTING] = (float)SETTING_DIORAMA;
+        out[IN_SETTING_VALUE] = (float)cell;
+        LOGEV("view cell %d from the panel", cell);
         return;
     }
     // Java sets the rate, or hands it to its governor for Auto

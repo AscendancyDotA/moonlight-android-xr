@@ -87,4 +87,35 @@ public final class DepthRates {
     public static String overlayLine(float mapsPerSecond, float target) {
         return String.format(Locale.US, "Depth %.1f/s (target %s)", mapsPerSecond, format(target));
     }
+
+    /** Below this share of what it may run at, a fixed rate is said to be out of reach. */
+    static final float SHORT_SHARE = 0.85f;
+
+    /**
+     * The overlay's depth rate line for Auto or a fixed rate. Auto says the
+     * target its governors run at; a fixed rate is never moved, so the line
+     * says the setting, one map a frame where the display is slower than it,
+     * and when the pipeline makes clearly fewer maps than that, so the
+     * shortfall is seen without the setting changing. framesPerSecond 0 for
+     * not known yet.
+     */
+    public static String overlayLine(float mapsPerSecond, float target, boolean auto,
+                                     float framesPerSecond) {
+        if (auto) {
+            return String.format(Locale.US, "Depth %.1f/s (auto, target %s)", mapsPerSecond,
+                    format(target));
+        }
+        StringBuilder sb = new StringBuilder(String.format(Locale.US, "Depth %.1f/s (fixed %s",
+                mapsPerSecond, format(target)));
+        float reach = reachable(target, framesPerSecond);
+        if (reach < target) {
+            sb.append(String.format(Locale.US, ", one a frame at %d Hz",
+                    Math.round(framesPerSecond)));
+        }
+        if (mapsPerSecond > 0.0f && mapsPerSecond < SHORT_SHARE * reach) {
+            sb.append(String.format(Locale.US, ", pipeline reaches %.0f%%",
+                    100.0f * mapsPerSecond / reach));
+        }
+        return sb.append(')').toString();
+    }
 }

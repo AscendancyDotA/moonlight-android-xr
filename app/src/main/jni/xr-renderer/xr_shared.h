@@ -146,10 +146,40 @@
 #define DEPTH_RATE_MAX 240.0f
 #define DEPTH_RATE_DEFAULT 20
 #define DEPTH_RATE_GEN1 12
-// The governor's cuts for the frame budget stop here (or at the setting, if
-// that is lower) and step the display rate instead: a map every few seconds
-// is a choice, not something to drift into
+// On Auto, the governor's cuts for the frame budget stop here (or at the
+// setting, if that is lower) and step the display rate instead: a map every
+// few seconds is a choice, not something to drift into. A fixed rate is
+// never cut at all.
 #define DEPTH_CUT_FLOOR 5.0f
+
+// How the 3D is shown: the warped picture on its screen, or the picture and
+// its depth as a relief object standing where the screen is (xr_diorama.c)
+#define VIEW_MODE_SCREEN 0
+#define VIEW_MODE_DIORAMA 1
+// The diorama's grid, vertices along the picture's long side; the short side
+// follows the depth map's aspect
+#define DIORAMA_GRID_MIN 16
+#define DIORAMA_GRID_MAX 1024
+#define DIORAMA_GRID_DEFAULT 256
+// How far the nearest depth stands out of the back plane, in widths of the
+// object
+#define DIORAMA_RELIEF_MIN 0.0f
+#define DIORAMA_RELIEF_MAX 2.0f
+#define DIORAMA_RELIEF_DEFAULT 0.3f
+// A step in curved depth (0..1) to a neighbouring vertex past which the
+// triangles there are cut away; 0 cuts nothing
+#define DIORAMA_CUT_MAX 1.0f
+#define DIORAMA_CUT_DEFAULT 0.06f
+// The depth curve, -1 spreads the far depths, 1 the near ones
+#define DIORAMA_CURVE_MIN -1.0f
+#define DIORAMA_CURVE_MAX 1.0f
+#define DIORAMA_CURVE_DEFAULT 0.0f
+// What shows through a cut: nothing, a dark copy of the picture on the back
+// plane, or a blurred one
+#define DIORAMA_BACK_OFF 0
+#define DIORAMA_BACK_DARK 1
+#define DIORAMA_BACK_BLUR 2
+#define DIORAMA_BACK_COUNT 3
 
 // The stats overlay's texture, room for every line at the normal text size
 // with the depth, inpaint, crop, capture and guard lines all up; the panel
@@ -383,6 +413,9 @@
 #define SETTING_HOLE_FILL 27
 // The inpaint network row's cell, NET_CELL_ order
 #define SETTING_NET_FILL 28
+// The 3D tab's view row, DIORAMA_CELL_ order: the mode is live natively, the
+// steps are Java's
+#define SETTING_DIORAMA 29
 
 // The lanes the Room tab's rows move along, in the units the preferences
 // hold. Brightness is the room's own in hundredths of the room as baked, from
@@ -603,14 +636,25 @@
 #define COG_ROW3D_HOLES 7
 // The inpaint network's short side and rate, stepped live, NET_CELL_ order
 #define COG_ROW3D_NET 8
-#define COG_ROW3D_COUNT 9
-// Nine rows over the reset button, so they sit closer than the other tabs'
+// Screen or diorama, and the diorama's grid, relief, cut and curve stepped
+#define COG_ROW3D_VIEW 9
+#define COG_ROW3D_COUNT 10
+// Ten rows over the reset button, so they sit closer than the other tabs'
 // with shallower cells, like the screen tab's. The last row's band ends at
-// 0.8355, clear of the reset button and the hint above it.
+// 0.837, clear of the reset button and the hint above it.
 #define COG_3D_ROW_V0 0.196f
-#define COG_3D_ROW_STEP 0.0755f
-#define COG_3D_ROW_HALF 0.0355f
-#define COG_3D_CELL_HALF 0.03f
+#define COG_3D_ROW_STEP 0.0675f
+#define COG_3D_ROW_HALF 0.0335f
+#define COG_3D_CELL_HALF 0.028f
+// The view row's cells: the two modes, then the diorama's values each a step
+// round its presets (Diorama.java)
+#define DIORAMA_CELL_SCREEN 0
+#define DIORAMA_CELL_DIORAMA 1
+#define DIORAMA_CELL_GRID 2
+#define DIORAMA_CELL_RELIEF 3
+#define DIORAMA_CELL_CUT 4
+#define DIORAMA_CELL_CURVE 5
+#define DIORAMA_CELLS 6
 // The inpaint network row's cells: its short side down and up a step, its
 // rate back to one pair with every depth map, and its rate down and up
 #define NET_CELL_SIDE_DOWN 0

@@ -55,6 +55,24 @@ public class DepthRatesTest {
     }
 
     @Test
+    public void aFixedRateSaysWhatThePipelineReaches() {
+        assertEquals("Depth 14.8/s (auto, target 15)",
+                DepthRates.overlayLine(14.8f, 15, true, 90));
+        // Held: the setting, nothing more
+        assertEquals("Depth 29.0/s (fixed 30)", DepthRates.overlayLine(29f, 30, false, 90));
+        // Out of reach: the setting stays, the shortfall is said
+        assertEquals("Depth 12.0/s (fixed 30, pipeline reaches 40%)",
+                DepthRates.overlayLine(12f, 30, false, 90));
+        // Past the display: one a frame, judged against the display
+        assertEquals("Depth 88.0/s (fixed 120, one a frame at 90 Hz)",
+                DepthRates.overlayLine(88f, 120, false, 90));
+        assertEquals("Depth 45.0/s (fixed 120, one a frame at 90 Hz, pipeline reaches 50%)",
+                DepthRates.overlayLine(45f, 120, false, 90));
+        // Nothing measured yet is not a shortfall
+        assertEquals("Depth 0.0/s (fixed 30)", DepthRates.overlayLine(0f, 30, false, 0));
+    }
+
+    @Test
     public void autoStartsFromAnySetting() {
         assertEquals(10, new DepthRateGovernor(0.25f).rate());
         assertEquals(30, new DepthRateGovernor(240f).rate());

@@ -18,5 +18,9 @@ extern const char* const ROOM_VERTEX_SRC;
 extern const char* const ROOM_FRAGMENT_SRC;
 extern const char* const MODEL_VERTEX_SRC;
 extern const char* const MODEL_FRAGMENT_SRC;
+extern const char* const DIORAMA_VERTEX_SRC;
+extern const char* const DIORAMA_FRAGMENT_SRC;
+extern const char* const DIORAMA_FLAT_VERTEX_SRC;
+extern const char* const DIORAMA_FLAT_FRAGMENT_SRC;
 
 #endif

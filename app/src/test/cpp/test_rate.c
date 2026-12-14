@@ -572,6 +572,39 @@ static void testDepthCutFloor(void) {
 
 #define SEC 1000000000LL
 
+// A fixed rate is the user's number: no budget miss, no throttle and no
+// held run moves it, a miss is the display's turn straight away, and only
+// Auto lets the governor cut again
+static void testFixedRateIsNeverCut(void) {
+    DepthGovernor g;
+    depthGovernorStart(&g, 30);
+    depthGovernorSetFixed(&g, 1);
+    for (int i = 1; i <= 20; i++) {
+        CHECK(depthGovernorWindow(&g, i * 10 * SEC, RATE_WINDOW_OVER, 1) == DEPTH_MOVE_DISPLAY);
+        CHECK(g.target == 30);
+    }
+    CHECK(depthGovernorThrottle(&g, 300 * SEC, 1, 1, 1) == DEPTH_MOVE_NONE);
+    CHECK(g.target == 30 && g.throttled);
+    CHECK(depthGovernorWindow(&g, 310 * SEC, RATE_WINDOW_SLIPPING, 1) == DEPTH_MOVE_NONE);
+    for (int i = 0; i < 200; i++) {
+        CHECK(depthGovernorWindow(&g, 320 * SEC + i * 2 * SEC, RATE_WINDOW_HELD, 1)
+              == DEPTH_MOVE_NONE);
+    }
+    CHECK(g.target == 30 && g.failedTarget == 0);
+    // A new number stays fixed and runs at once
+    CHECK(depthGovernorSetCap(&g, 12));
+    CHECK(g.fixed && g.target == 12);
+    CHECK(depthGovernorWindow(&g, 800 * SEC, RATE_WINDOW_OVER, 1) == DEPTH_MOVE_DISPLAY);
+    CHECK(g.target == 12);
+    // Back on Auto the budget cuts again
+    depthGovernorSetFixed(&g, 0);
+    CHECK(depthGovernorWindow(&g, 900 * SEC, RATE_WINDOW_OVER, 1) == DEPTH_MOVE_CUT);
+    CHECK(g.target == 6);
+    // and fixing it again puts the setting back whole
+    depthGovernorSetFixed(&g, 1);
+    CHECK(g.target == 12 && g.cutNs == 0 && g.failedTarget == 0);
+}
+
 static void testGovernorCutsBeforeTheDisplay(void) {
     DepthGovernor g;
     depthGovernorStart(&g, 20);
@@ -998,5 +1031,6 @@ int main(void) {
     testGovernorWithNoModelRunning();
     testGovernorFloorAndCap();
     testGovernorOnAThrottle();
+    testFixedRateIsNeverCut();
     return checksDone("xr_rate");
 }

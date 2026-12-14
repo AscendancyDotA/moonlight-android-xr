@@ -300,7 +300,11 @@ static int depthLive(XrCtx* ctx) {
 
 // Where the depth rate stands, for the display's own step down line
 static void depthWords(XrCtx* ctx, char* buf, size_t size) {
-    if (depthLive(ctx)) {
+    if (depthLive(ctx) && ctx->depthGov.fixed) {
+        snprintf(buf, size, "depth fixed at %g maps/s by the setting, never cut",
+                 ctx->depthGov.target);
+    }
+    else if (depthLive(ctx)) {
         snprintf(buf, size, "depth already down to %g maps/s", ctx->depthGov.target);
     }
     else {
@@ -586,7 +590,8 @@ void perfNotice(XrCtx* ctx, const XrEventDataPerfSettingsEXT* notice) {
     }
     else if (worse) {
         LOGEV("depth rate: throttle notice, depth target left at %g maps/s (%s)",
-              ctx->depthGov.target, depthLive(ctx) ? "its floor" : "no depth model running");
+              ctx->depthGov.target, ctx->depthGov.fixed ? "fixed by the setting"
+              : depthLive(ctx) ? "its floor" : "no depth model running");
     }
     else if (wasThrottled && !throttled) {
         LOGEV("depth rate: every domain back to normal, the depth target may climb again");
@@ -612,15 +617,23 @@ void setDepthRate(XrCtx* ctx, float perSecond, const char* why) {
 // goes over. Once, before the frame loop starts.
 JNIEXPORT void JNICALL
 Java_com_limelight_binding_video_XrRenderer_nativeSetDepthRate(JNIEnv* env, jobject thiz,
-                                                               jlong handle, jfloat perSecond) {
+                                                               jlong handle, jfloat perSecond,
+                                                               jboolean fixed) {
     XrCtx* ctx = (XrCtx*)(intptr_t)handle;
     if (ctx == NULL) {
         return;
     }
     ctx->depthRateSetting = perSecond;
     depthGovernorStart(&ctx->depthGov, perSecond);
-    LOGEV("depth rate: %g maps a second at most (asked for %g), cut before the display rate",
-          ctx->depthGov.cap, perSecond);
+    depthGovernorSetFixed(&ctx->depthGov, fixed);
+    if (fixed) {
+        LOGEV("depth rate: fixed at %g maps a second (asked for %g), never cut by the budget",
+              ctx->depthGov.cap, perSecond);
+    }
+    else {
+        LOGEV("depth rate: auto, %g maps a second at most (asked for %g), cut before the "
+              "display rate", ctx->depthGov.cap, perSecond);
+    }
 }
 
 // The 3D tab's rate row, or Java's rate governor on Auto: a new cap, live.
@@ -635,7 +648,13 @@ Java_com_limelight_binding_video_XrRenderer_nativeSetDepthRateLive(JNIEnv* env, 
         return;
     }
     ctx->depthRateSetting = perSecond;
+    int wasFixed = ctx->depthGov.fixed;
     setDepthRate(ctx, perSecond, byAuto ? "auto" : "the 3D tab");
+    depthGovernorSetFixed(&ctx->depthGov, !byAuto);
+    if (wasFixed != ctx->depthGov.fixed) {
+        LOGEV("depth rate: %s", byAuto ? "auto from here, the budget may cut it"
+              : "fixed from here, never cut by the budget");
+    }
 }
 
 // The detail governor in Java took a step down in the model's size instead,
@@ -649,8 +668,10 @@ Java_com_limelight_binding_video_XrRenderer_nativeRestoreDepthRate(JNIEnv* env, 
         return;
     }
     int throttled = ctx->depthGov.throttled;
+    int fixed = ctx->depthGov.fixed;
     float was = ctx->depthGov.target;
     depthGovernorStart(&ctx->depthGov, ctx->depthRateSetting);
+    depthGovernorSetFixed(&ctx->depthGov, fixed);
     ctx->depthGov.throttled = throttled;
     LOGEV("depth rate back to %g maps a second from %g, the detail stepped down instead",
           ctx->depthGov.target, was);

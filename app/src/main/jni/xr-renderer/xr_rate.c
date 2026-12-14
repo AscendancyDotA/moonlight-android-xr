@@ -246,16 +246,33 @@ void depthGovernorStart(DepthGovernor* g, float cap) {
     g->recoverNs = DEPTH_RECOVER_NS;
     g->raisedNs = 0;
     g->cappedSaid = 0;
+    g->fixed = 0;
+}
+
+void depthGovernorSetFixed(DepthGovernor* g, int fixed) {
+    g->fixed = fixed != 0;
+    if (g->fixed) {
+        g->target = g->cap;
+        g->cutNs = 0;
+        g->heldSinceNs = 0;
+        g->failedTarget = 0;
+        g->recoverNs = DEPTH_RECOVER_NS;
+        g->raisedNs = 0;
+        g->cappedSaid = 0;
+    }
 }
 
 int depthGovernorSetCap(DepthGovernor* g, float cap) {
     if (depthRateClamp(cap) == g->cap) {
         return 0;
     }
-    // The runtime's throttle is not the setting's to forget
+    // The runtime's throttle is not the setting's to forget, nor is whether
+    // the setting is a fixed number or Auto's
     int throttled = g->throttled;
+    int fixed = g->fixed;
     depthGovernorStart(g, cap);
     g->throttled = throttled;
+    g->fixed = fixed;
     return 1;
 }
 
@@ -329,6 +346,12 @@ static int depthHeld(DepthGovernor* g, int64_t nowNs, int live) {
 }
 
 int depthGovernorWindow(DepthGovernor* g, int64_t nowNs, int verdict, int live) {
+    if (g->fixed) {
+        // A number picked by hand is never touched: over budget, only the
+        // display has a step to give
+        g->heldSinceNs = 0;
+        return verdict == RATE_WINDOW_OVER ? DEPTH_MOVE_DISPLAY : DEPTH_MOVE_NONE;
+    }
     switch (verdict) {
         case RATE_WINDOW_HELD:
             return depthHeld(g, nowNs, live);
@@ -363,7 +386,7 @@ int depthGovernorWindow(DepthGovernor* g, int64_t nowNs, int verdict, int live) 
 
 int depthGovernorThrottle(DepthGovernor* g, int64_t nowNs, int worse, int throttled, int live) {
     g->throttled = throttled;
-    if (!worse) {
+    if (!worse || g->fixed) {
         return DEPTH_MOVE_NONE;
     }
     g->heldSinceNs = 0;

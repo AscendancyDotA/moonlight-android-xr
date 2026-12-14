@@ -195,9 +195,18 @@ typedef struct {
     int64_t raisedNs;
     // The failed target's ceiling has been said since the last cut
     int cappedSaid;
+    // The rate is a number the user picked rather than Auto: it is never cut
+    // or raised, and a budget miss is the display's turn straight away. What
+    // the pipeline really reaches shows on the stats, the setting stays.
+    int fixed;
 } DepthGovernor;
 
+// Starts at cap, on Auto (not fixed)
 void depthGovernorStart(DepthGovernor* g, float cap);
+
+// A fixed rate or Auto. Fixed puts the target back on the setting and keeps
+// it there whatever the budget or the runtime says; Auto lets it be cut again.
+void depthGovernorSetFixed(DepthGovernor* g, int fixed);
 
 // A new preference, mid session or at its start. A different one starts the
 // governor again at it, the failed target and the recovery wait forgotten,

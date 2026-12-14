@@ -122,6 +122,9 @@ typedef struct {
     // beam and the dot
     XrCompositionLayerProjection models;
     XrCompositionLayerProjectionView modelViews[ROOM_EYES];
+    // The diorama, in the picture's place
+    XrCompositionLayerProjection diorama;
+    XrCompositionLayerProjectionView dioramaViews[ROOM_EYES];
     XrCompositionLayerQuad toast;
     XrCompositionLayerQuad splashGround;
     XrCompositionLayerQuad splashSheet;
@@ -428,6 +431,33 @@ static void addGlowLayer(XrCtx* ctx, const FrameView* view, FrameLayers* layers)
                   view->screenWidth * GLOW_SCALE, view->screenHeight * GLOW_SCALE);
         pushLayer(ctx, layers, &layers->glow);
     }
+}
+
+// The diorama in the picture's place: the relief drawn this frame, from the
+// eyes it was drawn from, cleared to nothing round it so passthrough or the
+// room shows through
+static void addDioramaLayer(XrCtx* ctx, FrameLayers* layers) {
+    XrCompositionLayerProjection* dio = &layers->diorama;
+    memset(dio, 0, sizeof(*dio));
+    memset(layers->dioramaViews, 0, sizeof(layers->dioramaViews));
+    dio->type = XR_TYPE_COMPOSITION_LAYER_PROJECTION;
+    dio->layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
+    dio->space = ctx->localSpace;
+    dio->viewCount = ROOM_EYES;
+    dio->views = layers->dioramaViews;
+    for (int eye = 0; eye < ROOM_EYES; eye++) {
+        XrCompositionLayerProjectionView* projView = &layers->dioramaViews[eye];
+        projView->type = XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW;
+        projView->pose = ctx->dio.views[eye].pose;
+        projView->fov = ctx->dio.views[eye].fov;
+        projView->subImage.swapchain = ctx->dio.swapchain;
+        projView->subImage.imageRect.offset.x = eye * ctx->dio.eyeW;
+        projView->subImage.imageRect.offset.y = 0;
+        projView->subImage.imageRect.extent.width = ctx->dio.eyeW;
+        projView->subImage.imageRect.extent.height = ctx->dio.eyeH;
+        projView->subImage.imageArrayIndex = 0;
+    }
+    pushLayer(ctx, layers, dio);
 }
 
 // The picture, one layer per eye, on a cylinder when it is curved. With the 3D
@@ -1621,6 +1651,18 @@ Java_com_limelight_binding_video_XrRenderer_nativeEndFrame(JNIEnv* env, jobject 
     view.screenCurved = view.curve > 0.01f && ctx->cylinderSupported;
     view.bar = barFrame(ctx);
     logBarPlacement(ctx, &view.bar);
+    // The diorama stands where the screen is, drawn every frame since the
+    // head moves round it, after the placement so a grab moves it at once
+    if (ctx->shouldRender && ctx->everRendered) {
+        float rawMatrix[16], texMatrix[16];
+        (*env)->GetFloatArrayRegion(env, texMatrixArr, 0, 16, rawMatrix);
+        croppedTexMatrix(ctx, rawMatrix, texMatrix);
+        renderDiorama(ctx, texMatrix, view.space, view.screenPose, view.screenWidth,
+                      view.screenHeight);
+    }
+    else {
+        ctx->dio.rendered = 0;
+    }
     // A panel on its way out keeps the furniture down until it has gone, the
     // way an open one does, so the two never stack up in one frame
     int64_t frameNs = nowNs();
@@ -1670,10 +1712,18 @@ Java_com_limelight_binding_video_XrRenderer_nativeEndFrame(JNIEnv* env, jobject 
     // nothing else goes up with it
     if (!splashUp) {
         addRoomLayer(ctx, &view, &layers);
-        addGlowLayer(ctx, &view, &layers);
+        // A glow is a flat screen's, and the relief stands out of it
+        if (!ctx->dio.rendered) {
+            addGlowLayer(ctx, &view, &layers);
+        }
     }
     if (!splashUp && ctx->everRendered && ctx->shouldRender) {
-        addVideoLayers(ctx, &view, &layers);
+        if (ctx->dio.rendered) {
+            addDioramaLayer(ctx, &layers);
+        }
+        else {
+            addVideoLayers(ctx, &view, &layers);
+        }
         addOverlayLayer(ctx, &view, &layers);
         addHandleLayer(ctx, &view, &layers);
         addBarButtonLayers(ctx, &view, &layers);

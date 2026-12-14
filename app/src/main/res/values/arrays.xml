@@ -253,6 +253,24 @@
         <item>448</item>
         <item>512</item>
     </string-array>
+    <string-array name="vr_view_mode_names">
+        <item>Screen (stereo warp)</item>
+        <item>Diorama (3D relief in the room)</item>
+    </string-array>
+    <string-array name="vr_view_mode_values" translatable="false">
+        <item>screen</item>
+        <item>diorama</item>
+    </string-array>
+    <string-array name="vr_diorama_back_names">
+        <item>Off</item>
+        <item>Dark</item>
+        <item>Blurred</item>
+    </string-array>
+    <string-array name="vr_diorama_back_values" translatable="false">
+        <item>off</item>
+        <item>dark</item>
+        <item>blur</item>
+    </string-array>
     <string-array name="vr_hole_fill_names">
         <item>Off</item>
         <item>Fill (carry the background across)</item>

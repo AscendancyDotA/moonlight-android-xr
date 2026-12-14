@@ -701,9 +701,14 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
     // when it has not asked
     private native float nativeGetDisplayRate(long ctx);
     private native float nativeGetAskedRate(long ctx);
-    // The most depth maps a second the model runs at, which the governor
-    // starts at and cuts from when the frame budget is missed
-    private native void nativeSetDepthRate(long ctx, float perSecond);
+    // The depth maps a second the model runs at: fixed, never cut, or on Auto
+    // the most the governor starts at and cuts from when the budget is missed
+    private native void nativeSetDepthRate(long ctx, float perSecond, boolean fixed);
+    // The diorama's mode and values, at the start and whenever one moves
+    private native void nativeSetDiorama(long ctx, boolean on, int gridLong, float relief,
+                                         float cut, float curve, int back, boolean box);
+    // Its stats line, null while the screen shows
+    private native String nativeGetDioramaLine(long ctx);
     // A new rate mid session, from the 3D tab or the Auto rate governor
     private native void nativeSetDepthRateLive(long ctx, float perSecond, boolean byAuto);
     // Which of the 3D tab's rate cells rings, -1 for none
@@ -834,7 +839,8 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                 nativeSetPicture(nativeCtx, prefs.vrPicture);
                 rateAuto = prefs.vrDepthRateAuto;
                 rateGovernor = new DepthRateGovernor(prefs.vrDepthRate);
-                nativeSetDepthRate(nativeCtx, rateAuto ? rateGovernor.rate() : prefs.vrDepthRate);
+                nativeSetDepthRate(nativeCtx, rateAuto ? rateGovernor.rate() : prefs.vrDepthRate,
+                        !rateAuto);
                 nativeSetRateCell(nativeCtx, rateAuto ? DEPTH_RATE_CELL_AUTO
                         : XrPanels.cellForRate(prefs.vrDepthRate));
                 nativeSetBoundaryHide(nativeCtx, prefs.vrHideBoundary);
@@ -860,6 +866,7 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                 netWarning = InpaintNetGuard.warning(netShort, netBroken, netStable);
                 nativeNetFillSet(nativeCtx, netShort, netRate,
                         InpaintNet.fillStaleNs(netRate, 0, 0));
+                applyDiorama();
                 restoreScreenPose();
                 restoreKbPlace();
                 startEnvironment(prefs);
@@ -2698,6 +2705,9 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
         else if (setting == SETTING_NET_FILL) {
             setNetCell(value);
         }
+        else if (setting == SETTING_DIORAMA) {
+            setDioramaCell(value);
+        }
         else if (setting == SETTING_CROP_MODE) {
             int mode = value >= 0 && value < CROP_MODE_COUNT ? value : XrCrop.OFF;
             cropMode = mode;
@@ -2924,6 +2934,49 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                 warning != null ? warning + ", running it anyway" : null);
         FileLog.event("depth detail " + DepthDetail.name(choice) + " saved, running short side "
                 + detailRunning + " at " + next + (warning != null ? ", " + warning : ""));
+    }
+
+    // The diorama's values handed down as they stand
+    private void applyDiorama() {
+        if (prefConfig == null || nativeCtx == 0) {
+            return;
+        }
+        Diorama.Settings d = prefConfig.vrDiorama;
+        nativeSetDiorama(nativeCtx, d.on, d.grid, d.relief, d.cut, d.curve, d.back, d.box);
+    }
+
+    /**
+     * A cell of the 3D tab's view row: Screen or Diorama, already in force
+     * natively, or the next step of the diorama's grid, relief, cut or curve.
+     * Stored for the next session as the 2d settings' values. Frame loop.
+     */
+    private void setDioramaCell(int cell) {
+        if (prefConfig == null) {
+            return;
+        }
+        Diorama.Settings d = prefConfig.vrDiorama;
+        if (!Diorama.applyCell(d, cell)) {
+            return;
+        }
+        // A step of a value shows it, so it brings the diorama up too
+        if (cell != DIORAMA_CELL_SCREEN) {
+            d.on = true;
+        }
+        applyDiorama();
+        PreferenceManager.getDefaultSharedPreferences(prefsContext).edit()
+                .putString(PreferenceConfiguration.VR_VIEW_MODE_PREF_STRING, Diorama.modeValue(d.on))
+                .putString(PreferenceConfiguration.VR_DIORAMA_GRID_PREF_STRING,
+                        Integer.toString(d.grid))
+                .putString(PreferenceConfiguration.VR_DIORAMA_RELIEF_PREF_STRING,
+                        Diorama.percent(d.relief))
+                .putString(PreferenceConfiguration.VR_DIORAMA_CUT_PREF_STRING,
+                        Diorama.percent(d.cut))
+                .putString(PreferenceConfiguration.VR_DIORAMA_CURVE_PREF_STRING,
+                        Diorama.percent(d.curve))
+                .apply();
+        String said = Diorama.notice(d, cell);
+        showNotice(said, null);
+        FileLog.event("view: " + said + " saved");
     }
 
     // What the rate is capped at now: Auto's choice or the fixed setting
@@ -3756,8 +3809,12 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
             sb.append('\n').append(depthReady ? "3D: off, depth model idle" : "3D: off");
         }
         else if (depthReady) {
-            sb.append('\n').append(DepthRates.overlayLine(lastMapsPerSecond, depthTarget))
-                    .append(rateAuto ? " auto" : "");
+            sb.append('\n').append(DepthRates.overlayLine(lastMapsPerSecond, depthTarget,
+                    rateAuto, displayHz));
+            String diorama = nativeGetDioramaLine(nativeCtx);
+            if (diorama != null) {
+                sb.append('\n').append(diorama);
+            }
             sb.append('\n').append(String.format("Depth inference: %.1f ms", lastInferenceMs));
             sb.append('\n').append(String.format("Depth age: %.0f ms", lastDepthAgeMs));
             sb.append('\n').append("Depth frames skipped: ").append(lastDepthSkips);

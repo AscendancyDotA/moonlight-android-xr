@@ -227,6 +227,8 @@ final class XrPanels {
     private final String[] holesCells;
     private final String netRow;
     private final String[] netCells;
+    private final String viewRow;
+    private final String[] viewCells;
     private final String cropRow;
     private final String[] cropCells;
     private final String rateRow;
@@ -264,6 +266,13 @@ final class XrPanels {
         holesCells = HoleFill.cellWords(context.getString(R.string.vr_panel_off));
         netRow = context.getString(R.string.vr_panel_inpaint_net);
         netCells = InpaintNet.cellWords(context.getString(R.string.vr_panel_net_with_depth));
+        viewRow = context.getString(R.string.vr_panel_view);
+        viewCells = Diorama.cellWords(context.getString(R.string.vr_panel_view_screen),
+                context.getString(R.string.vr_panel_view_diorama),
+                context.getString(R.string.vr_panel_view_grid),
+                context.getString(R.string.vr_panel_view_relief),
+                context.getString(R.string.vr_panel_view_cut),
+                context.getString(R.string.vr_panel_view_curve));
         cropRow = context.getString(COG_CROP_ROW);
         cropCells = words(COG_CROP_CELLS);
         rateRow = context.getString(COG_RATE_ROW);
@@ -1226,10 +1235,10 @@ final class XrPanels {
                 caption.setTextSize(15.0f);
                 caption.setTextAlign(Paint.Align.CENTER);
                 caption.setColor(stereoOk ? 0xA0FFB74D : 0x30FFB74D);
-                // Just above the next row's hit band, which starts 0.04 down
+                // Just above the next row's hit band, which starts 0.034 down
                 // now the rows sit closer together
                 canvas.drawText(context.getString(R.string.vr_panel_harder_on_eyes),
-                        (markX + trackR) * 0.5f, y + 0.035f * COG_TEX_H, caption);
+                        (markX + trackR) * 0.5f, y + 0.031f * COG_TEX_H, caption);
             }
             else {
                 track.setColor(stereoOk ? 0x66FFFFFF : 0x30FFFFFF);
@@ -1278,6 +1287,12 @@ final class XrPanels {
         canvas.drawText(netRow, 0.06f * COG_TEX_W,
                 netY - (text.ascent() + text.descent()) * 0.5f, text);
         drawCogCells(canvas, netCells, netY, rateOk, cellHalf);
+        // Screen or diorama, and the diorama's values a step at a time
+        float viewY = cogRowV(COG_TAB_3D, COG_ROW3D_VIEW) * COG_TEX_H;
+        text.setColor(rateOk ? Color.WHITE : 0x30FFFFFF);
+        canvas.drawText(viewRow, 0.06f * COG_TEX_W,
+                viewY - (text.ascent() + text.descent()) * 0.5f, text);
+        drawCogCells(canvas, viewCells, viewY, rateOk, cellHalf);
         text.setColor(Color.WHITE);
 
         // A way back from a pair of values that turned out to be unwatchable
