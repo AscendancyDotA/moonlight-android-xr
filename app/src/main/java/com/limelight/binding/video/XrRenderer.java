@@ -2240,7 +2240,7 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
         if (!changed) {
             return;
         }
-        if (readoutWanted[0] == READOUT_TUNE || readoutWanted[0] == READOUT_TUNE + 1) {
+        if (readoutWanted[0] >= READOUT_TUNE && readoutWanted[0] < READOUT_TUNE + TUNE_PAGES) {
             nativeUploadCogTune(nativeCtx, cogTune.draw(readoutWanted), readoutWanted);
         }
         else {

@@ -239,11 +239,11 @@ float roomCornerSide(float distance) {
 }
 
 int cogFaceIsDio(int face) {
-    return face == COG_TAB_DIORAMA || face == COG_FACE_DIO_DEPTH;
+    return face == COG_TAB_DIORAMA || face == COG_FACE_DIO_DEPTH || face == COG_FACE_DIO_RANGE;
 }
 
 int cogDioPage(int face) {
-    return face == COG_FACE_DIO_DEPTH ? 1 : 0;
+    return face == COG_FACE_DIO_DEPTH ? 1 : face == COG_FACE_DIO_RANGE ? 2 : 0;
 }
 
 int cogDioTune(int face, int row) {

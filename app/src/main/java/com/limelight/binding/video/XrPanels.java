@@ -562,12 +562,13 @@ final class XrPanels {
         Bitmap bitmap = Bitmap.createBitmap(COG_TEX_W, COG_TEX_H, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmap);
         boolean inRoom = art >= COG_ART_ROOM && art <= COG_ART_ROOM_ABOUT
-                || art == COG_ART_ROOM_DIO_DEPTH;
+                || art == COG_ART_ROOM_DIO_DEPTH || art == COG_ART_ROOM_DIO_RANGE;
         boolean aimLive = art == COG_TAB_SCREEN || art == COG_TAB_DISPLAY;
         int tab = art == COG_ART_ROOM_DISPLAY || art == COG_ART_DISPLAY_WORLD ? COG_TAB_DISPLAY
                 : art == COG_ART_ROOM_3D ? COG_TAB_3D
                 : art == COG_ART_ROOM_DIORAMA || art == COG_ART_DIO_DEPTH
-                        || art == COG_ART_ROOM_DIO_DEPTH ? COG_TAB_DIORAMA
+                        || art == COG_ART_ROOM_DIO_DEPTH || art == COG_ART_DIO_RANGE
+                        || art == COG_ART_ROOM_DIO_RANGE ? COG_TAB_DIORAMA
                 : art == COG_ART_ROOM_PICTURE ? COG_TAB_PICTURE
                 : art == COG_ART_ROOM_ABOUT ? COG_TAB_ABOUT
                 : art == COG_ART_SCREEN_WORLD ? COG_TAB_SCREEN
@@ -584,7 +585,8 @@ final class XrPanels {
         }
         else if (tab == COG_TAB_DIORAMA) {
             drawCogTuneRows(canvas,
-                    art == COG_ART_DIO_DEPTH || art == COG_ART_ROOM_DIO_DEPTH ? 1 : 0, stereoOk);
+                    art == COG_ART_DIO_DEPTH || art == COG_ART_ROOM_DIO_DEPTH ? 1
+                    : art == COG_ART_DIO_RANGE || art == COG_ART_ROOM_DIO_RANGE ? 2 : 0, stereoOk);
         }
         else if (tab == COG_TAB_PICTURE) {
             drawCogPictureRows(canvas);
@@ -813,7 +815,7 @@ final class XrPanels {
         text.setColor(Color.WHITE);
         canvas.drawText("Page", 0.06f * COG_TEX_W,
                 pageY - (text.ascent() + text.descent()) * 0.5f, text);
-        drawCogCells(canvas, new String[] { "Diorama", "Depth" }, pageY, true, cellHalf);
+        drawCogCells(canvas, new String[] { "Diorama", "Depth", "Range" }, pageY, true, cellHalf);
 
         int rows = Tune.pageRows(page);
         for (int row = 0; row < rows; row++) {

@@ -98,7 +98,8 @@ float effectiveCurvature(XrCtx* ctx) {
 // the panel shows, which the input side has to agree with.
 int cogFace(XrCtx* ctx) {
     if (ctx->cogTab == COG_TAB_DIORAMA) {
-        return ctx->tunePage == 1 ? COG_FACE_DIO_DEPTH : COG_TAB_DIORAMA;
+        return ctx->tunePage == 1 ? COG_FACE_DIO_DEPTH
+                : ctx->tunePage == 2 ? COG_FACE_DIO_RANGE : COG_TAB_DIORAMA;
     }
     return ctx->cogTab == COG_TAB_SCREEN && roomEffective(ctx) > 0 ? COG_FACE_ROOM
                                                                     : ctx->cogTab;
@@ -112,11 +113,12 @@ int cogFace(XrCtx* ctx) {
 int cogArt(XrCtx* ctx) {
     int style = roomEffective(ctx);
     if (ctx->cogTab == COG_TAB_DIORAMA) {
-        int depthPage = ctx->tunePage == 1;
+        int page = ctx->tunePage;
         if (style <= 0) {
-            return depthPage ? COG_ART_DIO_DEPTH : COG_TAB_DIORAMA;
+            return page == 1 ? COG_ART_DIO_DEPTH : page == 2 ? COG_ART_DIO_RANGE : COG_TAB_DIORAMA;
         }
-        return depthPage ? COG_ART_ROOM_DIO_DEPTH : COG_ART_ROOM_DIORAMA;
+        return page == 1 ? COG_ART_ROOM_DIO_DEPTH
+                : page == 2 ? COG_ART_ROOM_DIO_RANGE : COG_ART_ROOM_DIORAMA;
     }
     if (style <= 0) {
         if (!ctx->headLockedPref && ctx->cogTab == COG_TAB_SCREEN) {
@@ -1591,6 +1593,14 @@ void tuneSet(XrCtx* ctx, int id, int units) {
     }
     units = tuneClamp(id, units);
     ctx->tune[id] = units;
+    if (id >= TUNE_PAGE2_FIRST) {
+        // A still picture's frozen map is made again under the new range,
+        // and the screen drawn again with the new share of the relief
+        ctx->depthStill.stillSec = 0.0f;
+        ctx->depthStill.frozen = 0;
+        ctx->warpRedraw = 1;
+        return;
+    }
     switch (id) {
         case TUNE_VIEW:
             setDioramaOn(ctx, units);

@@ -33,6 +33,17 @@ public final class Tune {
         KEYS[XrShared.TUNE_MEDIAN] = "vr_tune_median";
         KEYS[XrShared.TUNE_BILATERAL] = "vr_tune_bilateral";
         KEYS[XrShared.TUNE_DEPTH_AA] = "vr_tune_edge_aa";
+        KEYS[XrShared.TUNE_RANGE_MODE] = "vr_tune_range_mode";
+        KEYS[XrShared.TUNE_FG_SCALE] = "vr_tune_fg_scale";
+        KEYS[XrShared.TUNE_RANGE_WINDOW] = "vr_tune_range_window";
+        KEYS[XrShared.TUNE_FIXED_GAIN] = "vr_tune_fixed_gain";
+        KEYS[XrShared.TUNE_FIXED_TAU] = "vr_tune_fixed_tau";
+        KEYS[XrShared.TUNE_RELIEF_CAP] = "vr_tune_relief_cap";
+        KEYS[XrShared.TUNE_METRIC_SCALE] = "vr_tune_metric_scale";
+        KEYS[XrShared.TUNE_CAP_M] = "vr_tune_cap_m";
+        KEYS[XrShared.TUNE_KNEE] = "vr_tune_knee";
+        KEYS[XrShared.TUNE_REAL_CM] = "vr_tune_real_cm";
+        KEYS[XrShared.TUNE_FLAT] = "vr_tune_flat";
 
         LABELS[XrShared.TUNE_VIEW] = "View";
         LABELS[XrShared.TUNE_GRID] = "Grid";
@@ -56,10 +67,22 @@ public final class Tune {
         LABELS[XrShared.TUNE_DILATION] = "Edge dilation";
         LABELS[XrShared.TUNE_HOLES] = "Hole fill";
         LABELS[XrShared.TUNE_MERGE] = "Soft merge";
+        LABELS[XrShared.TUNE_RANGE_MODE] = "Range mode";
+        LABELS[XrShared.TUNE_FG_SCALE] = "Foreground";
+        LABELS[XrShared.TUNE_RANGE_WINDOW] = "Range window";
+        LABELS[XrShared.TUNE_FIXED_GAIN] = "Fixed gain";
+        LABELS[XrShared.TUNE_FIXED_TAU] = "Fixed memory";
+        LABELS[XrShared.TUNE_RELIEF_CAP] = "Relief cap";
+        LABELS[XrShared.TUNE_METRIC_SCALE] = "Metres as";
+        LABELS[XrShared.TUNE_CAP_M] = "Cap range";
+        LABELS[XrShared.TUNE_KNEE] = "Cap knee";
+        LABELS[XrShared.TUNE_REAL_CM] = "Real size";
+        LABELS[XrShared.TUNE_FLAT] = "Flat content";
     }
 
     /** The two pages' names, page order. */
-    static final String[] PAGES = { "Diorama look", "Depth filters (both views)" };
+    static final String[] PAGES = { "Diorama look", "Depth filters (both views)",
+                                    "Depth range (both views)" };
     /** The A/B button's word. */
     static final String AB = "A/B last change";
 
@@ -86,6 +109,19 @@ public final class Tune {
         { XrShared.TUNE_DILATION_MIN, XrShared.TUNE_DILATION_MAX, XrShared.TUNE_DILATION_DEF },
         { XrShared.TUNE_HOLES_MIN, XrShared.TUNE_HOLES_MAX, XrShared.TUNE_HOLES_DEF },
         { XrShared.TUNE_MERGE_MIN, XrShared.TUNE_MERGE_MAX, XrShared.TUNE_MERGE_DEF },
+        { XrShared.TUNE_RANGE_MODE_MIN, XrShared.TUNE_RANGE_MODE_MAX, XrShared.TUNE_RANGE_MODE_DEF },
+        { XrShared.TUNE_FG_SCALE_MIN, XrShared.TUNE_FG_SCALE_MAX, XrShared.TUNE_FG_SCALE_DEF },
+        { XrShared.TUNE_RANGE_WINDOW_MIN, XrShared.TUNE_RANGE_WINDOW_MAX,
+          XrShared.TUNE_RANGE_WINDOW_DEF },
+        { XrShared.TUNE_FIXED_GAIN_MIN, XrShared.TUNE_FIXED_GAIN_MAX, XrShared.TUNE_FIXED_GAIN_DEF },
+        { XrShared.TUNE_FIXED_TAU_MIN, XrShared.TUNE_FIXED_TAU_MAX, XrShared.TUNE_FIXED_TAU_DEF },
+        { XrShared.TUNE_RELIEF_CAP_MIN, XrShared.TUNE_RELIEF_CAP_MAX, XrShared.TUNE_RELIEF_CAP_DEF },
+        { XrShared.TUNE_METRIC_SCALE_MIN, XrShared.TUNE_METRIC_SCALE_MAX,
+          XrShared.TUNE_METRIC_SCALE_DEF },
+        { XrShared.TUNE_CAP_M_MIN, XrShared.TUNE_CAP_M_MAX, XrShared.TUNE_CAP_M_DEF },
+        { XrShared.TUNE_KNEE_MIN, XrShared.TUNE_KNEE_MAX, XrShared.TUNE_KNEE_DEF },
+        { XrShared.TUNE_REAL_CM_MIN, XrShared.TUNE_REAL_CM_MAX, XrShared.TUNE_REAL_CM_DEF },
+        { XrShared.TUNE_FLAT_MIN, XrShared.TUNE_FLAT_MAX, XrShared.TUNE_FLAT_DEF },
     };
 
     private Tune() {
@@ -119,14 +155,16 @@ public final class Tune {
     /** The rows of a page, and the value a row of it is (-1 past them). */
     public static int pageRows(int page) {
         return page == 0 ? XrShared.TUNE_PAGE0_ROWS
-                : page == 1 ? XrShared.TUNE_COUNT - XrShared.TUNE_PAGE0_ROWS : 0;
+                : page == 1 ? XrShared.TUNE_PAGE2_FIRST - XrShared.TUNE_PAGE0_ROWS
+                : page == 2 ? XrShared.TUNE_COUNT - XrShared.TUNE_PAGE2_FIRST : 0;
     }
 
     public static int idAt(int page, int row) {
         if (row < 0 || row >= pageRows(page)) {
             return -1;
         }
-        return page == 0 ? row : XrShared.TUNE_PAGE0_ROWS + row;
+        return page == 0 ? row : page == 1 ? XrShared.TUNE_PAGE0_ROWS + row
+                : XrShared.TUNE_PAGE2_FIRST + row;
     }
 
     /**
@@ -220,6 +258,8 @@ public final class Tune {
 
     private static final String[] BACKDROPS = { "Off", "Dark", "Blurred" };
     private static final String[] VIEWS = { "Screen", "Diorama" };
+    static final String[] RANGE_MODES = { "Normalized", "Max", "Fixed scale", "Learned shift" };
+    static final String[] METRIC_USES = { "Disparity", "Cap at range", "Real size" };
 
     /** The value as the strip beside its track says it. */
     public static String format(int id, int units) {
@@ -250,7 +290,25 @@ public final class Tune {
             case XrShared.TUNE_HOLES:
                 return HoleFill.name(clamp(id, units));
             case XrShared.TUNE_PLANE:
+            case XrShared.TUNE_FIXED_GAIN:
+            case XrShared.TUNE_RELIEF_CAP:
                 return units + "%";
+            case XrShared.TUNE_RANGE_MODE:
+                return RANGE_MODES[clamp(id, units)];
+            case XrShared.TUNE_METRIC_SCALE:
+                return METRIC_USES[clamp(id, units)];
+            case XrShared.TUNE_FG_SCALE:
+                return units == 0 ? "None" : String.format(Locale.ROOT, "%+.1f", units / 10.0f);
+            case XrShared.TUNE_RANGE_WINDOW:
+                return units <= 1 ? "Off" : units + " maps";
+            case XrShared.TUNE_FIXED_TAU:
+                return units >= 120 ? DepthRates.format(units / 60.0f) + " min" : units + " s";
+            case XrShared.TUNE_CAP_M:
+                return units + " m";
+            case XrShared.TUNE_KNEE:
+                return units <= 0 ? "Hard" : units + "%";
+            case XrShared.TUNE_REAL_CM:
+                return DepthRates.format(units / 10.0f) + " cm/m";
             default:
                 return units <= 0 ? "Off" : units + "%";
         }

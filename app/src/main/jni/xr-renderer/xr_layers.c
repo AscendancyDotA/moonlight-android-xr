@@ -1622,7 +1622,11 @@ Java_com_limelight_binding_video_XrRenderer_nativeEndFrame(JNIEnv* env, jobject 
         float rawMatrix[16], texMatrix[16];
         (*env)->GetFloatArrayRegion(env, texMatrixArr, 0, 16, rawMatrix);
         croppedTexMatrix(ctx, rawMatrix, texMatrix);
-        renderVideoFrame(ctx, texMatrix, separation);
+        // Round 8: the range mode's share of the parallax, a relief as deep
+        // as the diorama's would be on a screen this wide
+        ctx->rangeScreenWidth = quadWidth;
+        float share = depthReliefShare(ctx, ctx->dio.set.relief * quadWidth);
+        renderVideoFrame(ctx, texMatrix, separation * share);
 
         int64_t elapsed = nowNs() - startNs;
         ctx->statFrames++;

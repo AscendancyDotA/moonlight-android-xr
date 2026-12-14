@@ -210,9 +210,23 @@
 #define TUNE_DILATION 19
 #define TUNE_HOLES 20
 #define TUNE_MERGE 21
-#define TUNE_COUNT 22
+// Round 8's Range page: how much of the relief a scene gets (xr_depthrange.h)
+#define TUNE_RANGE_MODE 22
+#define TUNE_FG_SCALE 23
+#define TUNE_RANGE_WINDOW 24
+#define TUNE_FIXED_GAIN 25
+#define TUNE_FIXED_TAU 26
+#define TUNE_RELIEF_CAP 27
+#define TUNE_METRIC_SCALE 28
+#define TUNE_CAP_M 29
+#define TUNE_KNEE 30
+#define TUNE_REAL_CM 31
+#define TUNE_FLAT 32
+#define TUNE_COUNT 33
 #define TUNE_PAGE0_ROWS 12
-#define TUNE_PAGES 2
+// Page 1 (Depth filters) ends where the Range page begins
+#define TUNE_PAGE2_FIRST TUNE_RANGE_MODE
+#define TUNE_PAGES 3
 // The most rows a page has
 #define TUNE_PAGE_ROWS 12
 // The lanes, in whole units: min, max, default, and the units one step of
@@ -328,6 +342,72 @@
 #define TUNE_MERGE_MAX 1
 #define TUNE_MERGE_DEF 0
 #define TUNE_MERGE_STEP 1
+// The range mode, RANGE_MODE_ order. The learned shift is the default: on
+// the round 8 lab's held out pictures its map was 0.082 off the metric
+// teacher's (mean over the map, 0..1) where Normalized was 0.211; A/B flips
+// it to Normalized, round 7's way
+#define RANGE_MODE_NORMALIZED 0
+#define RANGE_MODE_MAX 1
+#define RANGE_MODE_FIXED 2
+#define RANGE_MODE_LEARNED 3
+#define RANGE_MODE_COUNT 4
+#define TUNE_RANGE_MODE_MIN 0
+#define TUNE_RANGE_MODE_MAX (RANGE_MODE_COUNT - 1)
+#define TUNE_RANGE_MODE_DEF RANGE_MODE_LEARNED
+#define TUNE_RANGE_MODE_STEP 1
+// iw3's foreground scale in tenths, -3..3 (mapper.py's relative mul levels)
+#define TUNE_FG_SCALE_MIN -30
+#define TUNE_FG_SCALE_MAX 30
+#define TUNE_FG_SCALE_DEF 0
+#define TUNE_FG_SCALE_STEP 5
+// The range is the widest of the last this many maps (iw3's converter
+// window), 1 is each map's own
+#define TUNE_RANGE_WINDOW_MIN 1
+#define TUNE_RANGE_WINDOW_MAX 120
+#define TUNE_RANGE_WINDOW_DEF 1
+#define TUNE_RANGE_WINDOW_STEP 1
+// Fixed scale: relief per reference spread, percent, and the reference's
+// time constant in seconds
+#define TUNE_FIXED_GAIN_MIN 10
+#define TUNE_FIXED_GAIN_MAX 400
+#define TUNE_FIXED_GAIN_DEF 100
+#define TUNE_FIXED_GAIN_STEP 10
+#define TUNE_FIXED_TAU_MIN 10
+#define TUNE_FIXED_TAU_MAX 1800
+#define TUNE_FIXED_TAU_DEF 300
+#define TUNE_FIXED_TAU_STEP 10
+// The most relief any mode but Normalized gives, percent of the relief set
+#define TUNE_RELIEF_CAP_MIN 5
+#define TUNE_RELIEF_CAP_MAX 300
+#define TUNE_RELIEF_CAP_DEF 100
+#define TUNE_RELIEF_CAP_STEP 5
+// What the learned shift's metres are used for, RANGE_SCALE_ order
+#define RANGE_SCALE_DISPARITY 0
+#define RANGE_SCALE_CAP 1
+#define RANGE_SCALE_REAL 2
+#define TUNE_METRIC_SCALE_MIN 0
+#define TUNE_METRIC_SCALE_MAX 2
+#define TUNE_METRIC_SCALE_DEF RANGE_SCALE_DISPARITY
+#define TUNE_METRIC_SCALE_STEP 1
+// Cap at range: metres full relief stands for, and the soft knee in percent
+#define TUNE_CAP_M_MIN 1
+#define TUNE_CAP_M_MAX 500
+#define TUNE_CAP_M_DEF 20
+#define TUNE_CAP_M_STEP 1
+#define TUNE_KNEE_MIN 0
+#define TUNE_KNEE_MAX 100
+#define TUNE_KNEE_DEF 50
+#define TUNE_KNEE_STEP 5
+// Real size: tenths of a centimetre of relief per metre of the scene
+#define TUNE_REAL_CM_MIN 0
+#define TUNE_REAL_CM_MAX 500
+#define TUNE_REAL_CM_DEF 50
+#define TUNE_REAL_CM_STEP 5
+// How far flat content (desktop, UI) lowers the relief, percent
+#define TUNE_FLAT_MIN 0
+#define TUNE_FLAT_MAX 100
+#define TUNE_FLAT_DEF 0
+#define TUNE_FLAT_STEP 10
 // The bar's 3D button cycles Off, 3D on the screen and the diorama
 #define STEREO_BUTTON_OFF 0
 #define STEREO_BUTTON_3D 1
@@ -741,7 +821,10 @@
 // The Diorama tab's second page, Depth filters, outside a room and in one
 #define COG_ART_DIO_DEPTH    15
 #define COG_ART_ROOM_DIO_DEPTH 16
-#define COG_ART_COUNT        17
+// Its third page, Depth range (round 8), outside a room and in one
+#define COG_ART_DIO_RANGE    17
+#define COG_ART_ROOM_DIO_RANGE 18
+#define COG_ART_COUNT        19
 // The Diorama tab's rows: the page switch, then the page's TUNE_ values in
 // their order, each a track, over the A/B button in the reset button's place.
 // Thirteen rows, so closer than the other tabs' with shallower cells; the

@@ -8,6 +8,8 @@
 #include "xr_depthmap.h"
 #include "xr_shaders.h"
 
+#include <string.h>
+
 // GL side of the depth model path: the downscale target the frame is
 // rendered into, and the staging buffers it is read back through
 int initDepthModel(XrCtx* ctx) {
@@ -653,15 +655,45 @@ Java_com_limelight_binding_video_XrRenderer_nativeUploadDepth(JNIEnv* env, jobje
         ctx->rangeNs = startNs;
         return nowNs() - startNs;
     }
-    float lo, hi;
-    robustRange(raw, w * h, &lo, &hi);
-    depthRangeStep(&ctx->depthRange, lo, hi, (float)(startNs - ctx->rangeNs) / 1e9f,
-                   (float)ctx->rangeTauMs / 1000.0f);
+    // Round 8: the range mode. Normalized with nothing on top is round 7's
+    // path as it was; every other choice goes through xr_depthrange.c
+    RangeParams rp;
+    rangeParamsFromTune(ctx->tune, (float)ctx->rangeTauMs / 1000.0f, &rp);
+    float rangeDt = (float)(startNs - ctx->rangeNs) / 1e9f;
+    int64_t rangeStartNs = nowNs();
+    if (rangeIsLegacy(&rp)) {
+        float lo, hi;
+        robustRange(raw, w * h, &lo, &hi);
+        depthRangeStep(&ctx->depthRange, lo, hi, rangeDt, (float)ctx->rangeTauMs / 1000.0f);
+        const float rangeLo = ctx->depthRange.lo;
+        const float scale = depthRangeScale(&ctx->depthRange);
+        depthNormalize(raw, ctx->depthNorm, w, h, lo, rangeLo, scale);
+        RangeOut legacy;
+        memset(&legacy, 0, sizeof(legacy));
+        legacy.mode = RANGE_MODE_NORMALIZED;
+        legacy.lo = ctx->depthRange.lo;
+        legacy.hi = ctx->depthRange.hi;
+        legacy.span = legacy.hi - legacy.lo;
+        legacy.relief = 1.0f;
+        ctx->rangeOut = legacy;
+        // The modes start afresh when picked again
+        ctx->rangeState.valid = 0;
+        ctx->rangeState.learnedValid = 0;
+        ctx->rangeState.flatValid = 0;
+        ctx->rangeState.lastMode = RANGE_MODE_NORMALIZED;
+    }
+    else {
+        RangeOut out;
+        rangeStep(&ctx->rangeState, &rp, raw, w * h, ctx->guideRgba[pair], w, h, rangeDt,
+                  (resets & DEPTH_RESET_RANGE) != 0, &out);
+        rangeApply(&out, &rp, raw, ctx->depthNorm, w, h);
+        ctx->rangeOut = out;
+        // Round 7's range starts afresh on a switch back
+        ctx->depthRange.valid = 0;
+    }
+    ctx->rangeOutValid = 1;
+    ctx->rangeMs = (float)(nowNs() - rangeStartNs) / 1e6f;
     ctx->rangeNs = startNs;
-    const float rangeLo = ctx->depthRange.lo;
-    const float scale = depthRangeScale(&ctx->depthRange);
-
-    depthNormalize(raw, ctx->depthNorm, w, h, lo, rangeLo, scale);
 
     // The Diorama tab's filters, each off at 0: the bowl a flat picture gets
     // taken out, then a median, a colour guided bilateral and the edge
@@ -774,6 +806,19 @@ Java_com_limelight_binding_video_XrRenderer_nativeDropDepth(JNIEnv* env, jobject
 // later command is ordered behind the stage thread's upload by the queue
 // itself, so a second site in the same frame, or the same slot next frame,
 // has nothing left to wait for.
+// The share of the relief (screen separation or diorama relief) the last
+// map's range mode gives, for a relief reliefDepthM metres deep in the room
+float depthReliefShare(XrCtx* ctx, float reliefDepthM) {
+    if (!ctx->rangeOutValid) {
+        return 1.0f;
+    }
+    RangeParams rp;
+    rangeParamsFromTune(ctx->tune, (float)ctx->rangeTauMs / 1000.0f, &rp);
+    RangeOut o = ctx->rangeOut;
+    float r = rangeRelief(&o, &rp, reliefDepthM);
+    return isfinite(r) && r >= 0.0f ? r : 1.0f;
+}
+
 void waitForDepthSlot(XrCtx* ctx) {
     GLsync fence = ctx->depthFences[ctx->depthReadIndex];
     if (fence != NULL) {

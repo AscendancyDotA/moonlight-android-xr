@@ -181,6 +181,8 @@ int lanePercent(int units, int min, int max);
 // The Diorama tab's second page, Depth filters, as a face of its own past
 // the Room tab's (COG_TAB_COUNT), so every row function knows its rows
 #define COG_FACE_DIO_DEPTH (COG_TAB_COUNT + 1)
+// Its third page, Depth range (round 8)
+#define COG_FACE_DIO_RANGE (COG_TAB_COUNT + 2)
 // Whether a face is either page of the Diorama tab, and which page
 int cogFaceIsDio(int face);
 int cogDioPage(int face);

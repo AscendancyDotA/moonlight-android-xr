@@ -339,7 +339,12 @@ void renderDiorama(XrCtx* ctx, const float* texMatrix, XrSpace space, XrPosef po
     if (!ctx->dio.passReady) {
         return;
     }
-    const DioramaSettings* s = &ctx->dio.set;
+    // Round 8: the range mode's share of the relief, for a relief this deep
+    // in metres (relief is in widths of the object)
+    DioramaSettings scaled = ctx->dio.set;
+    scaled.relief *= depthReliefShare(ctx, ctx->dio.set.relief * width);
+    ctx->dio.reliefNow = scaled.relief;
+    const DioramaSettings* s = &scaled;
     float model[16];
     dioramaModelMatrix(pose, width, height, model);
     // The part of each eye's view the object takes, and the pixels for it
@@ -513,6 +518,19 @@ Java_com_limelight_binding_video_XrRenderer_nativeGetDioramaLine(JNIEnv* env, jo
     if (ctx == NULL || ctx->stereoMode != DEPTH_MODE_MODEL) {
         return NULL;
     }
+    // Round 8: the range mode's line ahead of the view's own
+    char range[256] = "";
+    if (ctx->rangeOutValid) {
+        RangeParams rp;
+        rangeParamsFromTune(ctx->tune, (float)ctx->rangeTauMs / 1000.0f, &rp);
+        RangeOut o = ctx->rangeOut;
+        float share = ctx->dio.set.on && ctx->dio.set.relief > 0.0f
+                ? ctx->dio.reliefNow / ctx->dio.set.relief
+                : depthReliefShare(ctx, ctx->dio.set.relief * ctx->rangeScreenWidth);
+        rangeDescribe(&o, &rp, share, range, sizeof(range));
+        size_t n = strlen(range);
+        snprintf(range + n, sizeof(range) - n, ", %.1f ms\n", ctx->rangeMs);
+    }
     if (!ctx->dio.set.on) {
         // The screen view: only the Diorama tab's depth filters, which run
         // for it too
@@ -522,7 +540,9 @@ Java_com_limelight_binding_video_XrRenderer_nativeGetDioramaLine(JNIEnv* env, jo
                  "still", ctx->depthFilterMs,
                  ctx->depthStill.frozen ? "frozen (still picture)" : "live",
                  ctx->depthMovingShare * 100.0f, ctx->depthFrozenMaps);
-        return (*env)->NewStringUTF(env, depth);
+        char both[480];
+        snprintf(both, sizeof(both), "%s%s", range, depth);
+        return (*env)->NewStringUTF(env, both);
     }
     if (ctx->dio.gpuSamples > 0) {
         ctx->dio.gpuMs = (float)(ctx->dio.gpuTotalNs / (double)ctx->dio.gpuSamples / 1e6);
@@ -545,5 +565,7 @@ Java_com_limelight_binding_video_XrRenderer_nativeGetDioramaLine(JNIEnv* env, jo
                  ctx->dio.eyeH, s->relief * 100.0f, s->plane * 100.0f, ctx->depthFilterMs,
                  ctx->depthStill.frozen ? "depth frozen (still picture)" : "depth live");
     }
-    return (*env)->NewStringUTF(env, line);
+    char both[600];
+    snprintf(both, sizeof(both), "%s%s", range, line);
+    return (*env)->NewStringUTF(env, both);
 }

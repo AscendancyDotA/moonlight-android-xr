@@ -15,7 +15,7 @@ TESTS := $(OUT)/test_math $(OUT)/test_depthmap $(OUT)/test_atlas $(OUT)/test_roo
          $(OUT)/test_pinch $(OUT)/test_notice $(OUT)/test_glow $(OUT)/test_grade \
          $(OUT)/test_keys $(OUT)/test_controller $(OUT)/test_headaim $(OUT)/test_gamepad \
          $(OUT)/test_crop $(OUT)/test_boundary $(OUT)/test_stagecost $(OUT)/test_kbplace \
-         $(OUT)/test_netfill $(OUT)/test_diorama
+         $(OUT)/test_netfill $(OUT)/test_diorama $(OUT)/test_depthrange
 
 .PHONY: test clean
 
@@ -150,3 +150,9 @@ $(OUT)/test_netfill: test_netfill.c check.h $(SRC)/xr_netfill.c $(SRC)/xr_netfil
 $(OUT)/test_diorama: test_diorama.c check.h $(SRC)/xr_diorama.c $(SRC)/xr_diorama.h $(SRC)/xr_shared.h $(SRC)/xr_tune.c $(SRC)/xr_tune.h
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -O2 $(INCLUDES) -o $@ test_diorama.c $(SRC)/xr_diorama.c $(SRC)/xr_tune.c -lm
+
+# Round 8's depth range modes, iw3's foreground curves and the Range page
+$(OUT)/test_depthrange: test_depthrange.c check.h $(SRC)/xr_depthrange.c $(SRC)/xr_depthrange.h \
+                        $(SRC)/xr_rangenet.h $(SRC)/xr_shared.h $(SRC)/xr_tune.c $(SRC)/xr_tune.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -O2 $(INCLUDES) -o $@ test_depthrange.c $(SRC)/xr_depthrange.c $(SRC)/xr_tune.c -lm

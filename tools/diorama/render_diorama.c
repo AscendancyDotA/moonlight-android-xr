@@ -425,6 +425,13 @@ int main(int argc, char** argv) {
     for (int i = 0; i < dw * dh; i++) {
         if (raw[i] != raw[0]) { flat = 0; break; }
     }
+    // Round 8: a map already mapped to 0..1 by a range mode (render.py
+    // --prenorm) is drawn as it is, even when it is all one value
+    if (getenv("DIORAMA_PRENORM") != NULL) {
+        lo = 0.0f;
+        hi = 1.0f;
+        flat = 0;
+    }
     float* map = malloc((size_t)dw * dh * sizeof(float));
     for (int y = 0; y < dh; y++) {
         for (int x = 0; x < dw; x++) {
@@ -555,11 +562,19 @@ int main(int argc, char** argv) {
     dioramaModelMatrix(pose, width, height, model);
     float centre[3] = { 0.0f, 1.3f, -1.6f };
 
-    static const struct { const char* name; float eye[3]; } VIEWS[3] = {
+    static struct { const char* name; float eye[3]; } VIEWS[3] = {
         { "left", { -0.8f, 1.5f, -0.75f } },
         { "front", { 0.0f, 1.38f, -0.45f } },
         { "right", { 0.8f, 1.12f, -0.75f } },
     };
+    // Round 8: --side looks along the object from far to the right, so the
+    // relief's depth reads off the picture
+    if (getenv("DIORAMA_SIDE") != NULL) {
+        VIEWS[2].name = "side";
+        VIEWS[2].eye[0] = 1.55f;
+        VIEWS[2].eye[1] = 1.45f;
+        VIEWS[2].eye[2] = -1.35f;
+    }
     zbuf = malloc(sizeof(float) * OUT_W * OUT_H);
     rgb = malloc((size_t)OUT_W * OUT_H * 3);
     sharpen = set.sharpen;

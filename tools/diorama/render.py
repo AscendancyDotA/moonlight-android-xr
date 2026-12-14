@@ -72,6 +72,10 @@ def main():
     ap.add_argument('--dw', type=int, default=0)
     ap.add_argument('--dh', type=int, default=0)
     ap.add_argument('--blur', action='store_true')
+    # Round 8: the map is already 0..1 from a range mode (no stretch here),
+    # and the third view looks along the object from the side
+    ap.add_argument('--prenorm', action='store_true')
+    ap.add_argument('--side', action='store_true')
     a = ap.parse_args()
     name = a.name or os.path.splitext(os.path.basename(a.picture))[0]
     os.makedirs(a.out, exist_ok=True)
@@ -92,8 +96,13 @@ def main():
     else:
         raw = np.load(a.depth).astype(np.float32)
         dw, dh = shaped(a.short, pic.width, pic.height)
-        depth = np.asarray(Image.fromarray(raw).resize((dw, dh), Image.Resampling.BILINEAR),
-                           dtype=np.float32)
+        if raw.shape == (dh, dw):
+            # Already at the app's size: no resample, so a pre-mapped map
+            # keeps its exact values
+            depth = raw
+        else:
+            depth = np.asarray(Image.fromarray(raw).resize((dw, dh), Image.Resampling.BILINEAR),
+                               dtype=np.float32)
     depth_path = os.path.join(work, name + '.f32')
     depth.tofile(depth_path)
 
@@ -103,7 +112,12 @@ def main():
         args.append('blur')
     args += [str(a.grid), str(a.relief), str(a.cut), str(a.curve), str(a.back), str(a.box),
              str(a.plane), str(a.flatten), str(a.box_width), str(a.sharpen)]
-    out = subprocess.run(args, capture_output=True, text=True)
+    env = dict(os.environ)
+    if a.prenorm:
+        env['DIORAMA_PRENORM'] = '1'
+    if a.side:
+        env['DIORAMA_SIDE'] = '1'
+    out = subprocess.run(args, capture_output=True, text=True, env=env)
     sys.stdout.write(out.stdout)
     if out.returncode != 0:
         sys.stderr.write(out.stderr)
@@ -136,7 +150,7 @@ def main():
         return
 
     views = []
-    for view in ('left', 'front', 'right'):
+    for view in ('left', 'front', 'side' if a.side else 'right'):
         im = Image.open(prefix + '_' + view + '.ppm')
         path = os.path.join(a.out, 'diorama_%s_%s.png' % (name, view))
         im.save(path)

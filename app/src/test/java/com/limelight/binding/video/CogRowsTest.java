@@ -134,7 +134,9 @@ public class CogRowsTest {
         assertEquals(COG_ART_SCREEN_WORLD + 1, COG_ART_DISPLAY_WORLD);
         // Then the Diorama tab's Depth page, outside a room and in one
         assertEquals(COG_ART_DISPLAY_WORLD + 1, COG_ART_DIO_DEPTH);
-        assertEquals(COG_ART_ROOM_DIO_DEPTH + 1, COG_ART_COUNT);
+        // And its Range page (round 8)
+        assertEquals(COG_ART_ROOM_DIO_DEPTH + 1, COG_ART_DIO_RANGE);
+        assertEquals(COG_ART_ROOM_DIO_RANGE + 1, COG_ART_COUNT);
     }
 
     @Test

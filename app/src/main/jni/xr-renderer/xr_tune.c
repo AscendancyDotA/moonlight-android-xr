@@ -38,6 +38,27 @@ static const Lane LANES[TUNE_COUNT] = {
       "dilation" },
     { TUNE_HOLES_MIN, TUNE_HOLES_MAX, TUNE_HOLES_DEF, TUNE_HOLES_STEP, 0, "hole fill" },
     { TUNE_MERGE_MIN, TUNE_MERGE_MAX, TUNE_MERGE_DEF, TUNE_MERGE_STEP, 0, "merge" },
+    // Round 8's Range page; off is round 7's way (Normalized, no curve, no
+    // window, no flat detector) or, for a value with no off, its default
+    { TUNE_RANGE_MODE_MIN, TUNE_RANGE_MODE_MAX, TUNE_RANGE_MODE_DEF, TUNE_RANGE_MODE_STEP,
+      RANGE_MODE_NORMALIZED, "range mode" },
+    { TUNE_FG_SCALE_MIN, TUNE_FG_SCALE_MAX, TUNE_FG_SCALE_DEF, TUNE_FG_SCALE_STEP, 0,
+      "foreground scale" },
+    { TUNE_RANGE_WINDOW_MIN, TUNE_RANGE_WINDOW_MAX, TUNE_RANGE_WINDOW_DEF, TUNE_RANGE_WINDOW_STEP,
+      1, "range window" },
+    { TUNE_FIXED_GAIN_MIN, TUNE_FIXED_GAIN_MAX, TUNE_FIXED_GAIN_DEF, TUNE_FIXED_GAIN_STEP,
+      TUNE_FIXED_GAIN_DEF, "fixed gain" },
+    { TUNE_FIXED_TAU_MIN, TUNE_FIXED_TAU_MAX, TUNE_FIXED_TAU_DEF, TUNE_FIXED_TAU_STEP,
+      TUNE_FIXED_TAU_DEF, "fixed reference time" },
+    { TUNE_RELIEF_CAP_MIN, TUNE_RELIEF_CAP_MAX, TUNE_RELIEF_CAP_DEF, TUNE_RELIEF_CAP_STEP,
+      TUNE_RELIEF_CAP_DEF, "relief cap" },
+    { TUNE_METRIC_SCALE_MIN, TUNE_METRIC_SCALE_MAX, TUNE_METRIC_SCALE_DEF, TUNE_METRIC_SCALE_STEP,
+      RANGE_SCALE_DISPARITY, "metric use" },
+    { TUNE_CAP_M_MIN, TUNE_CAP_M_MAX, TUNE_CAP_M_DEF, TUNE_CAP_M_STEP, TUNE_CAP_M_DEF, "cap range" },
+    { TUNE_KNEE_MIN, TUNE_KNEE_MAX, TUNE_KNEE_DEF, TUNE_KNEE_STEP, 0, "knee" },
+    { TUNE_REAL_CM_MIN, TUNE_REAL_CM_MAX, TUNE_REAL_CM_DEF, TUNE_REAL_CM_STEP, TUNE_REAL_CM_DEF,
+      "real size" },
+    { TUNE_FLAT_MIN, TUNE_FLAT_MAX, TUNE_FLAT_DEF, TUNE_FLAT_STEP, 0, "flat content" },
 };
 
 static int ok(int id) {
@@ -105,7 +126,10 @@ int tunePageRows(int page) {
         return TUNE_PAGE0_ROWS;
     }
     if (page == 1) {
-        return TUNE_COUNT - TUNE_PAGE0_ROWS;
+        return TUNE_PAGE2_FIRST - TUNE_PAGE0_ROWS;
+    }
+    if (page == 2) {
+        return TUNE_COUNT - TUNE_PAGE2_FIRST;
     }
     return 0;
 }
@@ -114,7 +138,7 @@ int tuneIdAt(int page, int row) {
     if (row < 0 || row >= tunePageRows(page)) {
         return -1;
     }
-    return page == 0 ? row : TUNE_PAGE0_ROWS + row;
+    return page == 0 ? row : page == 1 ? TUNE_PAGE0_ROWS + row : TUNE_PAGE2_FIRST + row;
 }
 
 int tuneFlip(int id, int units, int* saved) {

@@ -20,10 +20,24 @@ public class TuneTest {
             assertNotNull(Tune.LABELS[id]);
             assertNotNull(Tune.format(id, d[id]));
         }
-        assertEquals(XrShared.TUNE_COUNT, Tune.pageRows(0) + Tune.pageRows(1));
+        assertEquals(XrShared.TUNE_COUNT, Tune.pageRows(0) + Tune.pageRows(1) + Tune.pageRows(2));
+        assertEquals(XrShared.TUNE_PAGES, Tune.PAGES.length);
         assertTrue(Tune.pageRows(0) <= XrShared.TUNE_PAGE_ROWS);
         assertTrue(Tune.pageRows(1) <= XrShared.TUNE_PAGE_ROWS);
+        assertTrue(Tune.pageRows(2) <= XrShared.TUNE_PAGE_ROWS);
         assertEquals(XrShared.TUNE_TEMPORAL, Tune.idAt(1, 0));
+        assertEquals(XrShared.TUNE_MERGE, Tune.idAt(1, Tune.pageRows(1) - 1));
+        assertEquals(XrShared.TUNE_RANGE_MODE, Tune.idAt(2, 0));
+        assertEquals(-1, Tune.idAt(2, Tune.pageRows(2)));
+        // The Range page's words
+        assertEquals("Learned shift", Tune.format(XrShared.TUNE_RANGE_MODE, XrShared.RANGE_MODE_LEARNED));
+        assertEquals("Real size", Tune.format(XrShared.TUNE_METRIC_SCALE, XrShared.RANGE_SCALE_REAL));
+        assertEquals("+1.5", Tune.format(XrShared.TUNE_FG_SCALE, 15));
+        assertEquals("5 cm/m", Tune.format(XrShared.TUNE_REAL_CM, 50));
+        assertEquals("5 min", Tune.format(XrShared.TUNE_FIXED_TAU, 300));
+        for (int id = XrShared.TUNE_PAGE2_FIRST; id < XrShared.TUNE_COUNT; id++) {
+            assertNotNull(Tune.KEYS[id]);
+        }
         assertEquals(-1, Tune.idAt(0, Tune.pageRows(0)));
         // The readout strip carries a value a row after the page switch
         assertEquals(2 + XrShared.TUNE_PAGE_ROWS, XrShared.READOUT_VALUES);

@@ -38,6 +38,7 @@
 #include "xr_math.h"
 #include "xr_shared.h"
 #include "xr_depthmap.h"
+#include "xr_depthrange.h"
 #include "xr_netfill.h"
 #include "xr_boundary.h"
 #include "xr_crop.h"
@@ -709,6 +710,15 @@ typedef struct {
     float depthGlobal;
     float depthLocal;
     DepthRange depthRange;
+    // Round 8: the depth range modes' state on the stage thread, and the last
+    // map's outcome, which the frame loop reads for the relief share and the
+    // stats (plain floats written once per map; a torn read costs one frame)
+    RangeState rangeState;
+    RangeOut rangeOut;
+    int rangeOutValid;
+    float rangeMs;
+    // The screen's width the last frame drew it at, for the stats' share
+    float rangeScreenWidth;
     int64_t rangeNs;
     // The model output averaged per texel over real time, ahead of the range
     // and the normalisation, so raw model flicker does not reach the eyes.
@@ -1489,6 +1499,8 @@ typedef struct {
     int tuneSaved;
     struct {
         DioramaSettings set;
+        // The relief drawn, after the range mode's share (round 8)
+        float reliefNow;
         int passReady;
         int passFailed;
         GLuint program;
@@ -2017,6 +2029,9 @@ void netFillBind(XrCtx* ctx, int eye, int on);
 float pictureAspect(XrCtx* ctx);
 void croppedTexMatrix(XrCtx* ctx, const float in[16], float out[16]);
 void waitForDepthSlot(XrCtx* ctx);
+// The share of the relief the last map's range mode gives (xr_depthrange.h),
+// for a relief reliefDepthM metres deep in the room
+float depthReliefShare(XrCtx* ctx, float reliefDepthM);
 
 // xr_ambilight.c: the frame colour sample, letterbox detection and the glow
 int initAmbilight(XrCtx* ctx);

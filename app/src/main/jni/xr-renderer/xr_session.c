@@ -978,6 +978,9 @@ Java_com_limelight_binding_video_XrRenderer_nativeInit(JNIEnv* env, jobject thiz
     // scene cut starts both again rather than smoothing across it.
     ctx->depthTauMs = DEPTH_TAU_DEFAULT_MS;
     ctx->rangeTauMs = DEPTH_RANGE_TAU_DEFAULT_MS;
+    // Round 8's range modes start each session from their priors
+    rangeReset(&ctx->rangeState);
+    ctx->rangeOutValid = 0;
     // The Diorama tab's values start at their defaults until Java hands the
     // stored ones down (nativeSetTune), which also sets the two above
     for (int id = 0; id < TUNE_COUNT; id++) {
