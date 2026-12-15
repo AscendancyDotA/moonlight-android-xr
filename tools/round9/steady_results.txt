@@ -1,0 +1,41 @@
+512x288 maps at 20/s; diorama 1.2 m wide at 30% relief (360 mm full range times the share), screen 0.6% separation on 1920 px
+filter                                         | still std: mm  %rng  px | pan tremble: mm   px | flips% still pan | step maps | move owed | pan owed | share std still pan
+raw model (no averaging)                       |   1.78 0.494 0.057 |   6.28  0.201 |  0.21  0.75 |  0 (  0 ms) |  0.00 |   0.00   | 0.0009 0.0068
+round 8 default (60 ms, still 60%, freeze)     |   0.00 0.000 0.000 |   2.50  0.080 |  0.00  0.76 | 30 (1500 ms) |  1.18 |   1.57   | 0.0000 0.0054
+round 8, no freeze (60 ms, still 60%)          |   0.17 0.047 0.005 |   2.50  0.080 |  0.01  0.76 | 30 (1500 ms) |  1.18 |   1.57   | 0.0003 0.0054
+plain average 60 ms                            |   1.17 0.325 0.037 |   3.05  0.098 |  0.13  0.65 |  2 (100 ms) |  0.39 |   0.47   | 0.0010 0.0066
+plain average 300 ms                           |   0.53 0.148 0.017 |   1.07  0.034 |  0.06  0.47 | 15 (750 ms) |  0.80 |   1.18   | 0.0009 0.0065
+steady 60%, speed 50                           |   0.80 0.223 0.026 |   2.76  0.088 |  0.08  0.66 |  1 ( 50 ms) |  0.33 |   0.47   | 0.0010 0.0065
+steady 80%, speed 30                           |   0.61 0.169 0.020 |   2.29  0.073 |  0.05  0.65 |  1 ( 50 ms) |  0.40 |   0.57   | 0.0009 0.0066
+steady 80%, speed 30, pass 48                  |   0.61 0.169 0.020 |   2.91  0.093 |  0.05  0.71 |  0 (  0 ms) |  0.33 |   0.47   | 0.0009 0.0066
+steady 80%, speed 30, pass 96                  |   0.61 0.169 0.020 |   2.54  0.081 |  0.05  0.67 |  0 (  0 ms) |  0.33 |   0.53   | 0.0009 0.0066
+steady 80%, speed 20, pass 96                  |   0.55 0.154 0.018 |   2.37  0.076 |  0.05  0.67 |  0 (  0 ms) |  0.36 |   0.58   | 0.0009 0.0066
+steady 100%, speed 30, pass 96                 |   0.54 0.151 0.017 |   2.50  0.080 |  0.04  0.67 |  0 (  0 ms) |  0.34 |   0.55   | 0.0010 0.0068
+steady 100%, speed 20, pass 96                 |   0.48 0.133 0.015 |   2.33  0.075 |  0.04  0.68 |  0 (  0 ms) |  0.37 |   0.60   | 0.0010 0.0068
+steady 80%, speed 30, pass 144                 |   0.61 0.169 0.020 |   2.38  0.076 |  0.05  0.65 |  0 (  0 ms) |  0.34 |   0.56   | 0.0009 0.0066
+steady 80%, speed 30, pass 96, db 0.3%         |   0.58 0.160 0.018 |   2.59  0.083 |  0.02  0.68 |  0 (  0 ms) |  0.33 |   0.54   | 0.0021 0.0057
+steady 80%, speed 30, pass 96, lock 50%        |   0.60 0.166 0.019 |   2.54  0.081 |  0.05  0.66 |  0 (  0 ms) |  0.35 |   0.59   | 0.0004 0.0022
+steady 100%, speed 20, pass 96, lock 50%       |   0.47 0.130 0.015 |   2.33  0.075 |  0.04  0.67 |  0 (  0 ms) |  0.39 |   0.66   | 0.0004 0.0021
+steady 80%, speed 30, pass 96, lock 100%       |   0.60 0.166 0.019 |   2.63  0.084 |  0.05  0.66 |  0 (  0 ms) |  0.36 |   0.59   | 0.0004 0.0062
+lock 50% only                                  |   1.76 0.489 0.056 |   6.29  0.201 |  0.22  0.74 |  0 (  0 ms) |  0.15 |   0.34   | 0.0004 0.0022
+
+cut flips per map (% of grid vertices), cut 6%, by hold:
+  raw model (no averaging):
+    hold  0%: still 0.212%, pan 0.748%
+    hold 10%: still 0.036%, pan 0.634%
+    hold 20%: still 0.007%, pan 0.559%
+    hold 30%: still 0.000%, pan 0.534%
+    hold 50%: still 0.000%, pan 0.469%
+  steady 80%, speed 30, pass 96, lock 50%:
+    hold  0%: still 0.053%, pan 0.664%
+    hold 10%: still 0.000%, pan 0.586%
+    hold 20%: still 0.000%, pan 0.532%
+    hold 30%: still 0.000%, pan 0.509%
+    hold 50%: still 0.000%, pan 0.458%
+
+mesh ramp at 20 maps/s on a 90 Hz display (pan, raw pipeline):
+  ramp   0%: a map's change over 1.0 display frames, the largest step on one frame 100% of it (mean 3.24 mm, a texel's largest 92.6 mm), 0.0 ms later on average
+  ramp  25%: a map's change over 1.1 display frames, the largest step on one frame 89% of it (mean 2.88 mm, a texel's largest 82.3 mm), 6.2 ms later on average
+  ramp  50%: a map's change over 2.2 display frames, the largest step on one frame 44% of it (mean 1.44 mm, a texel's largest 41.2 mm), 12.5 ms later on average
+  ramp  75%: a map's change over 3.4 display frames, the largest step on one frame 30% of it (mean 0.96 mm, a texel's largest 27.4 mm), 18.8 ms later on average
+  ramp 100%: a map's change over 4.5 display frames, the largest step on one frame 22% of it (mean 0.72 mm, a texel's largest 20.6 mm), 25.0 ms later on average

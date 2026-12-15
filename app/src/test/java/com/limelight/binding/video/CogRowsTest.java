@@ -34,7 +34,10 @@ public class CogRowsTest {
         assertEquals(22, SETTING_HEAD_AIM_SENSITIVITY);
         assertEquals(23, SETTING_HEAD_AIM_DEADZONE);
         assertEquals(0.197f, XrPanels.cogRowV(COG_TAB_DISPLAY, 0), 1e-6f);
-        assertEquals(0.917f, XrPanels.cogRowV(COG_TAB_DISPLAY, COG_DISPLAY_SLIDER_ROW), 1e-5f);
+        // Round 9: closer, the tab's reset button under the glow level
+        assertEquals(0.857f, XrPanels.cogRowV(COG_TAB_DISPLAY, COG_DISPLAY_SLIDER_ROW), 1e-3f);
+        assertTrue(XrPanels.cogRowV(COG_TAB_DISPLAY, COG_DISPLAY_SLIDER_ROW) + COG_DISPLAY_ROW_HALF
+                <= COG_DISPLAY_RESET_T + 1e-6f);
         // The first row's band starts under the tab bar
         assertTrue(XrPanels.cogRowV(COG_TAB_DISPLAY, 0) - COG_DISPLAY_ROW_HALF
                 >= COG_TAB_BAR_B - 1e-6f);
@@ -136,7 +139,10 @@ public class CogRowsTest {
         assertEquals(COG_ART_DISPLAY_WORLD + 1, COG_ART_DIO_DEPTH);
         // And its Range page (round 8)
         assertEquals(COG_ART_ROOM_DIO_DEPTH + 1, COG_ART_DIO_RANGE);
-        assertEquals(COG_ART_ROOM_DIO_RANGE + 1, COG_ART_COUNT);
+        // And its Steady and Presets pages (round 9)
+        assertEquals(COG_ART_ROOM_DIO_RANGE + 1, COG_ART_DIO_STEADY);
+        assertEquals(COG_ART_ROOM_DIO_STEADY + 1, COG_ART_DIO_PRESETS);
+        assertEquals(COG_ART_ROOM_DIO_PRESETS + 1, COG_ART_COUNT);
     }
 
     @Test

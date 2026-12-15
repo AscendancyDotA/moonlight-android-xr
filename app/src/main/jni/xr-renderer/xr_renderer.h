@@ -39,6 +39,8 @@
 #include "xr_shared.h"
 #include "xr_depthmap.h"
 #include "xr_depthrange.h"
+#include "xr_steady.h"
+#include "xr_panelplace.h"
 #include "xr_netfill.h"
 #include "xr_boundary.h"
 #include "xr_crop.h"
@@ -351,7 +353,11 @@ static inline int64_t nowNs(void) {
 // them in a fixed rotation, so a slot it is about to overwrite was last handed
 // to the frame loop a full rotation ago rather than one. One inference dwarfs
 // anything the frame loop could still have in flight from that slot by then.
-#define DEPTH_TEX_COUNT 3
+// Four, so the slot the mesh ramp eases from (the last one read) is never
+// the one the stage thread writes next even when two maps land in one frame
+#define DEPTH_TEX_COUNT 4
+// Round 9: how long the ray stays on a row before its help sheet shows
+#define HELP_DWELL_NS 350000000LL
 
 // The least time between two scene cut lines in the log, so a stream that
 // cuts on every beat cannot flood it. The next line says how many went unsaid.
@@ -738,6 +744,19 @@ typedef struct {
     int depthGuidePrevW;
     int depthGuidePrevH;
     DepthStill depthStill;
+    // Round 9: the Steady filter's state per texel (filtered value, speed,
+    // what is drawn) and its scratch masks, the range lock, and the share of
+    // texels its colour test let straight through on the last map and its
+    // time. The stage thread's.
+    float* steadyX;
+    float* steadyDx;
+    float* steadyOut;
+    unsigned char* steadyMask;
+    unsigned char* steadyTmp;
+    int steadyValid;
+    float steadyPassShare;
+    float steadyMs;
+    SteadyLock steadyLock;
     long depthFrozenMaps;
     int depthPublished;
     float depthFilterMs;
@@ -759,6 +778,21 @@ typedef struct {
     GLint upsampleTexMatrixUniform;
     GLint upsampleSigmaUniform;
     GLint upsampleSharpUniform;
+    // Round 9's mesh ramp: the blend of the last map read into the newest
+    GLint upsampleMixUniform;
+    // The slot read before the one in force, when it changed, the smoothed
+    // time between changes (the map period), and how far the ramp from it is
+    // on this frame, 1 done. The frame loop's.
+    int depthPrevIndex;
+    int64_t depthSwapNs;
+    float depthPeriodS;
+    float depthRampT;
+    // Round 9: the eye buffers' size asked for (EYE_RES_), the panel's own
+    // size Java read off the model, and what that resolves to
+    int eyeResMode;
+    int eyeResValue;
+    int panelEyeW, panelEyeH;
+    int eyeTargetW, eyeTargetH;
     float depthSharp;
     GLuint upsampleTexture;
     GLuint upsampleFbo;
@@ -1516,6 +1550,25 @@ typedef struct {
         GLint texelUniform;
         GLint gradeOnUniform;
         GLint gradeUniform;
+        // Round 9's cut hold: the relief's own uniforms for it, the pass that
+        // keeps each vertex's cut flag with hysteresis in one of two textures
+        // a texel a vertex, which one was written last, the grid they are
+        // for, and whether the next pass takes the plain test
+        GLint holdUniform;
+        GLint gridUniform;
+        GLuint cutProgram;
+        GLint cutCellUniform;
+        GLint cutGridUniform;
+        GLint cutGammaUniform;
+        GLint cutCutUniform;
+        GLint cutHoldUniform;
+        GLint cutSeedUniform;
+        GLuint cutTex[2];
+        GLuint cutFbo;
+        int cutW;
+        int cutH;
+        int cutPing;
+        int cutSeed;
         GLuint flatProgram;
         GLint flatColourUniform;
         GLint flatViewProjUniform;
@@ -1844,6 +1897,35 @@ typedef struct {
     int kb2RepeatKey;
     int64_t kb2RepeatNs;
     int kb2PendingKey;
+    // Round 9: where the settings panel and the stats hang (xr_panelplace.h),
+    // the keyboard's way, which of them changed for Java to store (bits of
+    // PANEL_), and a grab of either: 1 moving it with the grip, 2 resizing it
+    // by its corner handle, 0 none. The stats' quad as it hangs this frame,
+    // and which of the two panels' handle and pin the ray is near.
+    PanelPlace panelPlace[PANEL_COUNT];
+    int panelPlaceDirty;
+    int panelGrab;
+    int panelGrabWhich;
+    int panelGrabHand;
+    int panelGrabByTrigger;
+    XrPosef panelGrabAim;
+    XrPosef panelGrabPose;
+    float panelGrabW, panelGrabH;
+    XrPosef statsPose;
+    float statsW, statsH;
+    int statsShown;
+    // PANEL_PART_ under the ray on each panel, the handle and pin drawn for
+    // the one with any
+    int panelHot[PANEL_COUNT];
+    // Round 9's hover help: the row the ray is on (IN_HELP's value) since
+    // when, what Java drew last onto the help sheet, and its swapchain
+    int helpHover;
+    int64_t helpSinceNs;
+    int helpDrawn;
+    int helpReady;
+    XrSwapchain helpSwapchain;
+    uint32_t helpImageCount;
+    XrSwapchainImageOpenGLESKHR* helpImages;
     int beam2Visible;
     XrVector3f beam2Start;
     XrVector3f beam2End;
@@ -2072,6 +2154,18 @@ int tuneGet(XrCtx* ctx, int id);
 void tuneSet(XrCtx* ctx, int id, int units);
 void tuneSetAll(XrCtx* ctx, const int* units);
 void tuneAb(XrCtx* ctx, float* out);
+// Round 9's resets: a Diorama tab page (TUNE_PAGE_PRESETS for all of
+// them), the Display tab's stored rows, the room showing's rows
+void tuneResetPage(XrCtx* ctx, int page);
+void displayReset(XrCtx* ctx);
+void roomReset(XrCtx* ctx);
+// Round 9: the settings panel's and the stats' size and pose as they hang
+// now, from their placement (xr_panelplace.h)
+float cogDefaultWidth(XrCtx* ctx);
+XrPosef cogPlacedPose(XrCtx* ctx, float* outWidth, float* outHeight);
+float statsDefaultUnit(XrCtx* ctx);
+XrPosef statsPlacedPose(XrCtx* ctx, float* outWidth, float* outHeight);
+void panelStore(XrCtx* ctx, int panel);
 
 // xr_input.c: actions, hands, the ray and the per frame input pass
 int initXrInput(XrCtx* ctx);

@@ -135,6 +135,70 @@ public class StreamSettings extends Activity {
     }
 
     public static class SettingsFragment extends PreferenceFragment {
+        // Round 9: the adb commands the owner runs from the PC, shown to read
+        // and copy. A block's Copy puts just it on the clipboard.
+        private void showAdbCommands() {
+            final android.app.Activity activity = getActivity();
+            final String pkg = activity.getPackageName();
+            android.widget.LinearLayout list = new android.widget.LinearLayout(activity);
+            list.setOrientation(android.widget.LinearLayout.VERTICAL);
+            int pad = (int)(16 * getResources().getDisplayMetrics().density);
+            list.setPadding(pad, pad / 2, pad, 0);
+            android.widget.TextView note = new android.widget.TextView(activity);
+            note.setText(R.string.debug_adb_note);
+            list.addView(note);
+            for (final com.limelight.capture.DebugCommands.Block b
+                    : com.limelight.capture.DebugCommands.blocks(pkg)) {
+                android.widget.TextView title = new android.widget.TextView(activity);
+                title.setText(b.title);
+                title.setPadding(0, pad, 0, pad / 4);
+                title.setTypeface(null, android.graphics.Typeface.BOLD);
+                list.addView(title);
+                android.widget.TextView body = new android.widget.TextView(activity);
+                StringBuilder sb = new StringBuilder();
+                for (String c : b.commands) {
+                    sb.append(c).append('\n');
+                }
+                body.setText(sb.toString().trim());
+                body.setTypeface(android.graphics.Typeface.MONOSPACE);
+                body.setTextIsSelectable(true);
+                list.addView(body);
+                android.widget.Button copy = new android.widget.Button(activity);
+                copy.setText(R.string.debug_adb_copy);
+                copy.setOnClickListener(new android.view.View.OnClickListener() {
+                    @Override
+                    public void onClick(android.view.View v) {
+                        copyText(com.limelight.capture.DebugCommands.text(b));
+                    }
+                });
+                list.addView(copy);
+            }
+            android.widget.ScrollView scroll = new android.widget.ScrollView(activity);
+            scroll.addView(list);
+            new android.app.AlertDialog.Builder(activity)
+                    .setTitle(R.string.title_debug_adb)
+                    .setView(scroll)
+                    .setPositiveButton(R.string.debug_adb_copy_all,
+                            new android.content.DialogInterface.OnClickListener() {
+                                @Override
+                                public void onClick(android.content.DialogInterface d, int w) {
+                                    copyText(com.limelight.capture.DebugCommands.all(pkg));
+                                }
+                            })
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show();
+        }
+
+        private void copyText(String text) {
+            android.content.ClipboardManager clip = (android.content.ClipboardManager)
+                    getActivity().getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+            if (clip != null) {
+                clip.setPrimaryClip(android.content.ClipData.newPlainText("adb", text));
+                android.widget.Toast.makeText(getActivity(), R.string.debug_adb_copied,
+                        android.widget.Toast.LENGTH_SHORT).show();
+            }
+        }
+
         private int nativeResolutionStartIndex = Integer.MAX_VALUE;
         private boolean nativeFramerateShown = false;
 
@@ -408,6 +472,17 @@ public class StreamSettings extends Activity {
                     ? getString(R.string.about_version_no_commit, BuildConfig.VERSION_NAME)
                     : getString(R.string.about_version, BuildConfig.VERSION_NAME,
                             BuildConfig.GIT_HASH));
+
+            // Round 9: the Debug page's adb commands, each block with its own
+            // Copy and Copy all for the lot
+            findPreference("pref_debug_adb").setOnPreferenceClickListener(
+                    new Preference.OnPreferenceClickListener() {
+                        @Override
+                        public boolean onPreferenceClick(Preference preference) {
+                            showAdbCommands();
+                            return true;
+                        }
+                    });
 
             findPreference("pref_bug_report").setOnPreferenceClickListener(
                     new Preference.OnPreferenceClickListener() {

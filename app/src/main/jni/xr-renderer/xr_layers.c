@@ -114,6 +114,11 @@ typedef struct {
     XrCompositionLayerQuad kbMark2;
     XrCompositionLayerQuad kbHandle;
     XrCompositionLayerQuad kbPin;
+    // Round 9: the settings panel's or the stats' corner handle and pin,
+    // for whichever the ray is on, and the help sheet beside the panel
+    XrCompositionLayerQuad panelHandle;
+    XrCompositionLayerQuad panelPin;
+    XrCompositionLayerQuad help;
     XrCompositionLayerQuad beam;
     XrCompositionLayerQuad dot;
     XrCompositionLayerQuad beam2;
@@ -536,36 +541,85 @@ static void addVideoLayers(XrCtx* ctx, const FrameView* view, FrameLayers* layer
     }
 }
 
-// The stats overlay in the corner of the picture
+// The stats overlay. Round 9: a panel of its own beside the picture (left
+// of it, top aligned, turned a little to the seat) rather than over its
+// corner, placed and sized the keyboard's way (xr_panelplace.h); both eyes,
+// so it reads at its own depth with no disparity. Visibility is the gate
+// rather than the content: switching them off leaves the last text sitting
+// in the swapchain, since nothing comes along to overwrite it.
 static void addOverlayLayer(XrCtx* ctx, const FrameView* view, FrameLayers* layers) {
-    // Stats sit in the top left corner of the screen, same space and
-    // distance, both eyes, so they read at screen depth with no disparity.
-    // Visibility is the gate rather than the content: switching them off
-    // leaves the last text sitting in the swapchain, since nothing comes
-    // along to overwrite it.
     if (ctx->overlayHasContent && ctx->overlayVisible
             && ctx->overlaySwapchain != XR_NULL_HANDLE) {
         // Sized by what the lines take, a texture pixel the size it always
-        // was, so a longer line or more of them grow the panel
+        // was (times the scale a corner drag left), so a longer line or more
+        // of them grow the panel
         int usedW = ctx->overlayUsedW > 0 ? ctx->overlayUsedW : OVERLAY_WIDTH;
         int usedH = ctx->overlayUsedH > 0 ? ctx->overlayUsedH : OVERLAY_HEIGHT;
-        float pixel = view->screenWidth * OVERLAY_SCREEN_SHARE / (float)OVERLAY_REF_WIDTH;
-        float overlayW = usedW * pixel;
-        float overlayH = usedH * pixel;
-        float margin = view->screenWidth * 0.02f;
-
-        // Pinned to the top left of the screen in the screen's own frame,
-        // so it follows wherever the screen has been moved to
-        Vec3 statsLocal = { -view->screenWidth * 0.5f + overlayW * 0.5f + margin,
-                            view->screenHeight * 0.5f - overlayH * 0.5f - margin,
-                            // A little in front so the two never z fight
-                            0.01f };
+        if (!(ctx->panelGrab != 0 && ctx->panelGrabWhich == PANEL_STATS)) {
+            ctx->statsPose = statsPlacedPose(ctx, &ctx->statsW, &ctx->statsH);
+        }
         quadLayerRect(&layers->overlay, layers->settingsChain,
                       XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT, ctx->overlaySwapchain,
                       0, (OVERLAY_HEIGHT - usedH) / 2, usedW, usedH, view->space,
-                      poseOffset(view->screenPose, statsLocal), overlayW, overlayH);
+                      ctx->statsPose, ctx->statsW, ctx->statsH);
         pushLayer(ctx, layers, &layers->overlay);
     }
+}
+
+// Round 9: the corner handle and the pin of the settings panel or the stats,
+// whichever the ray is on or a grab holds, drawn the way the keyboard's are
+static void addPanelHandleLayers(XrCtx* ctx, const FrameView* view, FrameLayers* layers) {
+    int which = ctx->panelGrab != 0 ? ctx->panelGrabWhich
+            : ctx->panelHot[PANEL_COG] != PANEL_PART_NONE && ctx->cogOpen ? PANEL_COG
+            : ctx->panelHot[PANEL_STATS] != PANEL_PART_NONE && ctx->statsShown ? PANEL_STATS
+            : -1;
+    if (which < 0) {
+        return;
+    }
+    XrPosef pose = which == PANEL_COG ? ctx->cogPose : ctx->statsPose;
+    float w = which == PANEL_COG ? ctx->cogW : ctx->statsW;
+    float h = which == PANEL_COG ? ctx->cogH : ctx->statsH;
+    int part = ctx->panelHot[which];
+    float side = kbHandleSide(h);
+    if (ctx->handleArtReady) {
+        Vec3 local = kbHandleLocal(w, h);
+        float grow = part == PANEL_PART_HANDLE || ctx->panelGrab == 2 ? 1.25f : 1.0f;
+        quadLayer(&layers->panelHandle, NULL, XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT,
+                  ctx->cornerSwapchain, CORNER_TEX_W, CORNER_TEX_H, view->space,
+                  poseOffset(pose, local), side * grow, side * grow);
+        XrQuaternionf half = { 0.0f, 0.0f, 1.0f, 0.0f };
+        layers->panelHandle.pose.orientation = quatNorm(quatMul(pose.orientation, half));
+        pushLayer(ctx, layers, &layers->panelHandle);
+    }
+    if (ctx->outlineReady) {
+        Vec3 local = kbHandleLocal(w, h);
+        local.x = -local.x;
+        float size = side * (ctx->panelPlace[which].mode == KB_PLACE_FREE ? 0.9f : 0.6f)
+                * (part == PANEL_PART_PIN ? 1.25f : 1.0f);
+        quadLayer(&layers->panelPin, NULL, XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT,
+                  ctx->outlineSwapchain, OUTLINE_TEX, OUTLINE_TEX, view->space,
+                  poseOffset(pose, local), size, size);
+        pushLayer(ctx, layers, &layers->panelPin);
+    }
+}
+
+// Round 9: the help sheet, past the settings panel's right edge, top aligned
+// with it, once Java has drawn the row the ray has stayed on
+static void addHelpLayer(XrCtx* ctx, const FrameView* view, FrameLayers* layers) {
+    float level = ctx->panelFades[FADE_COG].level;
+    if (!ctx->cogOpen || level <= 0.0f || !ctx->helpReady || ctx->helpHover < 0
+            || ctx->helpDrawn != ctx->helpHover
+            || nowNs() - ctx->helpSinceNs < HELP_DWELL_NS) {
+        return;
+    }
+    float w = ctx->cogW * HELP_WIDTH_FRAC;
+    float h = w * (float)HELP_TEX_H / (float)HELP_TEX_W;
+    Vec3 local = { ctx->cogW * 0.5f + ctx->cogW * 0.03f + w * 0.5f,
+                   ctx->cogH * 0.5f - h * 0.5f, 0.01f };
+    quadLayer(&layers->help, fadeNext(ctx, layers, FADE_COG, 1, level),
+              XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT, ctx->helpSwapchain,
+              HELP_TEX_W, HELP_TEX_H, view->space, poseOffset(ctx->cogPose, local), w, h);
+    pushLayer(ctx, layers, &layers->help);
 }
 
 // The move bar or the resize corner, whichever the ray is over
@@ -1066,7 +1120,7 @@ static void addCogLayers(XrCtx* ctx, const FrameView* view, FrameLayers* layers)
                 float stripW = (float)COG_TUNE_TEX_W / (float)COG_TEX_W;
                 float stripH = (float)COG_TUNE_TEX_H / (float)COG_TEX_H;
                 Vec3 local;
-                local.x = (COG_READOUT_L + stripW * 0.5f - 0.5f) * ctx->cogW;
+                local.x = (COG_TUNE_L + stripW * 0.5f - 0.5f) * ctx->cogW;
                 local.y = (0.5f - (COG_READOUT_T + stripH * 0.5f)) * ctx->cogH;
                 local.z = 0.003f;
                 quadLayer(&layers->cogReadout, fadeNext(ctx, layers, FADE_COG, 1, level),
@@ -1388,8 +1442,9 @@ static void stepPanelFades(XrCtx* ctx, int64_t now) {
     int shown[FADE_PANELS];
     shown[FADE_COG] = ctx->cogOpen;
     shown[FADE_PICKER] = ctx->pickerOpen;
-    // Up under the report sheet, which is what it types into
-    shown[FADE_KB] = ctx->kbOpen && (!modal || ctx->reportOpen);
+    // Up under the report sheet, which is what it types into, and round 9:
+    // beside the settings panel, the two used together
+    shown[FADE_KB] = ctx->kbOpen && (!modal || ctx->reportOpen || ctx->cogOpen);
     shown[FADE_EXIT] = ctx->exitConfirmOpen;
     shown[FADE_REPORT] = ctx->reportOpen;
     shown[FADE_HINT] = ctx->hintOpen;
@@ -1700,7 +1755,9 @@ Java_com_limelight_binding_video_XrRenderer_nativeEndFrame(JNIEnv* env, jobject 
     stepPanelFades(ctx, frameNs);
     stepSplash(ctx, frameNs);
     int splashUp = ctx->splash.phase == SPLASH_UP;
-    view.barArea = !ctx->pickerOpen && !ctx->cogOpen && !ctx->kbOpen
+    // Round 9: the keyboard no longer takes the bar away, so the cog button
+    // (and the keyboard's own, which puts it away) stay in reach with it up
+    view.barArea = !ctx->pickerOpen && !ctx->cogOpen
             && !ctx->exitConfirmOpen && !ctx->reportOpen && !ctx->hintOpen && !ctx->kofiOpen
             && !ctx->panelFadingOut
             && (ctx->hoverKind == HOVER_BAR || ctx->hoverKind == HOVER_ENVBUTTON
@@ -1761,6 +1818,8 @@ Java_com_limelight_binding_video_XrRenderer_nativeEndFrame(JNIEnv* env, jobject 
         addExitPromptLayer(ctx, &view, &layers);
         addPickerLayers(ctx, &view, &layers);
         addCogLayers(ctx, &view, &layers);
+        addHelpLayer(ctx, &view, &layers);
+        addPanelHandleLayers(ctx, &view, &layers);
         addReportLayer(ctx, &view, &layers);
         addHandHintLayers(ctx, &view, &layers);
         addKofiLayers(ctx, &view, &layers);
@@ -1794,6 +1853,14 @@ Java_com_limelight_binding_video_XrRenderer_nativeEndFrame(JNIEnv* env, jobject 
     if (layers.count > (uint32_t)ctx->maxLayerCount) {
         dropLayer(&layers, &layers.kbPin);
     }
+    // Round 9: the panels' pin and handle go the keyboard's way: the corner
+    // still resizes and the pin still switches where they are not drawn
+    if (layers.count > (uint32_t)ctx->maxLayerCount) {
+        dropLayer(&layers, &layers.panelPin);
+    }
+    if (layers.count > (uint32_t)ctx->maxLayerCount) {
+        dropLayer(&layers, &layers.panelHandle);
+    }
     if (layers.count > (uint32_t)ctx->maxLayerCount) {
         dropLayer(&layers, &layers.beam2);
     }
@@ -1818,6 +1885,22 @@ Java_com_limelight_binding_video_XrRenderer_nativeEndFrame(JNIEnv* env, jobject 
     }
     if (layers.count > (uint32_t)ctx->maxLayerCount) {
         dropLayer(&layers, &layers.cogClock);
+    }
+    // Round 9: the keyboard can stay up with the settings panel and the help
+    // sheet beside it, which the head locked Screen tab at its fullest has
+    // no room for: then the second hand's key ring, the help, the glow, the
+    // key ring and the stats, and as the last resort the thumbs from the
+    // bottom row up, so a frame is never refused whole
+    const void* LAST[] = {
+        &layers.help, &layers.glow, &layers.glowCylinder, &layers.kbMark, &layers.overlay
+    };
+    for (size_t i = 0; i < sizeof(LAST) / sizeof(LAST[0])
+            && layers.count > (uint32_t)ctx->maxLayerCount; i++) {
+        dropLayer(&layers, LAST[i]);
+    }
+    for (int t = (int)(sizeof(layers.cogThumb) / sizeof(layers.cogThumb[0])) - 1;
+         t >= 0 && layers.count > (uint32_t)ctx->maxLayerCount; t--) {
+        dropLayer(&layers, &layers.cogThumb[t]);
     }
 
     // Said once and only once, since a frame that crowds the limit is usually

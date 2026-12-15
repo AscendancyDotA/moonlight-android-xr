@@ -208,6 +208,19 @@
             android:title="@string/title_vr_diorama_box"
             android:summary="@string/summary_vr_diorama_box"
             android:defaultValue="false" />
+        <ListPreference
+            android:key="list_vr_eye_res"
+            android:title="@string/title_vr_eye_res"
+            android:summary="@string/summary_vr_eye_res"
+            android:entries="@array/vr_eye_res_names"
+            android:entryValues="@array/vr_eye_res_values"
+            android:defaultValue="default" />
+        <EditTextPreference
+            android:key="edit_vr_eye_res"
+            android:title="@string/title_vr_eye_res_custom"
+            android:summary="@string/summary_vr_eye_res_custom"
+            android:maxLength="8"
+            android:defaultValue="" />
         <EditTextPreference
             android:key="edit_vr_model_cache"
             android:title="@string/title_vr_model_cache"
@@ -634,6 +647,13 @@
             android:summary="@string/summary_privacy_policy"
             url="https://moonlight-stream.org/privacy.html"/>
     </PreferenceCategory-->
+    <PreferenceCategory android:title="@string/category_debug"
+        android:key="category_debug">
+        <Preference
+            android:key="pref_debug_adb"
+            android:title="@string/title_debug_adb"
+            android:summary="@string/summary_debug_adb" />
+    </PreferenceCategory>
     <PreferenceCategory android:title="@string/category_about"
         android:key="category_about">
         <Preference

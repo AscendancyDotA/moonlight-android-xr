@@ -22,7 +22,7 @@
 #define DIORAMA_FAR_M 100.0f
 // The largest the swapchain gets per eye, and how much past the display's own
 // pixels a tight view may be drawn at
-#define DIORAMA_EYE_MAX 2048
+#define DIORAMA_EYE_MAX 4096
 #define DIORAMA_MAX_SUPER 2.0f
 // The tight view's margin each side, a share of the object's span
 #define DIORAMA_FOV_MARGIN 0.03f
@@ -91,6 +91,68 @@ static void growDioramaTarget(XrCtx* ctx) {
           ctx->dio.set.density * 100.0f);
 }
 
+// Round 9's cut hold: the flag of every grid vertex worked out again with
+// hysteresis against the one the last frame left, into the other of two
+// textures a texel a vertex. The depth map in force is on unit 1. Returns
+// whether the relief should read its edges from it (bound on unit 3).
+static int runCutHold(XrCtx* ctx, const DioramaSettings* s, float gamma, float hold) {
+    if (!(hold > 0.0f) || !(s->cut > 0.0f) || ctx->dio.cutProgram == 0) {
+        ctx->dio.cutSeed = 1;
+        return 0;
+    }
+    int cols = ctx->dio.cols, rows = ctx->dio.rows;
+    if (cols < 2 || rows < 2) {
+        return 0;
+    }
+    if (ctx->dio.cutW != cols || ctx->dio.cutH != rows) {
+        if (ctx->dio.cutTex[0] == 0) {
+            glGenTextures(2, ctx->dio.cutTex);
+            glGenFramebuffers(1, &ctx->dio.cutFbo);
+        }
+        for (int i = 0; i < 2; i++) {
+            glBindTexture(GL_TEXTURE_2D, ctx->dio.cutTex[i]);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, cols, rows, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                         NULL);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        }
+        ctx->dio.cutW = cols;
+        ctx->dio.cutH = rows;
+        ctx->dio.cutSeed = 1;
+        LOGEV("diorama cut hold: %dx%d flags, hold %.0f%%", cols, rows, hold * 100.0f);
+    }
+    int read = ctx->dio.cutPing;
+    int write = 1 - read;
+    glBindFramebuffer(GL_FRAMEBUFFER, ctx->dio.cutFbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+                           ctx->dio.cutTex[write], 0);
+    glViewport(0, 0, cols, rows);
+    glDisable(GL_DEPTH_TEST);
+    glUseProgram(ctx->dio.cutProgram);
+    glActiveTexture(GL_TEXTURE3);
+    glBindTexture(GL_TEXTURE_2D, ctx->dio.cutTex[read]);
+    glUniform2f(ctx->dio.cutCellUniform, 1.0f / (float)(cols - 1), 1.0f / (float)(rows - 1));
+    glUniform2f(ctx->dio.cutGridUniform, (float)cols, (float)rows);
+    glUniform1f(ctx->dio.cutGammaUniform, gamma);
+    glUniform1f(ctx->dio.cutCutUniform, s->cut);
+    glUniform1f(ctx->dio.cutHoldUniform, hold);
+    glUniform1f(ctx->dio.cutSeedUniform, ctx->dio.cutSeed ? 1.0f : 0.0f);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 16, VERTEX_DATA);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 16, VERTEX_DATA + 2);
+    glEnableVertexAttribArray(1);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glDisableVertexAttribArray(1);
+    // What the relief reads, on the unit its vertex shader samples
+    glBindTexture(GL_TEXTURE_2D, ctx->dio.cutTex[write]);
+    glActiveTexture(GL_TEXTURE0);
+    ctx->dio.cutPing = write;
+    ctx->dio.cutSeed = 0;
+    return 1;
+}
+
 int dioramaWanted(XrCtx* ctx) {
     return ctx->dio.set.on && !ctx->dio.passFailed && ctx->stereoMode == DEPTH_MODE_MODEL
             && ctx->stereoLive && !ctx->stereoWaiting
@@ -154,9 +216,30 @@ static int initDioramaPass(XrCtx* ctx) {
     ctx->dio.texelUniform = glGetUniformLocation(program, "u_texel");
     ctx->dio.gradeOnUniform = glGetUniformLocation(program, "u_gradeOn");
     ctx->dio.gradeUniform = glGetUniformLocation(program, "u_grade");
+    ctx->dio.holdUniform = glGetUniformLocation(program, "u_hold");
+    ctx->dio.gridUniform = glGetUniformLocation(program, "u_grid");
     glUseProgram(program);
     glUniform1i(glGetUniformLocation(program, "u_texture"), 0);
     glUniform1i(glGetUniformLocation(program, "u_depth"), 1);
+    glUniform1i(glGetUniformLocation(program, "u_cutMask"), 3);
+    glUniform1f(ctx->dio.holdUniform, 0.0f);
+    // The cut hold's pass; without it the relief tests its edges as round 8
+    GLuint cut = 0;
+    if (linkProgram(&cut, DIORAMA_CUT_FRAGMENT_SRC, "diorama cut hold")) {
+        ctx->dio.cutProgram = cut;
+        ctx->dio.cutCellUniform = glGetUniformLocation(cut, "u_cell");
+        ctx->dio.cutGridUniform = glGetUniformLocation(cut, "u_grid");
+        ctx->dio.cutGammaUniform = glGetUniformLocation(cut, "u_gamma");
+        ctx->dio.cutCutUniform = glGetUniformLocation(cut, "u_cut");
+        ctx->dio.cutHoldUniform = glGetUniformLocation(cut, "u_hold");
+        ctx->dio.cutSeedUniform = glGetUniformLocation(cut, "u_seed");
+        glUseProgram(cut);
+        glUniform1i(glGetUniformLocation(cut, "u_depth"), 1);
+        glUniform1i(glGetUniformLocation(cut, "u_prev"), 3);
+    }
+    else {
+        LOGEV("diorama: the cut hold's shader would not build, edges are tested as before");
+    }
     ctx->dio.flatProgram = flat;
     ctx->dio.flatViewProjUniform = glGetUniformLocation(flat, "u_viewproj");
     ctx->dio.flatModelUniform = glGetUniformLocation(flat, "u_model");
@@ -362,7 +445,10 @@ void renderDiorama(XrCtx* ctx, const float* texMatrix, XrSpace space, XrPosef po
         if (tight) {
             float objTanW = (tanf(fov.angleRight) - tanf(fov.angleLeft))
                     / (1.0f + 2.0f * DIORAMA_FOV_MARGIN);
-            int display = ctx->recommendedEyeWidth > 0 ? ctx->recommendedEyeWidth : legacyW;
+            // Round 9: the eye size asked for, which the diorama's cap of twice
+            // the display's density reads as the display
+            int display = ctx->eyeTargetW > 0 ? ctx->eyeTargetW
+                    : ctx->recommendedEyeWidth > 0 ? ctx->recommendedEyeWidth : legacyW;
             dioramaRenderSize(fov, view, display, objTanW, ctx->videoWidth, s->density,
                               DIORAMA_MAX_SUPER, ctx->dio.eyeW, ctx->dio.eyeH, &rw, &rh);
         }
@@ -413,6 +499,13 @@ void renderDiorama(XrCtx* ctx, const float* texMatrix, XrSpace space, XrPosef po
     glActiveTexture(GL_TEXTURE0);
 
     float gamma = dioramaGamma(s->curve);
+    // Round 9: the cut flags with their hysteresis, before the eyes, then the
+    // eyes' framebuffer back
+    int held = runCutHold(ctx, s, gamma, (float)ctx->tune[TUNE_CUT_HOLD] / 100.0f);
+    if (held) {
+        glBindFramebuffer(GL_FRAMEBUFFER, ctx->dio.fbo);
+        glEnable(GL_DEPTH_TEST);
+    }
     float lines[72];
     dioramaBoxLines(s->relief, s->plane, lines);
     // The backdrop on the far plane, which moves back with the farthest depth
@@ -446,6 +539,8 @@ void renderDiorama(XrCtx* ctx, const float* texMatrix, XrSpace space, XrPosef po
         glUniform1f(ctx->dio.planeUniform, s->plane);
         glUniform1f(ctx->dio.sharpenUniform, s->sharpen);
         glUniform2f(ctx->dio.texelUniform, texelX, texelY);
+        glUniform1f(ctx->dio.holdUniform, held ? 1.0f : 0.0f);
+        glUniform2f(ctx->dio.gridUniform, (float)ctx->dio.cols, (float)ctx->dio.rows);
         setGradeUniforms(ctx, ctx->dio.gradeOnUniform, ctx->dio.gradeUniform, ctx->gradeOn);
         glBindBuffer(GL_ARRAY_BUFFER, ctx->dio.uvBuffer);
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ctx->dio.indexBuffer);
@@ -519,7 +614,7 @@ Java_com_limelight_binding_video_XrRenderer_nativeGetDioramaLine(JNIEnv* env, jo
         return NULL;
     }
     // Round 8: the range mode's line ahead of the view's own
-    char range[256] = "";
+    char range[512] = "";
     if (ctx->rangeOutValid) {
         RangeParams rp;
         rangeParamsFromTune(ctx->tune, (float)ctx->rangeTauMs / 1000.0f, &rp);
@@ -531,6 +626,20 @@ Java_com_limelight_binding_video_XrRenderer_nativeGetDioramaLine(JNIEnv* env, jo
         size_t n = strlen(range);
         snprintf(range + n, sizeof(range) - n, ", %.1f ms\n", ctx->rangeMs);
     }
+    // Round 9: the Steady page's line, both views
+    {
+        size_t n = strlen(range);
+        snprintf(range + n, sizeof(range) - n,
+                 "Steady: filter %d%% (%.1f ms, %.0f%% passed on colour), cut hold %d%%, "
+                 "ramp %d%% (now %.0f%%, maps %.0f ms apart), range lock %d%%; eye buffers "
+                 "%dx%d (recommended %dx%d)\n",
+                 ctx->tune[TUNE_STEADY], ctx->steadyMs, ctx->steadyPassShare * 100.0f,
+                 ctx->tune[TUNE_CUT_HOLD],
+                 ctx->dio.set.on ? ctx->tune[TUNE_MESH_RAMP] : ctx->tune[TUNE_SCREEN_RAMP],
+                 ctx->depthRampT * 100.0f, ctx->depthPeriodS * 1000.0f, ctx->tune[TUNE_RANGE_LOCK],
+                 ctx->eyeTargetW, ctx->eyeTargetH, ctx->recommendedEyeWidth,
+                 ctx->recommendedEyeHeight);
+    }
     if (!ctx->dio.set.on) {
         // The screen view: only the Diorama tab's depth filters, which run
         // for it too
@@ -540,7 +649,7 @@ Java_com_limelight_binding_video_XrRenderer_nativeGetDioramaLine(JNIEnv* env, jo
                  "still", ctx->depthFilterMs,
                  ctx->depthStill.frozen ? "frozen (still picture)" : "live",
                  ctx->depthMovingShare * 100.0f, ctx->depthFrozenMaps);
-        char both[480];
+        char both[760];
         snprintf(both, sizeof(both), "%s%s", range, depth);
         return (*env)->NewStringUTF(env, both);
     }
@@ -565,7 +674,7 @@ Java_com_limelight_binding_video_XrRenderer_nativeGetDioramaLine(JNIEnv* env, jo
                  ctx->dio.eyeH, s->relief * 100.0f, s->plane * 100.0f, ctx->depthFilterMs,
                  ctx->depthStill.frozen ? "depth frozen (still picture)" : "depth live");
     }
-    char both[600];
+    char both[880];
     snprintf(both, sizeof(both), "%s%s", range, line);
     return (*env)->NewStringUTF(env, both);
 }

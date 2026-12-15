@@ -484,6 +484,13 @@ static int initXrInstance(XrCtx* ctx) {
             LOGI("recommended render size %dx%d per eye (max %dx%d), %u views",
                  ctx->recommendedEyeWidth, ctx->recommendedEyeHeight,
                  ctx->maxEyeWidth, ctx->maxEyeHeight, configViewCount);
+            eyeSizeFor(ctx->eyeResMode, ctx->eyeResValue, ctx->recommendedEyeWidth,
+                       ctx->recommendedEyeHeight, ctx->maxEyeWidth, ctx->maxEyeHeight,
+                       ctx->panelEyeW, ctx->panelEyeH, &ctx->eyeTargetW, &ctx->eyeTargetH);
+            LOGEV("eye buffers: %dx%d per eye (setting %d/%d, panel %dx%d, recommended %dx%d, "
+                  "max %dx%d)", ctx->eyeTargetW, ctx->eyeTargetH, ctx->eyeResMode,
+                  ctx->eyeResValue, ctx->panelEyeW, ctx->panelEyeH, ctx->recommendedEyeWidth,
+                  ctx->recommendedEyeHeight, ctx->maxEyeWidth, ctx->maxEyeHeight);
         }
         free(configViews);
     }
@@ -856,6 +863,7 @@ static void destroyCtx(JNIEnv* env, XrCtx* ctx) {
     destroyArtSwapchain(ctx, &ctx->cogThumbSwapchain, &ctx->cogThumbImages);
     destroyArtSwapchain(ctx, &ctx->cogReadoutSwapchain, &ctx->cogReadoutImages);
     destroyArtSwapchain(ctx, &ctx->cogTuneSwapchain, &ctx->cogTuneImages);
+    destroyArtSwapchain(ctx, &ctx->helpSwapchain, &ctx->helpImages);
     destroyArtSwapchain(ctx, &ctx->cogMarksSwapchain, &ctx->cogMarksImages);
     destroyArtSwapchain(ctx, &ctx->cogClockSwapchain, &ctx->cogClockImages);
     destroyArtSwapchain(ctx, &ctx->kbPanelSwapchain, &ctx->kbPanelImages);

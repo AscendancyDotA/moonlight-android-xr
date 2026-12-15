@@ -410,7 +410,7 @@ static void testTune(void) {
     CHECK(tuneUnitsAt(TUNE_CURVE, 0.5f) == 0);
     CHECK(tuneUnitsAt(TUNE_GRID, 1.0f) == 1024);
     // Pages
-    CHECK(tunePageRows(0) + tunePageRows(1) + tunePageRows(2) == TUNE_COUNT);
+    CHECK(tunePageRows(0) + tunePageRows(1) + tunePageRows(2) + tunePageRows(3) == TUNE_COUNT);
     CHECK(tunePageRows(0) <= TUNE_PAGE_ROWS && tunePageRows(1) <= TUNE_PAGE_ROWS
           && tunePageRows(2) <= TUNE_PAGE_ROWS);
     CHECK(tuneIdAt(0, 0) == TUNE_VIEW && tuneIdAt(1, 0) == TUNE_TEMPORAL);

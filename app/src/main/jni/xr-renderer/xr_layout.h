@@ -39,6 +39,11 @@
 // other bottom corner, which switches it between on the picture and free
 #define HOVER_KBHANDLE  20
 #define HOVER_KBPIN     21
+// Round 9: the stats panel, its corner handle and its pin, the keyboard's
+// way; the settings panel's own handle and pin are its panel's business
+#define HOVER_STATS     22
+#define HOVER_STATSHANDLE 23
+#define HOVER_STATSPIN  24
 // How far past each edge that reaches, as a fraction of the screen
 #define HALO_FRAC 0.5f
 
@@ -183,6 +188,17 @@ int lanePercent(int units, int min, int max);
 #define COG_FACE_DIO_DEPTH (COG_TAB_COUNT + 1)
 // Its third page, Depth range (round 8)
 #define COG_FACE_DIO_RANGE (COG_TAB_COUNT + 2)
+// Round 9: the Steady page and the Presets page
+#define COG_FACE_DIO_STEADY (COG_TAB_COUNT + 3)
+#define COG_FACE_DIO_PRESETS (COG_TAB_COUNT + 4)
+// Round 9: the eye size a setting (EYE_RES_, its value a percent or a width)
+// asks for, from the runtime's recommended and largest sizes and the
+// panel's (0 when unknown, which reads as the recommended), each side held
+// to 256 .. the largest, the height following the recommended shape where
+// only a width is given
+void eyeSizeFor(int mode, int value, int recW, int recH, int maxW, int maxH, int panelW,
+                int panelH, int* outW, int* outH);
+
 // Whether a face is either page of the Diorama tab, and which page
 int cogFaceIsDio(int face);
 int cogDioPage(int face);

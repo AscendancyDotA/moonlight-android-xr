@@ -263,7 +263,7 @@ static void testWindow(void) {
 }
 
 static void testLanes(void) {
-    CHECK(tunePageRows(2) == TUNE_COUNT - TUNE_PAGE2_FIRST);
+    CHECK(tunePageRows(2) == TUNE_PAGE3_FIRST - TUNE_PAGE2_FIRST);
     CHECK(tunePageRows(2) <= TUNE_PAGE_ROWS && tunePageRows(1) <= TUNE_PAGE_ROWS);
     CHECK(tuneIdAt(2, 0) == TUNE_RANGE_MODE && tuneIdAt(1, 0) == TUNE_TEMPORAL);
     CHECK(tuneIdAt(1, tunePageRows(1) - 1) == TUNE_MERGE);

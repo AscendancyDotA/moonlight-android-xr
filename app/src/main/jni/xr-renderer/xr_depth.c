@@ -122,6 +122,16 @@ int initDepthModel(XrCtx* ctx) {
     ctx->depthColSums = malloc((size_t)(w > h ? w : h) * sizeof(float));
     ctx->depthDilate = malloc(count * sizeof(float));
     ctx->depthGuidePrev = malloc(count * 4);
+    ctx->steadyX = malloc(count * sizeof(float));
+    ctx->steadyDx = malloc(count * sizeof(float));
+    ctx->steadyOut = malloc(count * sizeof(float));
+    ctx->steadyMask = malloc(count);
+    ctx->steadyTmp = malloc(count);
+    if (ctx->steadyX == NULL || ctx->steadyDx == NULL || ctx->steadyOut == NULL
+            || ctx->steadyMask == NULL || ctx->steadyTmp == NULL) {
+        LOGE("depth steady filter allocation failed");
+        return 0;
+    }
     if (!pairsOk || ctx->depthUploadBuf == NULL || ctx->depthNorm == NULL ||
             ctx->depthGuidePrev == NULL ||
             ctx->depthTau == NULL || ctx->depthLow == NULL ||
@@ -585,10 +595,49 @@ static const float* depthTauMap(XrCtx* ctx, int pair, int w, int h, int64_t now,
         ctx->depthTauValid = 0;
     }
     ctx->depthTauNs = now;
-    memcpy(ctx->depthGuidePrev, guide, (size_t)count * 4);
+    return result;
+}
+
+// This map's guide kept as the last one, for the next map's colour tests,
+// once every filter that compares the two has run
+static void keepGuide(XrCtx* ctx, int pair, int w, int h) {
+    memcpy(ctx->depthGuidePrev, ctx->guideRgba[pair], (size_t)w * h * 4);
     ctx->depthGuidePrevW = w;
     ctx->depthGuidePrevH = h;
-    return result;
+}
+
+// Round 9: the Steady filter (xr_steady.h) on the map the round 7 average
+// left, per texel with a cutoff that rises with the texel's own speed, so a
+// still picture holds still and a moving one is not trailed. Its speed and
+// dead band are in shares of the last map's range. Hands back what to draw.
+static const float* steadyMap(XrCtx* ctx, const float* raw, int pair, int w, int h, float dt,
+                              int reset) {
+    SteadyParams sp;
+    steadyParamsFromTune(ctx->tune, &sp);
+    if (!steadyOn(&sp)) {
+        ctx->steadyValid = 0;
+        ctx->steadyPassShare = 0.0f;
+        ctx->steadyMs = 0.0f;
+        return raw;
+    }
+    int64_t startNs = nowNs();
+    const int count = w * h;
+    float span = ctx->rangeOutValid ? ctx->rangeOut.hi - ctx->rangeOut.lo : 0.0f;
+    if (!(span > 0.0f) || !isfinite(span)) {
+        float lo, hi;
+        robustRange(raw, count, &lo, &hi);
+        span = hi - lo;
+    }
+    const unsigned char* prev = ctx->depthGuidePrevW == w && ctx->depthGuidePrevH == h
+            ? ctx->depthGuidePrev : NULL;
+    int seed = !ctx->steadyValid || reset;
+    int passed = steadyBlend(ctx->steadyX, ctx->steadyDx, ctx->steadyOut, raw,
+                             ctx->guideRgba[pair], prev, ctx->steadyMask, ctx->steadyTmp, w, h,
+                             dt, span, &sp, seed);
+    ctx->steadyValid = 1;
+    ctx->steadyPassShare = count > 0 ? (float)passed / (float)count : 0.0f;
+    ctx->steadyMs = (float)(nowNs() - startNs) / 1e6f;
+    return ctx->steadyOut;
 }
 
 // Normalizes a pair's model output to 0..1 and uploads it as the depth map the
@@ -646,7 +695,10 @@ Java_com_limelight_binding_video_XrRenderer_nativeUploadDepth(JNIEnv* env, jobje
     }
 
     int frozen = 0;
+    float tauDt = (float)(startNs - ctx->depthTauNs) / 1e9f;
     const float* raw = depthTauMap(ctx, pair, w, h, startNs, &frozen);
+    raw = steadyMap(ctx, raw, pair, w, h, tauDt, (resets & DEPTH_RESET_TEXEL) != 0);
+    keepGuide(ctx, pair, w, h);
     // A still picture keeps the map already up, which then cannot wobble
     int staged = atomic_load_explicit(&ctx->depthStagedIndex, memory_order_relaxed);
     if (frozen && ctx->depthPublished && ctx->depthSlotW[staged] == w
@@ -665,14 +717,21 @@ Java_com_limelight_binding_video_XrRenderer_nativeUploadDepth(JNIEnv* env, jobje
         float lo, hi;
         robustRange(raw, w * h, &lo, &hi);
         depthRangeStep(&ctx->depthRange, lo, hi, rangeDt, (float)ctx->rangeTauMs / 1000.0f);
-        const float rangeLo = ctx->depthRange.lo;
-        const float scale = depthRangeScale(&ctx->depthRange);
+        // Round 9's range lock on the ends, which round 7's range has as its
+        // only state; at 0 the path is round 7's bit for bit
+        DepthRange held = ctx->depthRange;
+        float oneShare = 1.0f;
+        steadyLockStep(&ctx->steadyLock, &held.lo, &held.hi, &oneShare,
+                       (float)ctx->tune[TUNE_RANGE_LOCK] / 100.0f, rangeDt,
+                       (resets & DEPTH_RESET_RANGE) != 0);
+        const float rangeLo = held.lo;
+        const float scale = depthRangeScale(&held);
         depthNormalize(raw, ctx->depthNorm, w, h, lo, rangeLo, scale);
         RangeOut legacy;
         memset(&legacy, 0, sizeof(legacy));
         legacy.mode = RANGE_MODE_NORMALIZED;
-        legacy.lo = ctx->depthRange.lo;
-        legacy.hi = ctx->depthRange.hi;
+        legacy.lo = held.lo;
+        legacy.hi = held.hi;
         legacy.span = legacy.hi - legacy.lo;
         legacy.relief = 1.0f;
         ctx->rangeOut = legacy;
@@ -686,6 +745,12 @@ Java_com_limelight_binding_video_XrRenderer_nativeUploadDepth(JNIEnv* env, jobje
         RangeOut out;
         rangeStep(&ctx->rangeState, &rp, raw, w * h, ctx->guideRgba[pair], w, h, rangeDt,
                   (resets & DEPTH_RESET_RANGE) != 0, &out);
+        // Round 9's range lock: the ends and the relief share held inside a
+        // band, taken at once past it and on a confirmed cut. Real size works
+        // its share out at draw time, so only its ends are held.
+        steadyLockStep(&ctx->steadyLock, &out.lo, &out.hi, &out.relief,
+                       (float)ctx->tune[TUNE_RANGE_LOCK] / 100.0f, rangeDt,
+                       (resets & DEPTH_RESET_RANGE) != 0);
         rangeApply(&out, &rp, raw, ctx->depthNorm, w, h);
         ctx->rangeOut = out;
         // Round 7's range starts afresh on a switch back

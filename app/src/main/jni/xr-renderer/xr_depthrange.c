@@ -35,6 +35,10 @@ void rangeParamsDefault(RangeParams* p) {
 }
 
 void rangeParamsFromTune(const int* tune, float tauS, RangeParams* p) {
+    // Every field, the outside fit's included: round 8 left those two as
+    // whatever the caller's stack held, and a stray positive pair replaced
+    // the network's shift
+    memset(p, 0, sizeof(*p));
     p->mode = tune[TUNE_RANGE_MODE];
     p->scaleKind = tune[TUNE_METRIC_SCALE];
     p->fgScale = (float)tune[TUNE_FG_SCALE] / 10.0f;

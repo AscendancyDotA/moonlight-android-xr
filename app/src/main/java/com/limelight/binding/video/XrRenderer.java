@@ -355,6 +355,10 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
     // loop when the frame says one has moved, and the values last drawn
     private XrPanels.Readout cogReadout;
     private XrPanels.TuneStrip cogTune;
+    // Round 9: the help sheet and the row it was last drawn for
+    private XrHelp.Sheet helpSheet;
+    private int helpDrawnId = -1;
+    private long clocksLoggedMs;
     private final int[] readoutDrawn = new int[READOUT_VALUES];
     private final int[] readoutWanted = new int[READOUT_VALUES];
     // The toast's sheet, drawn on the frame loop when a notice goes up, and
@@ -710,6 +714,9 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
     // The Diorama tab's values, TUNE_ order, at the start and whenever Java
     // moves one (the 3D tab's view steps)
     private native void nativeSetTune(long ctx, int[] values);
+    private native void nativeSetPanelPlace(long ctx, int panel, float[] place);
+    private native void nativeUploadHelp(long ctx, ByteBuffer sheet, int id);
+    private native void nativeSetEyeRes(long ctx, int mode, int value, int panelW, int panelH);
     // The Diorama tab's strip of values and thumbs, and the values it shows
     private native void nativeUploadCogTune(long ctx, ByteBuffer strip, int[] values);
     // The 3D switch's third face, the diorama
@@ -1982,6 +1989,24 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
             FileLog.event("keyboard placement saved, " + (KbPlacePrefs.isFree(place)
                     ? "free" : "on the picture"));
         }
+        // Round 9: the settings panel's and the stats' placement, the same way
+        int panelsDirty = (int)inputState[IN_PANEL_PLACE_DIRTY];
+        if (panelsDirty != 0 && prefsContext != null) {
+            SharedPreferences.Editor e = PreferenceManager.getDefaultSharedPreferences(prefsContext)
+                    .edit();
+            for (int p = 0; p < 2; p++) {
+                if ((panelsDirty & (1 << p)) == 0) {
+                    continue;
+                }
+                float[] place = Arrays.copyOfRange(inputState, IN_PANEL_PLACE + p * KB_PLACE_VALUES,
+                        IN_PANEL_PLACE + (p + 1) * KB_PLACE_VALUES);
+                e.putString(panelPlaceKey(p), KbPlacePrefs.format(place));
+                FileLog.event((p == 0 ? "settings panel" : "stats") + " placement saved, "
+                        + (KbPlacePrefs.isFree(place) ? "free" : "on the picture"));
+            }
+            e.apply();
+        }
+        updateHelp();
 
         int pick = (int)inputState[IN_PICKER_PICK];
         if (pick >= 0) {
@@ -2240,7 +2265,7 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
         if (!changed) {
             return;
         }
-        if (readoutWanted[0] >= READOUT_TUNE && readoutWanted[0] < READOUT_TUNE + TUNE_PAGES) {
+        if (readoutWanted[0] >= READOUT_TUNE && readoutWanted[0] < READOUT_TUNE + COG_DIO_PAGES) {
             nativeUploadCogTune(nativeCtx, cogTune.draw(readoutWanted), readoutWanted);
         }
         else {
@@ -2732,6 +2757,12 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
         else if (setting == SETTING_TUNE || setting == SETTING_TUNE_AB) {
             setTuneValue(value, setting == SETTING_TUNE_AB);
         }
+        else if (setting == SETTING_TUNE_PRESET) {
+            applyPreset(value);
+        }
+        else if (setting == SETTING_RESET_PAGE) {
+            resetPage(value, roomCell);
+        }
         else if (setting == SETTING_STEREO_BUTTON) {
             // Off, 3D or Dio from the bar: the view is stored, the switch
             // stays this session's
@@ -2840,6 +2871,161 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                 prefsContext).getString(KbPlacePrefs.PREF, null));
         if (place != null) {
             nativeSetKbPlace(nativeCtx, place);
+        }
+        // Round 9: the settings panel and the stats
+        for (int p = 0; p < 2; p++) {
+            float[] panel = KbPlacePrefs.parse(PreferenceManager.getDefaultSharedPreferences(
+                    prefsContext).getString(panelPlaceKey(p), null));
+            if (panel != null) {
+                nativeSetPanelPlace(nativeCtx, p, panel);
+            }
+        }
+        // Round 9: the eye buffers, Panel 1:1 by default on a Quest 3
+        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(prefsContext);
+        String custom = prefs.getString(EyeRes.PREF_CUSTOM, "");
+        EyeRes.Choice eye = EyeRes.parse(custom != null && !custom.trim().isEmpty() ? custom
+                : prefs.getString(EyeRes.PREF, null), android.os.Build.MODEL);
+        int[] panelSize = EyeRes.panelFor(android.os.Build.MODEL);
+        nativeSetEyeRes(nativeCtx, eye.mode, eye.value, panelSize[0], panelSize[1]);
+        FileLog.event("eye buffers: " + eye + ", panel of " + android.os.Build.MODEL + " "
+                + panelSize[0] + "x" + panelSize[1]);
+    }
+
+    /** Where a panel's placement is stored (PANEL_ order: settings, stats). */
+    static String panelPlaceKey(int panel) {
+        return panel == 0 ? "vr_cog_place" : "vr_stats_place";
+    }
+
+    // Round 9's hover help: the sheet for the row the ray has stayed on,
+    // drawn once per row and handed straight up on this, the GL thread
+    private void updateHelp() {
+        int id = (int)inputState[IN_HELP];
+        if (id < 0 || id == helpDrawnId || prefsContext == null) {
+            return;
+        }
+        XrHelp.Text text = XrHelp.forId(prefsContext, id, prefConfig != null
+                ? prefConfig.vrTune : null);
+        if (text == null) {
+            helpDrawnId = id;
+            return;
+        }
+        if (helpSheet == null) {
+            helpSheet = new XrHelp.Sheet();
+        }
+        nativeUploadHelp(nativeCtx, helpSheet.draw(text), id);
+        helpDrawnId = id;
+    }
+
+    // Round 9: several of the Diorama tab's values at once (a preset, a
+    // slot, a page's reset): each stored the way a track stores it, then the
+    // whole set handed down so the native side and the 2d settings agree
+    private void applyTuneValues(int[] values, String why) {
+        if (prefConfig == null) {
+            return;
+        }
+        for (int id = 0; id < TUNE_COUNT && id < values.length; id++) {
+            int units = Tune.clamp(id, values[id]);
+            if (units != prefConfig.vrTune[id]) {
+                setTuneValue(id * TUNE_PACK + units + TUNE_PACK / 2, false);
+            }
+        }
+        nativeSetTune(nativeCtx, prefConfig.vrTune);
+        FileLog.event("diorama tab: " + why);
+    }
+
+    private void applyPreset(int value) {
+        if (prefConfig == null || prefsContext == null) {
+            return;
+        }
+        int row = value / 16;
+        int cell = value % 16;
+        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(prefsContext);
+        if (row == COG_PRESET_ROW_BUILTIN && cell < TUNE_BUILTINS) {
+            applyTuneValues(TunePresets.builtin(cell, prefConfig.vrTune),
+                    "preset " + TunePresets.NAMES[cell]);
+            showNotice(TunePresets.notice(row, cell, true), null);
+        }
+        else if (row == COG_PRESET_ROW_LOAD && cell < TUNE_SLOTS) {
+            int[] slot = TunePresets.parse(prefs.getString(TunePresets.slotKey(cell), null));
+            if (slot != null) {
+                // The view stays the 3D tab's and the bar's
+                slot[TUNE_VIEW] = prefConfig.vrTune[TUNE_VIEW];
+                applyTuneValues(slot, "slot " + (cell + 1) + " loaded");
+            }
+            showNotice(TunePresets.notice(row, cell, slot != null), null);
+        }
+        else if (row == COG_PRESET_ROW_SAVE && cell < TUNE_SLOTS) {
+            prefs.edit().putString(TunePresets.slotKey(cell),
+                    TunePresets.format(prefConfig.vrTune)).apply();
+            FileLog.event("diorama tab: values saved to slot " + (cell + 1));
+            showNotice(TunePresets.notice(row, cell, true), null);
+        }
+    }
+
+    // Round 9: a page's reset button. The native side has put the page in
+    // force already; this stores it and, for the Diorama tab, hands the set
+    // back down so the values shared with the 3D tab settle.
+    private void resetPage(int face, int roomCell) {
+        if (prefConfig == null || prefsContext == null) {
+            return;
+        }
+        SharedPreferences.Editor e = PreferenceManager.getDefaultSharedPreferences(prefsContext)
+                .edit();
+        if (face == COG_TAB_DIORAMA || face > COG_TAB_COUNT) {
+            int page = face == COG_TAB_DIORAMA ? 0 : face - COG_TAB_COUNT;
+            int[] t = prefConfig.vrTune.clone();
+            for (int id = 0; id < TUNE_COUNT; id++) {
+                boolean onPage = page == TUNE_PAGE_PRESETS;
+                for (int row = 0; !onPage && row < Tune.pageRows(page); row++) {
+                    onPage = Tune.idAt(page, row) == id;
+                }
+                if (onPage && id != TUNE_VIEW) {
+                    t[id] = Tune.def(id);
+                }
+            }
+            applyTuneValues(t, page == TUNE_PAGE_PRESETS ? "every page back to its defaults"
+                    : Tune.PAGES[page] + " back to its defaults");
+            showNotice(page == TUNE_PAGE_PRESETS ? "Every page reset" : "Page reset", null);
+            return;
+        }
+        if (face == COG_TAB_DISPLAY) {
+            e.remove(PreferenceConfiguration.VR_SHARPENING_PREF_STRING)
+                    .remove(PreferenceConfiguration.VR_SUPERSAMPLING_PREF_STRING)
+                    .remove(PreferenceConfiguration.ENABLE_PERF_OVERLAY_STRING)
+                    .remove(PreferenceConfiguration.VR_HEAD_LOCKED_PREF_STRING)
+                    .remove(PreferenceConfiguration.VR_POINTER_SLEEP_PREF_STRING)
+                    .remove(PreferenceConfiguration.VR_CLICK_SOUND_PREF_STRING)
+                    .remove(PreferenceConfiguration.VR_CONTROLLER_MODEL_PREF_STRING)
+                    .remove(PreferenceConfiguration.VR_AMBILIGHT_PREF_STRING)
+                    .remove(PreferenceConfiguration.VR_AMBILIGHT_LEVEL_PREF_STRING)
+                    .remove(PreferenceConfiguration.VR_ROOM_LIGHT_PREF_STRING)
+                    .apply();
+            prefConfig.enablePerfOverlay = false;
+            prefConfig.vrHeadLocked = false;
+            prefConfig.vrPointerSleep = true;
+            prefConfig.vrClickSound = true;
+            prefConfig.vrControllerModel = false;
+            prefConfig.vrAmbilight = PreferenceConfiguration.DEFAULT_VR_AMBILIGHT;
+            prefConfig.vrAmbilightLevel = PreferenceConfiguration.DEFAULT_VR_AMBILIGHT_LEVEL;
+            prefConfig.vrRoomLight = PreferenceConfiguration.DEFAULT_VR_ROOM_LIGHT;
+            prefConfig.vrSupersampling = 0;
+            FileLog.event("display tab back to its defaults");
+            showNotice("Display reset", null);
+            return;
+        }
+        if (face == COG_TAB_COUNT) {
+            int roomId = EnvironmentIds.idForCell(roomCell);
+            if (PreferenceConfiguration.isRoomEnvironment(roomId)) {
+                e.remove(PreferenceConfiguration.roomBrightnessKey(roomId))
+                        .remove(PreferenceConfiguration.roomGlowKey(roomId))
+                        .remove(PreferenceConfiguration.roomLightKey(roomId))
+                        .remove(PreferenceConfiguration.roomScreenKey(roomId))
+                        .remove(PreferenceConfiguration.VR_ROOM_LIGHT_PREF_STRING)
+                        .apply();
+                prefConfig.vrRoomLight = PreferenceConfiguration.DEFAULT_VR_ROOM_LIGHT;
+                FileLog.event("room " + roomId + " back to how it was baked");
+                showNotice("Room reset", null);
+            }
         }
     }
 
@@ -3866,6 +4052,14 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
             sb.append('\n');
         }
         sb.append(String.format("Warp GPU: %.2f ms", warpMs));
+        // Round 9: the clocks the app is given, and once a minute in the log
+        String clocks = ClockReader.line(EyeRes.isQuest3(android.os.Build.MODEL));
+        sb.append('\n').append(clocks);
+        long nowMs = System.currentTimeMillis();
+        if (nowMs - clocksLoggedMs > 60000) {
+            clocksLoggedMs = nowMs;
+            FileLog.event(clocks);
+        }
         // Switched off from the bar or the 3D tab, the model's numbers are
         // the last ones it had and mean nothing, so they make way for saying so
         boolean switchedOff = !stereoLive && prefConfig != null

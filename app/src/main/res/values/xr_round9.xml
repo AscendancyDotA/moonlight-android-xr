@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Round 9: eye resolution and the Debug page -->
+<resources>
+    <string name="title_vr_eye_res">Eye resolution</string>
+    <string name="summary_vr_eye_res">Size of the eye buffers (diorama, rooms, controllers). Panel 1:1 is the default on Quest 3. The stats show what is in force.</string>
+    <string name="title_vr_eye_res_custom">Eye resolution, typed</string>
+    <string name="summary_vr_eye_res_custom">Overrides the list: a width per eye in pixels (e.g. 2400), a percent of the panel (130%) or a factor (1.3x). Empty = the list.</string>
+    <string name="vr_eye_res_default">Default (Panel 1:1 on Quest 3)</string>
+    <string name="vr_eye_res_recommended">Recommended (runtime)</string>
+    <string name="vr_eye_res_panel">Panel 1:1</string>
+    <string name="vr_eye_res_120">1.2x panel</string>
+    <string name="vr_eye_res_140">1.4x panel</string>
+    <string name="vr_eye_res_max">Max (runtime)</string>
+    <string name="category_debug">Debug</string>
+    <string name="title_debug_adb">adb commands</string>
+    <string name="summary_debug_adb">Accessibility service, CPU/GPU level pins (reset at reboot), clock check. Shown to copy.</string>
+    <string name="debug_adb_copy">Copy</string>
+    <string name="debug_adb_copy_all">Copy all</string>
+    <string name="debug_adb_copied">Copied</string>
+    <string name="debug_adb_note">Run these from a PC with adb. Level pins are Meta\'s development properties: they override the app\'s range and reset when the headset restarts.</string>
+    <string-array name="vr_eye_res_names">
+        <item>@string/vr_eye_res_default</item>
+        <item>@string/vr_eye_res_recommended</item>
+        <item>@string/vr_eye_res_panel</item>
+        <item>@string/vr_eye_res_120</item>
+        <item>@string/vr_eye_res_140</item>
+        <item>@string/vr_eye_res_max</item>
+    </string-array>
+    <string-array name="vr_eye_res_values" translatable="false">
+        <item>default</item>
+        <item>recommended</item>
+        <item>panel</item>
+        <item>120%</item>
+        <item>140%</item>
+        <item>max</item>
+    </string-array>
+</resources>

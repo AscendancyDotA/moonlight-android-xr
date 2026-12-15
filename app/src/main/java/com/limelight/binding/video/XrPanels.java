@@ -562,13 +562,16 @@ final class XrPanels {
         Bitmap bitmap = Bitmap.createBitmap(COG_TEX_W, COG_TEX_H, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmap);
         boolean inRoom = art >= COG_ART_ROOM && art <= COG_ART_ROOM_ABOUT
-                || art == COG_ART_ROOM_DIO_DEPTH || art == COG_ART_ROOM_DIO_RANGE;
+                || art == COG_ART_ROOM_DIO_DEPTH || art == COG_ART_ROOM_DIO_RANGE
+                || art == COG_ART_ROOM_DIO_STEADY || art == COG_ART_ROOM_DIO_PRESETS;
         boolean aimLive = art == COG_TAB_SCREEN || art == COG_TAB_DISPLAY;
         int tab = art == COG_ART_ROOM_DISPLAY || art == COG_ART_DISPLAY_WORLD ? COG_TAB_DISPLAY
                 : art == COG_ART_ROOM_3D ? COG_TAB_3D
                 : art == COG_ART_ROOM_DIORAMA || art == COG_ART_DIO_DEPTH
                         || art == COG_ART_ROOM_DIO_DEPTH || art == COG_ART_DIO_RANGE
-                        || art == COG_ART_ROOM_DIO_RANGE ? COG_TAB_DIORAMA
+                        || art == COG_ART_ROOM_DIO_RANGE || art == COG_ART_DIO_STEADY
+                        || art == COG_ART_ROOM_DIO_STEADY || art == COG_ART_DIO_PRESETS
+                        || art == COG_ART_ROOM_DIO_PRESETS ? COG_TAB_DIORAMA
                 : art == COG_ART_ROOM_PICTURE ? COG_TAB_PICTURE
                 : art == COG_ART_ROOM_ABOUT ? COG_TAB_ABOUT
                 : art == COG_ART_SCREEN_WORLD ? COG_TAB_SCREEN
@@ -584,9 +587,13 @@ final class XrPanels {
             drawCog3dRows(canvas, stereoOk, detailOk, defaultSeparation, defaultConvergence);
         }
         else if (tab == COG_TAB_DIORAMA) {
-            drawCogTuneRows(canvas,
-                    art == COG_ART_DIO_DEPTH || art == COG_ART_ROOM_DIO_DEPTH ? 1
-                    : art == COG_ART_DIO_RANGE || art == COG_ART_ROOM_DIO_RANGE ? 2 : 0, stereoOk);
+            int page = art == COG_ART_DIO_DEPTH || art == COG_ART_ROOM_DIO_DEPTH ? 1
+                    : art == COG_ART_DIO_RANGE || art == COG_ART_ROOM_DIO_RANGE ? 2
+                    : art == COG_ART_DIO_STEADY || art == COG_ART_ROOM_DIO_STEADY ? 3
+                    : art == COG_ART_DIO_PRESETS || art == COG_ART_ROOM_DIO_PRESETS
+                            ? TUNE_PAGE_PRESETS : 0;
+            // Round 9: drawn through the Painter, as the desktop preview does
+            XrPageArt.drawPage(new CanvasPainter(canvas), page, stereoOk);
         }
         else if (tab == COG_TAB_PICTURE) {
             drawCogPictureRows(canvas);
@@ -761,6 +768,9 @@ final class XrPanels {
             }
         }
 
+        // Round 9: the room's rows back to how it was baked
+        drawResetButton(canvas, COG_RESET_T, COG_RESET_B, 22.0f);
+
         if (!sizeLive) {
             // Otherwise a dead track with no explanation, the way the 3D tab
             // says why its rows are greyed
@@ -790,75 +800,6 @@ final class XrPanels {
             return COG_3D_ROW_V0 + row * COG_3D_ROW_STEP;
         }
         return COG_ROW_V0 + row * COG_ROW_STEP;
-    }
-
-    /**
-     * The Diorama tab, one page of it: the page switch, then a track for each
-     * of the page's values (Tune) with its step buttons and a tick at its
-     * default, then the A/B button in the reset button's place, which flips
-     * the last value moved between where it is and off. The values beside the
-     * tracks are the readout strip's, drawn when they move.
-     */
-    private void drawCogTuneRows(Canvas canvas, int page, boolean live) {
-        Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
-        text.setTextSize(19.0f);
-        text.setTextAlign(Paint.Align.LEFT);
-        Paint track = new Paint(Paint.ANTI_ALIAS_FLAG);
-        track.setStyle(Paint.Style.STROKE);
-        track.setStrokeWidth(5.0f);
-        track.setStrokeCap(Paint.Cap.ROUND);
-        Paint tick = new Paint(Paint.ANTI_ALIAS_FLAG);
-        tick.setColor(0xCCFFFFFF);
-        final float cellHalf = COG_DIO_CELL_HALF * COG_TEX_H;
-
-        float pageY = cogRowV(COG_TAB_DIORAMA, COG_DIO_ROW_PAGE) * COG_TEX_H;
-        text.setColor(Color.WHITE);
-        canvas.drawText("Page", 0.06f * COG_TEX_W,
-                pageY - (text.ascent() + text.descent()) * 0.5f, text);
-        drawCogCells(canvas, new String[] { "Diorama", "Depth", "Range" }, pageY, true, cellHalf);
-
-        int rows = Tune.pageRows(page);
-        for (int row = 0; row < rows; row++) {
-            int id = Tune.idAt(page, row);
-            float y = cogRowV(COG_TAB_DIORAMA, row + 1) * COG_TEX_H;
-            text.setColor(live ? Color.WHITE : 0x30FFFFFF);
-            canvas.drawText(Tune.LABELS[id], 0.06f * COG_TEX_W,
-                    y - (text.ascent() + text.descent()) * 0.5f, text);
-            track.setColor(live ? 0x66FFFFFF : 0x30FFFFFF);
-            canvas.drawLine(COG_RUN_L * COG_TEX_W, y, COG_RUN_R * COG_TEX_W, y, track);
-            drawCogChevrons(canvas, y, live, cellHalf);
-            float t = (Tune.def(id) - Tune.min(id)) / (float)(Tune.max(id) - Tune.min(id));
-            float markX = (COG_RUN_L + t * (COG_RUN_R - COG_RUN_L)) * COG_TEX_W;
-            canvas.drawRect(markX - 2.0f, y - cellHalf, markX + 2.0f, y + cellHalf, tick);
-        }
-        if (!live) {
-            Paint hint = new Paint(Paint.ANTI_ALIAS_FLAG);
-            hint.setTextSize(17.0f);
-            hint.setTextAlign(Paint.Align.CENTER);
-            hint.setColor(0x80FFFFFF);
-            canvas.drawText("Needs the depth model (3D settings)", COG_TEX_W * 0.5f,
-                    (COG_RESET_T - 0.015f) * COG_TEX_H, hint);
-        }
-        else {
-            Paint hint = new Paint(Paint.ANTI_ALIAS_FLAG);
-            hint.setTextSize(15.0f);
-            hint.setTextAlign(Paint.Align.CENTER);
-            hint.setColor(0x70FFFFFF);
-            canvas.drawText(Tune.PAGES[page] + " \u2013 ticks mark the defaults", COG_TEX_W * 0.5f,
-                    (COG_RESET_T - 0.012f) * COG_TEX_H, hint);
-        }
-
-        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        paint.setColor(0xEEFFFFFF);
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setStrokeWidth(4.0f);
-        RectF ab = new RectF(COG_RESET_L * COG_TEX_W, COG_RESET_T * COG_TEX_H,
-                COG_RESET_R * COG_TEX_W, COG_RESET_B * COG_TEX_H);
-        canvas.drawRoundRect(ab, 14.0f, 14.0f, paint);
-        text.setColor(Color.WHITE);
-        text.setTextAlign(Paint.Align.CENTER);
-        canvas.drawText(Tune.AB, ab.centerX(), ab.centerY() - (text.ascent() + text.descent()) * 0.5f,
-                text);
     }
 
     // The rate row's quick rates, after Auto, − and +
@@ -1089,23 +1030,8 @@ final class XrPanels {
         // place, then a value a row
         ByteBuffer draw(int[] values) {
             canvas.drawColor(0, PorterDuff.Mode.CLEAR);
-            int page = values[0] - READOUT_TUNE;
-            int rows = Tune.pageRows(page);
-            float left = COG_READOUT_L * COG_TEX_W;
-            float right = COG_READOUT_TEX_W - 8.0f;
-            float r = COG_DIO_ROW_HALF * 0.85f * COG_TEX_H;
-            for (int i = 0; i < rows && i + 2 < values.length; i++) {
-                int id = Tune.idAt(page, i);
-                int units = values[i + 2];
-                float y = (cogRowV(COG_TAB_DIORAMA, i + 1) - COG_READOUT_T) * COG_TEX_H;
-                canvas.drawText(Tune.format(id, units), right,
-                        y - (text.ascent() + text.descent()) * 0.5f, text);
-                float t = (Tune.clamp(id, units) - Tune.min(id))
-                        / (float)(Tune.max(id) - Tune.min(id));
-                float x = (COG_RUN_L + t * (COG_RUN_R - COG_RUN_L)) * COG_TEX_W - left;
-                canvas.drawCircle(x, y, r, thumb);
-                canvas.drawCircle(x, y, r, ring);
-            }
+            // Round 9: values, thumbs and the veils over greyed rows
+            XrPageArt.drawStrip(new CanvasPainter(canvas), values);
             pixels.rewind();
             bitmap.copyPixelsToBuffer(pixels);
             pixels.rewind();
@@ -1517,6 +1443,26 @@ final class XrPanels {
         tick.setColor(0xCCFFFFFF);
         float midX = (trackL + trackR) * 0.5f;
         canvas.drawRect(midX - 2.0f, y - cellHalf, midX + 2.0f, y + cellHalf, tick);
+
+        // Round 9: the tab's own reset, a smaller button under the glow level
+        drawResetButton(canvas, COG_DISPLAY_RESET_T, COG_DISPLAY_RESET_B, 18.0f);
+    }
+
+    // Round 9: a reset button between COG_RESET_L and _R at the height given
+    private void drawResetButton(Canvas canvas, float top, float bottom, float textSize) {
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setColor(0xEEFFFFFF);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(4.0f);
+        RectF reset = new RectF(COG_RESET_L * COG_TEX_W, top * COG_TEX_H,
+                COG_RESET_R * COG_TEX_W, bottom * COG_TEX_H);
+        canvas.drawRoundRect(reset, 14.0f, 14.0f, paint);
+        Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+        text.setTextSize(textSize);
+        text.setTextAlign(Paint.Align.CENTER);
+        text.setColor(Color.WHITE);
+        canvas.drawText(resetWord, reset.centerX(),
+                reset.centerY() - (text.ascent() + text.descent()) * 0.5f, text);
     }
 
     // Picture tab: a label and a track per value of the grade, each ticked
@@ -1966,7 +1912,7 @@ final class XrPanels {
     }
 
     // The keyboard art's drawing on an Android canvas
-    private static final class CanvasPainter implements XrKeyboardArt.Painter {
+    static final class CanvasPainter implements XrKeyboardArt.Painter {
         private final Canvas canvas;
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);

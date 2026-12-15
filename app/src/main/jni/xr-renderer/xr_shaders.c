@@ -279,6 +279,10 @@ const char* const FRAGMENT_SRC =
 // the same frame the depth was inferred from. u_sigmaR trades edge snapping
 // against depth detail invented out of colour texture: grass and carpet will
 // speckle if it is set too tight.
+// Round 9's mesh ramp: with u_mix under 1 the same is worked out on the last
+// map read as well (u_depthPrev, the same size) and the two are blended, so
+// the relief eases from one map to the next over part of the map period at
+// the display rate instead of stepping at the depth rate.
 const char* const UPSAMPLE_FRAGMENT_SRC =
     "#version 300 es\n"
     "#extension GL_OES_EGL_image_external_essl3 : require\n"
@@ -286,6 +290,8 @@ const char* const UPSAMPLE_FRAGMENT_SRC =
     "in vec2 v_plain;\n"
     "uniform samplerExternalOES u_texture;\n"
     "uniform sampler2D u_depth;\n"
+    "uniform sampler2D u_depthPrev;\n"
+    "uniform float u_mix;\n"
     "uniform mat4 u_texmatrix;\n"
     "uniform float u_sigmaR;\n"
     "uniform float u_sharp;\n"
@@ -293,8 +299,7 @@ const char* const UPSAMPLE_FRAGMENT_SRC =
     "out vec4 fragColor;\n"
     "const float SIGMA_S = 1.5;\n"
     "const float FLAT = 0.05;\n"
-    "void main() {\n"
-    "    vec3 hi = texture(u_texture, (u_texmatrix * vec4(v_plain, 0.0, 1.0)).xy).rgb;\n"
+    "float joint(sampler2D map, vec3 hi) {\n"
     "    vec2 lp = v_plain * u_depthSize - 0.5;\n"
     "    ivec2 base = ivec2(floor(lp));\n"
     "    float num = 0.0;\n"
@@ -304,7 +309,7 @@ const char* const UPSAMPLE_FRAGMENT_SRC =
     "    for (int dy = -2; dy <= 2; dy++) {\n"
     "        for (int dx = -2; dx <= 2; dx++) {\n"
     "            ivec2 q = clamp(base + ivec2(dx, dy), ivec2(0), ivec2(u_depthSize) - 1);\n"
-    "            vec4 s = texelFetch(u_depth, q, 0);\n"
+    "            vec4 s = texelFetch(map, q, 0);\n"
     "            vec2 off = vec2(q) - lp;\n"
     "            float ws = exp(-dot(off, off) / (2.0 * SIGMA_S * SIGMA_S));\n"
     "            vec3 cd = hi - s.rgb;\n"
@@ -327,6 +332,14 @@ const char* const UPSAMPLE_FRAGMENT_SRC =
     "        float u = clamp((d - dlo) / max(span, 1e-6), 0.0, 1.0);\n"
     "        float snapped = dlo + span / (1.0 + exp(-24.0 * (u - 0.5)));\n"
     "        d = mix(d, snapped, u_sharp);\n"
+    "    }\n"
+    "    return d;\n"
+    "}\n"
+    "void main() {\n"
+    "    vec3 hi = texture(u_texture, (u_texmatrix * vec4(v_plain, 0.0, 1.0)).xy).rgb;\n"
+    "    float d = joint(u_depth, hi);\n"
+    "    if (u_mix < 0.999) {\n"
+    "        d = mix(joint(u_depthPrev, hi), d, u_mix);\n"
     "    }\n"
     "    fragColor = vec4(d);\n"
     "}\n";
@@ -793,6 +806,10 @@ const char* const DIORAMA_VERTEX_SRC =
     "uniform float u_gamma;\n"
     "uniform float u_relief;\n"
     "uniform float u_plane;\n"
+    "uniform float u_cut;\n"
+    "uniform float u_hold;\n"
+    "uniform vec2 u_grid;\n"
+    "uniform sampler2D u_cutMask;\n"
     "out vec2 v_tex;\n"
     "out float v_edge;\n"
     "float curved(vec2 uv) {\n"
@@ -800,13 +817,56 @@ const char* const DIORAMA_VERTEX_SRC =
     "}\n"
     "void main() {\n"
     "    float d = curved(a_uv);\n"
-    "    float l = curved(a_uv - vec2(u_cell.x, 0.0));\n"
-    "    float r = curved(a_uv + vec2(u_cell.x, 0.0));\n"
-    "    float b = curved(a_uv - vec2(0.0, u_cell.y));\n"
-    "    float t = curved(a_uv + vec2(0.0, u_cell.y));\n"
-    "    v_edge = max(max(abs(l - d), abs(r - d)), max(abs(b - d), abs(t - d)));\n"
+    // Round 9's cut hold: the cut pass kept each vertex's flag with
+    // hysteresis, so the edge is read from it rather than worked out again
+    "    if (u_hold > 0.0) {\n"
+    "        float m = texelFetch(u_cutMask, ivec2(a_uv * (u_grid - 1.0) + 0.5), 0).r;\n"
+    "        v_edge = m * 2.0 * u_cut;\n"
+    "    }\n"
+    "    else {\n"
+    "        float l = curved(a_uv - vec2(u_cell.x, 0.0));\n"
+    "        float r = curved(a_uv + vec2(u_cell.x, 0.0));\n"
+    "        float b = curved(a_uv - vec2(0.0, u_cell.y));\n"
+    "        float t = curved(a_uv + vec2(0.0, u_cell.y));\n"
+    "        v_edge = max(max(abs(l - d), abs(r - d)), max(abs(b - d), abs(t - d)));\n"
+    "    }\n"
     "    v_tex = (u_texmatrix * vec4(a_uv, 0.0, 1.0)).xy;\n"
     "    gl_Position = u_viewproj * (u_model * vec4(a_uv - 0.5, (d - u_plane) * u_relief, 1.0));\n"
+    "}\n";
+
+// Round 9's cut hold, once a display frame at one texel per grid vertex: the
+// same step to the four vertices a cell away the relief's vertex shader takes,
+// tested with hysteresis against the flag the last frame left (u_prev), so a
+// vertex near the threshold keeps its side until its step is clearly past it
+// the other way. u_seed takes the plain test, for a new grid.
+const char* const DIORAMA_CUT_FRAGMENT_SRC =
+    "#version 300 es\n"
+    "precision highp float;\n"
+    "in vec2 v_plain;\n"
+    "uniform sampler2D u_depth;\n"
+    "uniform sampler2D u_prev;\n"
+    "uniform vec2 u_cell;\n"
+    "uniform vec2 u_grid;\n"
+    "uniform float u_gamma;\n"
+    "uniform float u_cut;\n"
+    "uniform float u_hold;\n"
+    "uniform float u_seed;\n"
+    "out vec4 fragColor;\n"
+    "float curved(vec2 uv) {\n"
+    "    return pow(clamp(textureLod(u_depth, uv, 0.0).a, 0.0, 1.0), u_gamma);\n"
+    "}\n"
+    "void main() {\n"
+    "    ivec2 c = ivec2(gl_FragCoord.xy);\n"
+    "    vec2 uv = vec2(c) / max(u_grid - 1.0, vec2(1.0));\n"
+    "    float d = curved(uv);\n"
+    "    float l = curved(uv - vec2(u_cell.x, 0.0));\n"
+    "    float r = curved(uv + vec2(u_cell.x, 0.0));\n"
+    "    float b = curved(uv - vec2(0.0, u_cell.y));\n"
+    "    float t = curved(uv + vec2(0.0, u_cell.y));\n"
+    "    float e = max(max(abs(l - d), abs(r - d)), max(abs(b - d), abs(t - d)));\n"
+    "    bool was = u_seed > 0.5 ? e > u_cut : texelFetch(u_prev, c, 0).r > 0.5;\n"
+    "    bool cut = was ? e > u_cut * (1.0 - u_hold) : e > u_cut * (1.0 + u_hold);\n"
+    "    fragColor = vec4(cut ? 1.0 : 0.0, 0.0, 0.0, 1.0);\n"
     "}\n";
 
 // The picture read at the stream's full resolution, the external texture

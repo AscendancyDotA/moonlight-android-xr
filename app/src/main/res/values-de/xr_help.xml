@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Round 9: the hover help of the VR settings panel (XrHelp): a title line, then the text -->
+<resources>
+    <string name="xr_help_screen_0">Abstand\nWie weit der Bildschirm entfernt ist. Üblich 1,5–3 m. Zusammen mit Größe bestimmt er, wie groß das Bild wirkt.</string>
+    <string name="xr_help_screen_1">Höhe\nSchiebt den Bildschirm nach oben oder unten. Üblich: Augenhöhe, 0.</string>
+    <string name="xr_help_screen_2">Neigung\nKippt den Bildschirm zu dir, z. B. im Liegen. Üblich 0–30°.</string>
+    <string name="xr_help_screen_3">Drehen\nDreht den Bildschirm um dich herum. Üblich 0°.</string>
+    <string name="xr_help_screen_4">Krümmung\nBiegt den Bildschirm um dich. 0 ist flach. Braucht Zylinder-Ebenen der Laufzeit; das Diorama ignoriert es.</string>
+    <string name="xr_help_screen_5">Größe\nBreite des Bildschirms. Üblich 2–4 m. Wirkt zusammen mit Abstand.</string>
+    <string name="xr_help_screen_6">Kopfzeiger-Empfindlichkeit\nWie weit der Zeiger pro Kopfdrehung wandert. Nur mit kopffestem Bildschirm (Tab Anzeige).</string>
+    <string name="xr_help_screen_7">Kopfzeiger-Totzone\nKleine Kopfbewegungen, die der Zeiger ignoriert. Nur mit kopffestem Bildschirm.</string>
+    <string name="xr_help_display_0">Schärfen\nSchärft den flachen Bildschirm. Üblich: niedrig. Das Diorama hat eigenes Schärfen auf seiner Look-Seite.</string>
+    <string name="xr_help_display_1">Supersampling\nRendert den Bildschirm größer als nötig, schärfer, aber mehr GPU. Üblich: aus oder 1,5x. Wirkt mit der Augen-Auflösung (2D-Einstellungen).</string>
+    <string name="xr_help_display_2">Statistik\nZeigt das Statistik-Panel. Am Rand greifen zum Verschieben, Ecke zum Skalieren, Pin: am Bildschirm oder frei.</string>
+    <string name="xr_help_display_3">Kopffest\nDer Bildschirm folgt dem Kopf. Schaltet den Kopfzeiger frei; in Räumen aus.</string>
+    <string name="xr_help_display_4">Kopfzeiger\nMaus mit dem Kopf steuern. Braucht Kopffest.</string>
+    <string name="xr_help_display_5">Gamepad\nController als Gamepad oder als Zeiger. Die Kurztaste darunter schaltet im Stream um.</string>
+    <string name="xr_help_display_6">Zeiger-Ruhe\nBlendet den Strahl aus, wenn der Controller ruht.</string>
+    <string name="xr_help_display_7">Strahl\nWie der Zeigestrahl aussieht.</string>
+    <string name="xr_help_display_8">Controller\nZeigt die Controller-Modelle.</string>
+    <string name="xr_help_display_9">Klickton\nEin Klick bei Druck in den Panels.</string>
+    <string name="xr_help_display_10">Ambilight\nLicht der Bildränder um den Bildschirm. Stärke darunter.</string>
+    <string name="xr_help_display_11">Raumlicht\nOb das Bild den Raum beleuchtet.</string>
+    <string name="xr_help_display_12">Leuchtstärke\nWie stark das Ambilight leuchtet. Standard: Mitte.</string>
+    <string name="xr_help_3d_0">3D-Voreinstellung\nSchnelle Sätze für Trennung und Konvergenz.</string>
+    <string name="xr_help_3d_1">Trennung\nWie stark das 3D auf dem flachen Bildschirm ist. Üblich 0,4–1 %. Mehr = tiefer, aber anstrengender.</string>
+    <string name="xr_help_3d_2">Konvergenz\nWelche Tiefe auf der Bildschirmebene liegt. Üblich: Mitte.</string>
+    <string name="xr_help_3d_3">3D an/aus\n2D, Side-by-Side oder Tiefenmodell.</string>
+    <string name="xr_help_3d_4">Detail\nEingabegröße des Tiefenmodells. Höher = feinere Tiefe, mehr GPU.</string>
+    <string name="xr_help_3d_5">Zuschnitt\nSchneidet schwarze Balken vor dem Tiefenmodell ab.</string>
+    <string name="xr_help_3d_6">Tiefenrate\nTiefenkarten pro Sekunde. Üblich 15–30. Die Seite Ruhig glättet dazwischen.</string>
+    <string name="xr_help_3d_7">Löcher\nWie Lücken hinter Kanten in der Bildschirm-Ansicht gefüllt werden.</string>
+    <string name="xr_help_3d_8">Netz\nWelches Tiefennetz läuft.</string>
+    <string name="xr_help_3d_9">Ansicht\nBildschirm (flaches 3D) oder Diorama (Relief zum Herumgehen).</string>
+    <string name="xr_help_picture_0">Helligkeit\nBildhelligkeit. Strich = wie gestreamt.</string>
+    <string name="xr_help_picture_1">Kontrast\nBildkontrast. Strich = wie gestreamt.</string>
+    <string name="xr_help_picture_2">Gamma\nMitteltöne. Strich = wie gestreamt.</string>
+    <string name="xr_help_picture_3">Sättigung\nFarbstärke. Strich = wie gestreamt.</string>
+    <string name="xr_help_room_0">Raumhelligkeit\nWie hell der Raum ist.</string>
+    <string name="xr_help_room_1">Raumleuchten\nWie stark das Bild in den Raum leuchtet.</string>
+    <string name="xr_help_room_2">Licht\nRaumlicht an oder aus.</string>
+    <string name="xr_help_room_3">Lichtstärke\nWie stark das Raumlicht ist.</string>
+    <string name="xr_help_room_4">Bildschirmgröße\nGröße des Bildschirms in diesem Raum. Grau, wenn der Raum das Bild ganz zeigt.</string>
+    <string name="xr_help_dio_page">Seiten\nDiorama: Aussehen des Reliefs. Tiefe: Filter für beide Ansichten. Bereich: wie Tiefe zu Relief wird. Ruhig: Beruhigung ohne Verzögerung. Presets: fertige Sätze und eigene Plätze.</string>
+    <string name="xr_help_preset_builtin">Fertige Presets\nKino: flaches 3D, ruhig. Dio klein: Tisch-Relief. Dio groß: tiefes, feines Relief. Spar: weniger GPU und Akku. Jedes startet von den Standardwerten.</string>
+    <string name="xr_help_preset_load">Platz laden\nSetzt die Werte eines gespeicherten Platzes. Die Ansicht (Bildschirm/Diorama) bleibt.</string>
+    <string name="xr_help_preset_save">Auf Platz speichern\nSpeichert alle Werte aller Seiten auf diesen Platz. Bleibt nach Neustart erhalten.</string>
+    <string name="xr_help_ab">A/B letzte Änderung\nSchaltet den zuletzt bewegten Wert zwischen Wert und Aus, zum Vergleichen.</string>
+    <string name="xr_help_page_reset">Seite zurücksetzen\nSetzt alle Werte dieser Seite auf Standard (Strich). Andere Seiten bleiben.</string>
+    <string name="xr_help_reset_all">Alle Seiten zurücksetzen\nSetzt alle Werte des Diorama-Tabs auf Standard. Deine Plätze bleiben.</string>
+    <string name="xr_help_reset_screen">Zurücksetzen\nSetzt den Bildschirm auf Standardplatz und -größe.</string>
+    <string name="xr_help_reset_display">Tab zurücksetzen\nSetzt die Optionen des Tabs Anzeige auf Standard.</string>
+    <string name="xr_help_reset_3d">Zurücksetzen\nSetzt die 3D-Werte auf Standard.</string>
+    <string name="xr_help_reset_picture">Zurücksetzen\nBild wie gestreamt.</string>
+    <string name="xr_help_reset_room">Raum zurücksetzen\nSetzt diesen Raum auf seinen Originalzustand.</string>
+    <string name="xr_help_tune_view">Ansicht\nBildschirm oder Diorama. Graut die Zeilen der anderen Ansicht aus.</string>
+    <string name="xr_help_tune_grid">Gitter\nGitterpunkte quer. Üblich 192–384. Mehr = feinere Kanten, mehr GPU.</string>
+    <string name="xr_help_tune_relief">Relief\nWie tief das Relief ist, % der Breite. Üblich 20–40. Größer zeigt Zittern stärker (Seite Ruhig).</string>
+    <string name="xr_help_tune_plane">Ebene\nWelche Tiefe am Rahmen liegt. Üblich 50.</string>
+    <string name="xr_help_tune_cut">Schnitt\nReißt das Gitter an Tiefensprüngen über diesem Wert. Üblich 50–80. 0 = nie; Schnitt-Halten beruhigt es.</string>
+    <string name="xr_help_tune_curve">Krümmung\nBiegt das Diorama. 0 = flach.</string>
+    <string name="xr_help_tune_backdrop">Hintergrund\nWas hinter Rissen liegt: aus, dunkel oder unscharfes Bild.</string>
+    <string name="xr_help_tune_box">Kasten\nEin Rahmenkasten ums Diorama, seine Tiefe. 0 = keiner.</string>
+    <string name="xr_help_tune_box_width">Kastenbreite\nRandbreite des Kastens. Braucht Kasten über 0.</string>
+    <string name="xr_help_tune_sharpen">Schärfen\nSchärft das Bild des Dioramas. Üblich 25.</string>
+    <string name="xr_help_tune_resolution">Auflösung\nRender-Größe des Dioramas, % der Anzeige. Üblich 100; mehr = schärfer, mehr GPU. Höchstens doppelte Augen-Auflösung.</string>
+    <string name="xr_help_tune_flatten">Abflachen\nZieht das Relief an den Rändern flach.</string>
+    <string name="xr_help_tune_temporal">Mittelung (alt)\nGlättung aus Runde 7. Hinkt Bewegung hinterher; besser Seite Ruhig. 0 = aus.</string>
+    <string name="xr_help_tune_range">Bereichszeit\nWie schnell sich der Tiefenbereich anpasst. Üblich 1 s.</string>
+    <string name="xr_help_tune_still">Standbild (alt)\nRunde 7: hält die Karte bei Standbild. Hinkt bei langsamer Bewegung; Ruhig ersetzt es. 0 = aus.</string>
+    <string name="xr_help_tune_freeze">Einfrieren\nBehält die letzte Karte, wenn sich das Bild gar nicht ändert.</string>
+    <string name="xr_help_tune_median">Median\nEntfernt Sprenkel in der Tiefe. Üblich 0–30.</string>
+    <string name="xr_help_tune_bilateral">Bilateral\nGlättet Tiefe in einfarbigen Flächen, Kanten bleiben.</string>
+    <string name="xr_help_tune_edge_aa">Kanten-AA\nGlättet gezackte Tiefenkanten.</string>
+    <string name="xr_help_tune_dilation">Dilatation\nVergrößert die nahe Seite an Kanten, damit der Vordergrund seine Kontur behält. Üblich 2.</string>
+    <string name="xr_help_tune_holes">Löcher\nWie die Bildschirm-Ansicht Lücken füllt. Nur Bildschirm.</string>
+    <string name="xr_help_tune_merge">Verschmelzen\nFüllt Lücken weich. Nur Bildschirm.</string>
+    <string name="xr_help_tune_range_mode">Bereichsmodus\nWie Tiefe zu Relief wird: Normiert, Max, Fest oder Gelernt. Graut aus, was nur die anderen brauchen.</string>
+    <string name="xr_help_tune_fg_scale">Vordergrund\nSchiebt den nahen Teil vor oder zurück.</string>
+    <string name="xr_help_tune_range_window">Bereichsfenster\nÜber wie viele Karten der Bereich bestimmt wird.</string>
+    <string name="xr_help_tune_fixed_gain">Feste Stärke\nStärke der festen Skala. Nur Fest.</string>
+    <string name="xr_help_tune_fixed_tau">Feste Zeit\nWie langsam die feste Skala folgt. Nur Fest.</string>
+    <string name="xr_help_tune_relief_cap">Relief-Grenze\nObergrenze des Reliefs. Nicht bei Normiert.</string>
+    <string name="xr_help_tune_metric_scale">Metrik\nWas die gelernte Entfernung tut: Disparität, Grenze oder echte Größe. Nur Gelernt.</string>
+    <string name="xr_help_tune_cap_m">Grenze bei\nEntfernung, ab der die Tiefe flach wird. Nur Grenze.</string>
+    <string name="xr_help_tune_knee">Knick\nWie weich die Grenze einsetzt. Nur Grenze.</string>
+    <string name="xr_help_tune_real_cm">Echte Größe\nRelief-cm pro Szenen-Meter. Nur Echte Größe.</string>
+    <string name="xr_help_tune_flat">Flache Inhalte\nBehandelt flache Inhalte (UI, Text) als flach.</string>
+    <string name="xr_help_tune_steady">Ruhig-Filter\nBeruhigt die Tiefe pro Pixel ohne Verzögerung: kleine Änderungen werden geglättet, echte Bewegung kommt sofort durch. Üblich 60–90 (Standard 80). 0 = aus. Wirkt mit Folgetempo und Bewegungsdurchlass.</string>
+    <string name="xr_help_tune_steady_speed">Folgetempo\nWie schnell der Filter bei echter Tiefenbewegung öffnet. Höher = weniger Verzögerung, etwas mehr Zittern. Üblich 20–50. Braucht Ruhig-Filter.</string>
+    <string name="xr_help_tune_deadband">Totband\nIgnoriert Tiefenänderungen kleiner als dieser Anteil des Bereichs. Üblich 0–1 %. Zu hoch = Stufen.</string>
+    <string name="xr_help_tune_motion_pass">Bewegungsdurchlass\nWo sich die Bildfarbe mehr als dieser Wert ändert, kommt die neue Tiefe ungefiltert. Niedriger = schneller bei Bewegung. Üblich 64–128. Braucht Ruhig oder Totband.</string>
+    <string name="xr_help_tune_cut_hold">Schnitt-Halten\nVerhindert Flackern der Risse: ein Riss öffnet über dem Schnitt und schließt erst deutlich darunter. Üblich 20–40. Nur Diorama mit Schnitt.</string>
+    <string name="xr_help_tune_mesh_ramp">Gitter-Übergang\nGleitet das Relief von Karte zu Karte über die Anzeigebilder statt zu springen. 50 = halbes Kartenintervall (+12 ms). Nur Diorama.</string>
+    <string name="xr_help_tune_screen_ramp">Bildschirm-Übergang\nDas gleiche Gleiten für die Bildschirm-Ansicht. Standard aus; der Bildschirm verbirgt kleine Sprünge. Nur Bildschirm.</string>
+    <string name="xr_help_tune_range_lock">Bereichs-Sperre\nHält den Tiefenbereich zwischen Szenenwechseln ruhig, damit das Relief nicht atmet. Üblich 40–60. Ein Szenenwechsel löst sie.</string>
+</resources>

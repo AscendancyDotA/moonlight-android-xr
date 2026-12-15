@@ -15,7 +15,11 @@ public class KbPlacePrefsTest {
     public void theSlotsAreWhereTheNativeSideWritesThem() {
         assertEquals(19, XrShared.KB_PLACE_VALUES);
         assertEquals(XrShared.IN_KB_PLACE_DIRTY + 1, XrShared.IN_KB_PLACE);
-        assertEquals(XrShared.IN_KB_PLACE + XrShared.KB_PLACE_VALUES, XrShared.IN_SLOTS);
+        assertEquals(XrShared.IN_KB_PLACE + XrShared.KB_PLACE_VALUES, XrShared.IN_PANEL_PLACE_DIRTY);
+        // Round 9: the settings panel's and the stats' placement, then the help
+        assertEquals(XrShared.IN_PANEL_PLACE_DIRTY + 1, XrShared.IN_PANEL_PLACE);
+        assertEquals(XrShared.IN_PANEL_PLACE + 2 * XrShared.KB_PLACE_VALUES, XrShared.IN_HELP);
+        assertEquals(XrShared.IN_HELP + 1, XrShared.IN_SLOTS);
     }
 
     @Test

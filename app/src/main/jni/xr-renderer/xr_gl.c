@@ -151,6 +151,10 @@ static int initUpsample(XrCtx* ctx) {
     glUseProgram(ctx->upsampleProgram);
     glUniform1i(glGetUniformLocation(ctx->upsampleProgram, "u_texture"), 0);
     glUniform1i(glGetUniformLocation(ctx->upsampleProgram, "u_depth"), 1);
+    glUniform1i(glGetUniformLocation(ctx->upsampleProgram, "u_depthPrev"), 2);
+    ctx->upsampleMixUniform = glGetUniformLocation(ctx->upsampleProgram, "u_mix");
+    glUniform1f(ctx->upsampleMixUniform, 1.0f);
+    ctx->depthPrevIndex = -1;
     // The map's size goes with the slot it is in, so it is set per frame
     ctx->upsampleDepthSizeUniform = glGetUniformLocation(ctx->upsampleProgram, "u_depthSize");
 
@@ -456,6 +460,20 @@ static void runUpsample(XrCtx* ctx, const float* texMatrix) {
     glUniformMatrix4fv(ctx->upsampleTexMatrixUniform, 1, GL_FALSE, texMatrix);
     glUniform1f(ctx->upsampleSigmaUniform, ctx->upsampleSigmaR);
     glUniform1f(ctx->upsampleSharpUniform, ctx->depthSharp);
+    // Round 9's mesh ramp: the last map read alongside while the ramp runs,
+    // only where it is the same size
+    float mix = ctx->depthRampT;
+    int prev = ctx->depthPrevIndex;
+    if (mix < 0.999f && prev >= 0 && prev != ctx->depthReadIndex
+            && ctx->depthSlotW[prev] == mapW && ctx->depthSlotH[prev] == mapH) {
+        glActiveTexture(GL_TEXTURE2);
+        glBindTexture(GL_TEXTURE_2D, ctx->depthTextures[prev]);
+        glActiveTexture(GL_TEXTURE1);
+    }
+    else {
+        mix = 1.0f;
+    }
+    glUniform1f(ctx->upsampleMixUniform, mix);
 
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 16, VERTEX_DATA);
     glEnableVertexAttribArray(0);
@@ -494,8 +512,35 @@ void renderVideoFrame(XrCtx* ctx, const float* texMatrix, float separation) {
     // frame and before anything below samples a depth slot. The acquire is
     // what makes the fence stored alongside the index visible here; the wait
     // on it belongs to the site that samples the texture.
-    ctx->depthReadIndex = atomic_load_explicit(&ctx->depthStagedIndex, memory_order_acquire);
+    int newest = atomic_load_explicit(&ctx->depthStagedIndex, memory_order_acquire);
+    int64_t frameNs = nowNs();
+    if (newest != ctx->depthReadIndex) {
+        // Round 9's mesh ramp: the slot just left is what the relief eases
+        // from, over a share of the time maps have been coming apart
+        if (ctx->depthSwapNs > 0) {
+            float gap = (float)(frameNs - ctx->depthSwapNs) / 1e9f;
+            gap = gap < 1.0f / 120.0f ? 1.0f / 120.0f : gap > 1.0f ? 1.0f : gap;
+            ctx->depthPeriodS = ctx->depthPeriodS > 0.0f
+                    ? ctx->depthPeriodS + 0.3f * (gap - ctx->depthPeriodS) : gap;
+        }
+        ctx->depthPrevIndex = ctx->depthReadIndex;
+        ctx->depthSwapNs = frameNs;
+    }
+    ctx->depthReadIndex = newest;
     ctx->warpRedraw = 0;
+    {
+        int ramp = dioramaWanted(ctx) ? ctx->tune[TUNE_MESH_RAMP] : ctx->tune[TUNE_SCREEN_RAMP];
+        ctx->depthRampT = ctx->depthSwapNs > 0
+                ? steadyRamp((float)(frameNs - ctx->depthSwapNs) / 1e9f, ctx->depthPeriodS,
+                             (float)ramp / 100.0f)
+                : 1.0f;
+        // Drawn again on the next display frame while the ramp runs, so it
+        // moves at the display rate on a picture that sends no new frame
+        if (ctx->depthRampT < 1.0f && ctx->stereoMode == DEPTH_MODE_MODEL && ctx->stereoLive
+                && ctx->upsampleEnabled) {
+            ctx->warpRedraw = 1;
+        }
+    }
 
     // Both eyes warped, unless the 3D is switched off for the session or has
     // only just come back on and is waiting for a fresh map. Then the frame

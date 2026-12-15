@@ -609,11 +609,22 @@ void worldEyeSize(XrCtx* ctx, int* outW, int* outH) {
         int maxEye = tier == ENV_RES_LOW ? ROOM_MAX_EYE
                    : tier == ENV_RES_HIGH ? ROOM_MAX_EYE_FULL
                    : ROOM_MAX_EYE_STANDARD;
-        eyeW = ctx->recommendedEyeWidth > 0 ? ctx->recommendedEyeWidth : 1024;
-        eyeH = ctx->recommendedEyeHeight > 0 ? ctx->recommendedEyeHeight : 1024;
+        // Round 9: the eye size asked for (Panel 1:1 by default on a Quest 3)
+        // in place of the runtime's recommendation, which is under the panel
+        eyeW = ctx->eyeTargetW > 0 ? ctx->eyeTargetW
+                : ctx->recommendedEyeWidth > 0 ? ctx->recommendedEyeWidth : 1024;
+        eyeH = ctx->eyeTargetH > 0 ? ctx->eyeTargetH
+                : ctx->recommendedEyeHeight > 0 ? ctx->recommendedEyeHeight : 1024;
         if (tier == ENV_RES_LOW) {
             eyeW /= 2;
             eyeH /= 2;
+        }
+        // Round 9: the Standard tier's 1760 cap was what held the eye buffers
+        // under a Quest 3's panel; a size picked in the settings is taken as
+        // it is (eyeSizeFor already holds it to the runtime's maximum), only
+        // Low still halves it
+        if (ctx->eyeTargetW > 0 && tier != ENV_RES_LOW) {
+            maxEye = eyeW > eyeH ? eyeW : eyeH;
         }
         if (eyeW > maxEye) {
             eyeW = maxEye;

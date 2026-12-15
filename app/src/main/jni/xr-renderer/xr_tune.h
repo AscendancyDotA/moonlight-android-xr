@@ -33,6 +33,16 @@ int tuneFlip(int id, int units, int* saved);
 float tunePack(int id, int units);
 int tuneUnpack(float packed, int* id, int* units);
 
+// Round 9: whether a value does anything with the others as they stand
+// (tune, every value's units) in the view in force (dioramaOn): a diorama
+// value in the screen view, the hole fill in the diorama, Fixed scale's two
+// in another range mode and so on are greyed on the tab, and its help says
+// which value they wait on
+int tuneLive(int id, const int* tune, int dioramaOn);
+
+// The value a greyed one waits on, -1 for none (or when live)
+int tuneLiveNeeds(int id, const int* tune, int dioramaOn);
+
 // Short names, for the log
 const char* tuneName(int id);
 

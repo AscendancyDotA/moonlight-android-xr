@@ -1160,6 +1160,9 @@ static Vec3 furniturePoint(XrCtx* ctx, int hover, float u, float v, XrPosef scre
     if (hover == HOVER_KBPANEL || hover == HOVER_KBHANDLE || hover == HOVER_KBPIN) {
         return screenPoint(u, v, ctx->kbPose, ctx->kbW, ctx->kbH, 0.0f, 0);
     }
+    if (hover == HOVER_STATS || hover == HOVER_STATSHANDLE || hover == HOVER_STATSPIN) {
+        return screenPoint(u, v, ctx->statsPose, ctx->statsW, ctx->statsH, 0.0f, 0);
+    }
     if (hover == HOVER_EXITPROMPT) {
         return screenPoint(u, v, ctx->exitPose, ctx->exitW, ctx->exitH, 0.0f, 0);
     }
@@ -1379,6 +1382,10 @@ static void releaseInput(XrCtx* ctx, float* out) {
         ctx->kbGrab = 0;
         kbStorePlacement(ctx);
     }
+    if (ctx->panelGrab != 0) {
+        ctx->panelGrab = 0;
+        panelStore(ctx, ctx->panelGrabWhich);
+    }
     // Nothing is being read, so last frame's answer must not stand
     ctx->aimTracked[HAND_LEFT] = 0;
     ctx->aimTracked[HAND_RIGHT] = 0;
@@ -1510,10 +1517,25 @@ static void hoverSource(XrCtx* ctx, InputFrame* f, int h) {
     int onHandle = onKbPlane && !onKeyboard && kbHandleHit(kbU, kbV, ctx->kbW, ctx->kbH);
     int onPin = onKbPlane && !onKeyboard && !onHandle
             && kbHandleHit(1.0f - kbU, kbV, ctx->kbW, ctx->kbH);
+    // Round 9: the stats panel next, which stands beside the picture now and
+    // takes the grip and its handle and pin the keyboard's way
+    float stU = 0.0f, stV = 0.0f;
+    int statsPart = PANEL_PART_NONE;
+    if (!onKeyboard && !onHandle && !onPin && ctx->statsShown
+            && screenProject(f->aimPoses[h], ctx->statsPose, ctx->statsW, ctx->statsH, 0.0f, 0,
+                             &stU, &stV)) {
+        statsPart = panelPart(stU, stV, ctx->statsW, ctx->statsH);
+    }
     if (onKeyboard || onHandle || onPin) {
         f->hovers[h] = onKeyboard ? HOVER_KBPANEL : onHandle ? HOVER_KBHANDLE : HOVER_KBPIN;
         f->hitU[h] = kbU;
         f->hitV[h] = kbV;
+    }
+    else if (statsPart != PANEL_PART_NONE) {
+        f->hovers[h] = statsPart == PANEL_PART_BODY ? HOVER_STATS
+                : statsPart == PANEL_PART_HANDLE ? HOVER_STATSHANDLE : HOVER_STATSPIN;
+        f->hitU[h] = stU;
+        f->hitV[h] = stV;
     }
     else if (!f->roomOn) {
         if (screenProject(f->aimPoses[h], f->screenPose, ctx->screenWidth, f->height,
@@ -2071,6 +2093,8 @@ static void clearHotState(XrCtx* ctx) {
     ctx->kb2KeyDown = 0;
     ctx->kbHandleHot = 0;
     ctx->kbPinHot = 0;
+    ctx->panelHot[PANEL_COG] = PANEL_PART_NONE;
+    ctx->panelHot[PANEL_STATS] = PANEL_PART_NONE;
     ctx->exitButtonHot = 0;
     ctx->exitHoverZone = EXIT_ZONE_NONE;
     ctx->stereoButtonHot = 0;
@@ -2374,8 +2398,9 @@ static int applyKbGrab(XrCtx* ctx, InputFrame* f) {
         }
         return 1;
     }
-    if (!ctx->kbOpen || ctx->pickerOpen || ctx->cogOpen || ctx->exitConfirmOpen
-            || ctx->kofiOpen || ctx->hintOpen || ctx->grabMode != GRAB_NONE) {
+    // Round 9: with the settings panel up too, since the two are used together
+    if (!ctx->kbOpen || ctx->pickerOpen || ctx->exitConfirmOpen || ctx->kofiOpen
+            || ctx->hintOpen || ctx->grabMode != GRAB_NONE || ctx->panelGrab != 0) {
         return 0;
     }
     for (int h = 0; h < HAND_COUNT; h++) {
@@ -2414,6 +2439,157 @@ static int applyKbGrab(XrCtx* ctx, InputFrame* f) {
 static void placeKeyboard(XrCtx* ctx) {
     if (ctx->kbOpen && ctx->kbGrab == 0) {
         ctx->kbPose = kbPanelPose(ctx, &ctx->kbW, &ctx->kbH);
+    }
+}
+
+// Round 9: where the settings panel and the stats hang this frame, while
+// they are not held: tethered they follow the picture, free they stay put.
+// The settings panel stays where it is while a Screen tab track moves the
+// picture under it, so the thumb does not slide out from under the ray.
+static void placePanels(XrCtx* ctx) {
+    int cogHeld = ctx->panelGrab != 0 && ctx->panelGrabWhich == PANEL_COG;
+    int screenDrag = ctx->cogDragSlider >= 0 && ctx->cogDragFace == COG_TAB_SCREEN;
+    if (ctx->cogOpen && !cogHeld && !screenDrag) {
+        ctx->cogPose = cogPlacedPose(ctx, &ctx->cogW, &ctx->cogH);
+    }
+    ctx->statsShown = ctx->overlayHasContent && ctx->overlayVisible;
+    int statsHeld = ctx->panelGrab != 0 && ctx->panelGrabWhich == PANEL_STATS;
+    if (!statsHeld) {
+        ctx->statsPose = statsPlacedPose(ctx, &ctx->statsW, &ctx->statsH);
+    }
+}
+
+// A panel's pin pressed: on the picture or free, from where it is, with the
+// keyboard's toasts
+static void togglePanelPin(XrCtx* ctx, int panel) {
+    PanelPlace* p = &ctx->panelPlace[panel];
+    int mode = p->mode == KB_PLACE_FREE ? KB_PLACE_TETHERED : KB_PLACE_FREE;
+    if (panel == PANEL_COG) {
+        panelPlaceSetMode(p, mode, furniturePose(ctx), ctx->cogPose, ctx->cogW,
+                          cogDefaultWidth(ctx));
+    }
+    else {
+        int usedW = ctx->overlayUsedW > 0 ? ctx->overlayUsedW : OVERLAY_WIDTH;
+        panelPlaceSetMode(p, mode, furniturePose(ctx), ctx->statsPose,
+                          ctx->statsW * (float)OVERLAY_REF_WIDTH / (float)usedW,
+                          statsDefaultUnit(ctx));
+    }
+    ctx->panelPlaceDirty |= 1 << panel;
+    noticePush(&ctx->notices, mode == KB_PLACE_FREE ? TOAST_KB_FREE : TOAST_KB_TETHERED, 0);
+    ctx->clickPending = 1;
+    LOGEV("%s %s", panel == PANEL_COG ? "settings panel" : "stats",
+          mode == KB_PLACE_FREE ? "free" : "on the picture");
+}
+
+// Round 9: grabbing the settings panel or the stats, the keyboard's way: the
+// grip on it carries it six ways on the hand, the grip or the trigger on its
+// corner handle resizes it about its top left corner. Let go, it stays, its
+// placement stored. Returns 1 while a grab is on, which owns the hand.
+static int applyPanelGrab(XrCtx* ctx, InputFrame* f) {
+    if (ctx->panelGrab != 0) {
+        int which = ctx->panelGrabWhich;
+        int h = ctx->panelGrabHand;
+        int held = ctx->panelGrabByTrigger ? ctx->triggerDown[h] : ctx->grabDown[h];
+        int up = which == PANEL_COG ? ctx->cogOpen : ctx->statsShown;
+        XrPosef* pose = which == PANEL_COG ? &ctx->cogPose : &ctx->statsPose;
+        float* w = which == PANEL_COG ? &ctx->cogW : &ctx->statsW;
+        float* hgt = which == PANEL_COG ? &ctx->cogH : &ctx->statsH;
+        if (!up || !held || !f->aimValid[h]) {
+            LOGEV("%s %s ended: %.2f m wide at %.2f %.2f %.2f",
+                  which == PANEL_COG ? "settings panel" : "stats",
+                  ctx->panelGrab == 1 ? "move" : "resize", *w, pose->position.x,
+                  pose->position.y, pose->position.z);
+            ctx->panelGrab = 0;
+            if (up) {
+                panelStore(ctx, which);
+            }
+            return 0;
+        }
+        if (ctx->panelGrab == 1) {
+            *pose = kbFollow(ctx->panelGrabAim, ctx->panelGrabPose, f->aimPoses[h]);
+        }
+        else {
+            float u, v;
+            if (screenProject(f->aimPoses[h], ctx->panelGrabPose, ctx->panelGrabW,
+                              ctx->panelGrabH, 0.0f, 0, &u, &v)) {
+                // The width in metres along the diagonal from the top left
+                // corner, held to the keyboard's range of its default
+                int usedW = ctx->overlayUsedW > 0 ? ctx->overlayUsedW : OVERLAY_WIDTH;
+                float def = which == PANEL_COG ? cogDefaultWidth(ctx)
+                        : statsDefaultUnit(ctx) * (float)usedW / (float)OVERLAY_REF_WIDTH;
+                float grabScale = ctx->panelGrabW / fmaxf(def, 1e-4f);
+                float scale = kbResizeScale(grabScale, u, v, ctx->panelGrabW, ctx->panelGrabH);
+                *w = def * scale;
+                *hgt = ctx->panelGrabH * (*w / fmaxf(ctx->panelGrabW, 1e-4f));
+                *pose = kbResizePose(ctx->panelGrabPose, ctx->panelGrabW, ctx->panelGrabH, *w,
+                                     *hgt);
+            }
+        }
+        return 1;
+    }
+    if (ctx->grabMode != GRAB_NONE || ctx->kbGrab != 0 || ctx->pickerOpen
+            || ctx->exitConfirmOpen || ctx->kofiOpen || ctx->hintOpen || ctx->reportOpen) {
+        return 0;
+    }
+    for (int h = 0; h < HAND_COUNT; h++) {
+        if (!f->aimValid[h] || !canPoint(ctx, f, h)) {
+            continue;
+        }
+        for (int which = 0; which < PANEL_COUNT; which++) {
+            int up = which == PANEL_COG ? ctx->cogOpen : ctx->statsShown;
+            if (!up) {
+                continue;
+            }
+            XrPosef pose = which == PANEL_COG ? ctx->cogPose : ctx->statsPose;
+            float w = which == PANEL_COG ? ctx->cogW : ctx->statsW;
+            float hh = which == PANEL_COG ? ctx->cogH : ctx->statsH;
+            float u, v;
+            if (!screenProject(f->aimPoses[h], pose, w, hh, 0.0f, 0, &u, &v)) {
+                continue;
+            }
+            int part = panelPart(u, v, w, hh);
+            // The keyboard owns the ground it covers
+            int hv = f->hovers[h];
+            if (hv == HOVER_KBPANEL || hv == HOVER_KBHANDLE || hv == HOVER_KBPIN) {
+                part = PANEL_PART_NONE;
+            }
+            int move = part == PANEL_PART_BODY && ctx->gripEdge[h];
+            int resize = part == PANEL_PART_HANDLE && (ctx->gripEdge[h] || ctx->triggerEdge[h]);
+            if (!move && !resize) {
+                continue;
+            }
+            ctx->panelGrab = move ? 1 : 2;
+            ctx->panelGrabWhich = which;
+            ctx->panelGrabHand = h;
+            ctx->panelGrabByTrigger = resize && !ctx->gripEdge[h];
+            ctx->panelGrabAim = f->aimPoses[h];
+            ctx->panelGrabPose = pose;
+            ctx->panelGrabW = w;
+            ctx->panelGrabH = hh;
+            if (ctx->cogDragSlider >= 0) {
+                cogDragEnded(ctx, f->out);
+            }
+            if (ctx->triggerEdge[h]) {
+                swallowTrigger(ctx, h);
+            }
+            LOGEV("%s %s by hand %d, %s", which == PANEL_COG ? "settings panel" : "stats",
+                  move ? "picked up" : "resize", h,
+                  ctx->panelPlace[which].mode == KB_PLACE_FREE ? "free" : "on the picture");
+            return 1;
+        }
+    }
+    return 0;
+}
+
+// Both panels' placements, when either changed, for Java to store
+static void writePanelPlace(XrCtx* ctx, float* out) {
+    if (ctx->panelPlaceDirty == 0) {
+        return;
+    }
+    out[IN_PANEL_PLACE_DIRTY] = (float)ctx->panelPlaceDirty;
+    ctx->panelPlaceDirty = 0;
+    for (int p = 0; p < PANEL_COUNT; p++) {
+        panelPlacePack(&ctx->panelPlace[p], &out[IN_PANEL_PLACE + p * KB_PLACE_VALUES]);
     }
 }
 
@@ -2513,12 +2689,88 @@ static void cogStartDrag(XrCtx* ctx, InputFrame* f, int h, int face, int row, fl
     cogApplySlider(ctx, face, row, pu);
 }
 
-// Modal in the same way the grid is, and against the pose frozen when
-// it opened rather than wherever the screen has since been dragged to
+// Round 9: a source off the settings panel but on the keyboard or the
+// stats, which stay usable while the panel is up: the keys type, the pins
+// switch, and a press there does not put the panel away. Returns 1 when the
+// source is on one of them.
+static int besideCogPanel(XrCtx* ctx, InputFrame* f, int h) {
+    int hv = f->hovers[h];
+    if (ctx->kbOpen && (hv == HOVER_KBPANEL || hv == HOVER_KBHANDLE || hv == HOVER_KBPIN)) {
+        f->hand = h;
+        f->hover = hv;
+        if (hv == HOVER_KBPANEL) {
+            if (touchKeyboard(ctx, f, h)) {
+                ctx->clickPending = 1;
+                swallowTrigger(ctx, h);
+            }
+        }
+        else if (hv == HOVER_KBHANDLE) {
+            ctx->kbHandleHot = 1;
+        }
+        else {
+            ctx->kbPinHot = 1;
+            if (ctx->triggerEdge[h]) {
+                kbSetPlaceMode(ctx, ctx->kbPlaceMode == KB_PLACE_FREE ? KB_PLACE_TETHERED
+                                                                      : KB_PLACE_FREE);
+                noticePush(&ctx->notices, ctx->kbPlaceMode == KB_PLACE_FREE ? TOAST_KB_FREE
+                                                                         : TOAST_KB_TETHERED, 0);
+                ctx->clickPending = 1;
+                swallowTrigger(ctx, h);
+            }
+        }
+        return 1;
+    }
+    if (ctx->statsShown && (hv == HOVER_STATS || hv == HOVER_STATSHANDLE || hv == HOVER_STATSPIN)) {
+        f->hand = h;
+        f->hover = hv;
+        ctx->panelHot[PANEL_STATS] = hv == HOVER_STATS ? PANEL_PART_BODY
+                : hv == HOVER_STATSHANDLE ? PANEL_PART_HANDLE : PANEL_PART_PIN;
+        if (ctx->triggerEdge[h]) {
+            if (hv == HOVER_STATSPIN) {
+                togglePanelPin(ctx, PANEL_STATS);
+            }
+            swallowTrigger(ctx, h);
+        }
+        return 1;
+    }
+    return 0;
+}
+
+// Round 9: the hover help's row, what IN_HELP hands Java once it has stayed
+// put HELP_DWELL_NS. Greyed rows have help too: it says what they wait on.
+static void cogHelpAt(XrCtx* ctx, int face, float pu, float pv, int64_t now) {
+    int id = -1;
+    if (pv >= COG_TAB_BAR_B && face != COG_TAB_ABOUT) {
+        int rows = cogTabRowCount(face);
+        for (int s = 0; s < rows; s++) {
+            if (fabsf(pv - cogRowV(face, s)) < cogRowHalf(face)) {
+                id = face * HELP_FACE_STRIDE + s;
+                break;
+            }
+        }
+        float t = face == COG_TAB_DISPLAY ? COG_DISPLAY_RESET_T : COG_RESET_T;
+        float b = face == COG_TAB_DISPLAY ? COG_DISPLAY_RESET_B : COG_RESET_B;
+        if (id < 0 && pv >= t && pv <= b) {
+            id = face * HELP_FACE_STRIDE + HELP_ROW_BUTTON + (pu > 0.5f ? 1 : 0);
+        }
+    }
+    if (id != ctx->helpHover) {
+        ctx->helpHover = id;
+        ctx->helpSinceNs = now;
+    }
+}
+
+// Modal in the same way the grid is, but placed the keyboard's way (round
+// 9), with the keyboard and the stats beside it still in reach
 static void updateCogPanel(XrCtx* ctx, InputFrame* f) {
     f->hover = HOVER_COGPANEL;
     f->hand = -1;
     int face = cogFace(ctx);
+    int helpSeen = 0;
+    if (ctx->panelGrab != 0) {
+        // Carried or resized: the grab has the hand, nothing else here
+        return;
+    }
 
     // A drag keeps the hand that started it, and keeps it even once the
     // ray has wandered off the panel, so a slider can be run to either end
@@ -2566,20 +2818,38 @@ static void updateCogPanel(XrCtx* ctx, InputFrame* f) {
     }
 
     for (int h = 0; f->hand < 0 && h < SRC_COUNT; h++) {
-        float pu, pv;
+        float pu = 0.0f, pv = 0.0f;
         if (!canPoint(ctx, f, h)) {
             continue;
         }
-        if (!screenProject(f->aimPoses[h], ctx->cogPose, ctx->cogW, ctx->cogH,
-                           0.0f, 0, &pu, &pv)) {
-            continue;
+        int panelPartHit = screenProject(f->aimPoses[h], ctx->cogPose, ctx->cogW, ctx->cogH,
+                                 0.0f, 0, &pu, &pv)
+                ? panelPart(pu, pv, ctx->cogW, ctx->cogH) : PANEL_PART_NONE;
+        // Round 9: its corner handle (the grab starts in applyPanelGrab) and
+        // its pin, the keyboard's way
+        if (panelPartHit == PANEL_PART_HANDLE || panelPartHit == PANEL_PART_PIN) {
+            f->hand = h;
+            f->hitU[h] = pu;
+            f->hitV[h] = pv;
+            ctx->panelHot[PANEL_COG] = panelPartHit;
+            if (panelPartHit == PANEL_PART_PIN && ctx->triggerEdge[h]) {
+                togglePanelPin(ctx, PANEL_COG);
+                swallowTrigger(ctx, h);
+            }
+            break;
         }
-        if (pu < 0.0f || pu > 1.0f || pv < 0.0f || pv > 1.0f) {
+        if (panelPartHit != PANEL_PART_BODY) {
+            if (besideCogPanel(ctx, f, h)) {
+                break;
+            }
             continue;
         }
         f->hand = h;
         f->hitU[h] = pu;
         f->hitV[h] = pv;
+        ctx->panelHot[PANEL_COG] = PANEL_PART_BODY;
+        cogHelpAt(ctx, face, pu, pv, f->now);
+        helpSeen = 1;
 
         // The tab bar runs across the top, one even slot per tab. A press
         // up here changes tab and reaches nothing else.
@@ -2659,17 +2929,40 @@ static void updateCogPanel(XrCtx* ctx, InputFrame* f) {
             break;
         }
 
-        // The screen, 3D and Picture tabs have a reset button under their
-        // rows, the Diorama tab its A/B button there
-        int onReset = (face == COG_TAB_SCREEN || face == COG_TAB_3D || face == COG_TAB_PICTURE
-                       || cogFaceIsDio(face))
-                && pu >= COG_RESET_L && pu <= COG_RESET_R
-                && pv >= COG_RESET_T && pv <= COG_RESET_B;
-        if (onReset && ctx->triggerEdge[h]) {
+        // Every tab but About has a reset button under its rows (round 9 gave
+        // the Display and Room tabs theirs); the Diorama tab's pages have
+        // their A/B button left of it, and the Presets page's reset puts
+        // every page back
+        float buttonT = face == COG_TAB_DISPLAY ? COG_DISPLAY_RESET_T : COG_RESET_T;
+        float buttonB = face == COG_TAB_DISPLAY ? COG_DISPLAY_RESET_B : COG_RESET_B;
+        int onButtons = pv >= buttonT && pv <= buttonB;
+        int dio = cogFaceIsDio(face);
+        int presets = dio && cogDioPage(face) == TUNE_PAGE_PRESETS;
+        int onAb = dio && !presets && onButtons && pu >= COG_AB_L && pu <= COG_AB_R;
+        int onPageReset = dio && onButtons && pu >= COG_PAGE_RESET_L && pu <= COG_PAGE_RESET_R;
+        int onReset = !dio && onButtons && pu >= COG_RESET_L && pu <= COG_RESET_R
+                && (face == COG_TAB_SCREEN || face == COG_TAB_3D || face == COG_TAB_PICTURE
+                    || face == COG_TAB_DISPLAY || face == COG_FACE_ROOM);
+        if ((onAb || onPageReset || onReset) && ctx->triggerEdge[h]) {
             ctx->clickPending = 1;
         }
-        if (onReset && ctx->triggerEdge[h] && cogFaceIsDio(face)) {
+        if (onAb && ctx->triggerEdge[h]) {
             tuneAb(ctx, f->out);
+        }
+        else if (onPageReset && ctx->triggerEdge[h]) {
+            tuneResetPage(ctx, cogDioPage(face));
+            f->out[IN_SETTING] = (float)SETTING_RESET_PAGE;
+            f->out[IN_SETTING_VALUE] = (float)face;
+        }
+        else if (onReset && ctx->triggerEdge[h] && face == COG_TAB_DISPLAY) {
+            displayReset(ctx);
+            f->out[IN_SETTING] = (float)SETTING_RESET_PAGE;
+            f->out[IN_SETTING_VALUE] = (float)face;
+        }
+        else if (onReset && ctx->triggerEdge[h] && face == COG_FACE_ROOM) {
+            roomReset(ctx);
+            f->out[IN_SETTING] = (float)SETTING_RESET_PAGE;
+            f->out[IN_SETTING_VALUE] = (float)face;
         }
         else if (onReset && ctx->triggerEdge[h] && face == COG_TAB_3D) {
             // The running model's own pair, handed down when the session
@@ -2706,6 +2999,10 @@ static void updateCogPanel(XrCtx* ctx, InputFrame* f) {
             cogStartDrag(ctx, f, h, face, row, pu, pv);
             ctx->clickPending = 1;
         }
+    }
+
+    if (!helpSeen) {
+        cogHelpAt(ctx, -1, 0.0f, 0.0f, f->now);
     }
 
     // A press that lands off the panel closes it, which is also how the
@@ -2994,6 +3291,7 @@ static void updateFurniture(XrCtx* ctx, InputFrame* f) {
                 // thing every time
                 ctx->cogTab = COG_TAB_SCREEN;
                 ctx->cogPose = cogPanelPose(ctx, &ctx->cogW, &ctx->cogH);
+                ctx->helpHover = -1;
             }
         }
     }
@@ -3080,6 +3378,19 @@ static void updateFurniture(XrCtx* ctx, InputFrame* f) {
     else if (f->hover == HOVER_KBHANDLE) {
         // The grab itself starts in applyKbGrab, on the same press
         ctx->kbHandleHot = 1;
+    }
+    else if (f->hover == HOVER_STATS || f->hover == HOVER_STATSHANDLE
+             || f->hover == HOVER_STATSPIN) {
+        // Round 9: the stats take no press of their own but their pin; the
+        // grab starts in applyPanelGrab, and a press here is not the host's
+        ctx->panelHot[PANEL_STATS] = f->hover == HOVER_STATS ? PANEL_PART_BODY
+                : f->hover == HOVER_STATSHANDLE ? PANEL_PART_HANDLE : PANEL_PART_PIN;
+        if (ctx->triggerEdge[f->hand]) {
+            if (f->hover == HOVER_STATSPIN) {
+                togglePanelPin(ctx, PANEL_STATS);
+            }
+            swallowTrigger(ctx, f->hand);
+        }
     }
     else if (f->hover == HOVER_KBPIN) {
         ctx->kbPinHot = 1;
@@ -3733,7 +4044,13 @@ static void handBack(JNIEnv* env, XrCtx* ctx, float* out, jfloatArray outArr) {
     out[IN_KB_SHEET] = -1.0f;
     out[IN_KB_LOCKS] = 0.0f;
     out[IN_REPORT_ZONE] = -1.0f;
+    out[IN_HELP] = -1.0f;
     if (ctx != NULL) {
+        // Round 9: the help for the row under the ray, once it has stayed
+        if (ctx->cogOpen && ctx->helpHover >= 0
+                && nowNs() - ctx->helpSinceNs >= HELP_DWELL_NS) {
+            out[IN_HELP] = (float)ctx->helpHover;
+        }
         out[IN_PAD] = ctx->padAttached ? 1.0f : 0.0f;
         out[IN_PAD_BUTTONS] = (float)ctx->pad.buttons;
         out[IN_PAD_LT] = (float)ctx->pad.leftTrigger;
@@ -3931,6 +4248,8 @@ Java_com_limelight_binding_video_XrRenderer_nativeUpdateInput(JNIEnv* env, jobje
     }
     updateHeadTurn(ctx, &f);
 
+    // Round 9: the panels where they hang this frame, before the rays look
+    placePanels(ctx);
     readSources(ctx, &f);
     gazeBridgeTrack(&ctx->gazeBridge, f.gazeAsked, f.gazeUsable, f.now);
     updateLockGesture(ctx, &f);
@@ -3973,6 +4292,9 @@ Java_com_limelight_binding_video_XrRenderer_nativeUpdateInput(JNIEnv* env, jobje
     applyGrab(ctx, f.aimPoses, f.aimValid, f.grab, f.hand, f.hover, ctx->hoverCorner,
               offPicture, f.height, f.curved);
     int kbHeld = applyKbGrab(ctx, &f);
+    int panelHeld = applyPanelGrab(ctx, &f);
+    // Again after the grabs, so a tethered panel follows a picture just moved
+    placePanels(ctx);
     f.screenPose = ctx->screenPose;
     f.height = ctx->screenWidth * pictureAspect(ctx);
     f.radius = ctx->screenRadius;
@@ -3995,6 +4317,7 @@ Java_com_limelight_binding_video_XrRenderer_nativeUpdateInput(JNIEnv* env, jobje
     ctx->beamFree = 0;
     ctx->beam2Visible = 0;
     writeKbPlace(ctx, out);
+    writePanelPlace(ctx, out);
     // Eyes aim by looking, so a ray out of the face would be nonsense, and a
     // cursor riding on them shakes too much to be anything but a distraction.
     // Gaze draws nothing: the handle lighting up is the feedback.
@@ -4004,6 +4327,33 @@ Java_com_limelight_binding_video_XrRenderer_nativeUpdateInput(JNIEnv* env, jobje
 
     if (ctx->grabMode != GRAB_NONE) {
         beamToHandle(ctx, &f);
+        writeInputPose(ctx, out);
+        handBack(env, ctx, out, outArr);
+        return;
+    }
+    if (panelHeld) {
+        // The ray stays on the panel it carries or resizes, as the keyboard's
+        int h = ctx->panelGrabHand;
+        int cog = ctx->panelGrabWhich == PANEL_COG;
+        XrPosef pose = cog ? ctx->cogPose : ctx->statsPose;
+        float w = cog ? ctx->cogW : ctx->statsW;
+        float hh = cog ? ctx->cogH : ctx->statsH;
+        float u = ctx->panelGrab == 2 ? 1.0f : 0.5f;
+        float v = ctx->panelGrab == 2 ? 1.0f : 0.5f;
+        if (ctx->panelGrab == 1) {
+            screenProject(f.aimPoses[h], pose, w, hh, 0.0f, 0, &u, &v);
+        }
+        Vec3 end = screenPoint(u, v, pose, w, hh, 0.0f, 0);
+        ctx->buttonsDown = 0;
+        ctx->beamStart = f.aimPoses[h].position;
+        ctx->beamEnd.x = end.x;
+        ctx->beamEnd.y = end.y;
+        ctx->beamEnd.z = end.z;
+        ctx->beamVisible = f.headValid;
+        ctx->beamGaze = 0;
+        ctx->hoverKind = cog ? HOVER_COGPANEL : HOVER_STATS;
+        ctx->panelHot[ctx->panelGrabWhich] = ctx->panelGrab == 2 ? PANEL_PART_HANDLE
+                                                                 : PANEL_PART_BODY;
         writeInputPose(ctx, out);
         handBack(env, ctx, out, outArr);
         return;
@@ -4052,7 +4402,9 @@ Java_com_limelight_binding_video_XrRenderer_nativeUpdateInput(JNIEnv* env, jobje
             || f.hover == HOVER_KBPIN || f.hover == HOVER_EXITBUTTON
             || f.hover == HOVER_EXITPROMPT || f.hover == HOVER_STEREOBUTTON
             || f.hover == HOVER_RAYBUTTON || f.hover == HOVER_AIMBUTTON
-            || f.hover == HOVER_PADBUTTON || f.hover == HOVER_REPORT || f.hover == HOVER_KOFI)
+            || f.hover == HOVER_PADBUTTON || f.hover == HOVER_REPORT || f.hover == HOVER_KOFI
+            || f.hover == HOVER_STATS || f.hover == HOVER_STATSHANDLE
+            || f.hover == HOVER_STATSPIN)
             && f.headValid && f.hand >= 0) {
         beamToFurniture(ctx, &f);
     }
@@ -4093,6 +4445,28 @@ Java_com_limelight_binding_video_XrRenderer_nativeSetRumble(JNIEnv* env, jobject
         LOGI("rumble from the host stopped after %ld pulses", ctx->rumblePulses);
     }
     ctx->rumbleOn = on;
+}
+
+// Round 9: puts back a panel's placement (PANEL_) saved from a previous
+// session, as writePanelPlace handed it out. Before the first frame.
+JNIEXPORT void JNICALL
+Java_com_limelight_binding_video_XrRenderer_nativeSetPanelPlace(JNIEnv* env, jobject thiz,
+                                                                jlong handle, jint panel,
+                                                                jfloatArray arr) {
+    XrCtx* ctx = (XrCtx*)(intptr_t)handle;
+    if (ctx == NULL || arr == NULL || panel < 0 || panel >= PANEL_COUNT
+            || (*env)->GetArrayLength(env, arr) < PANEL_PLACE_VALUES) {
+        return;
+    }
+    float p[PANEL_PLACE_VALUES];
+    (*env)->GetFloatArrayRegion(env, arr, 0, PANEL_PLACE_VALUES, p);
+    panelPlaceUnpack(&ctx->panelPlace[panel], p);
+    LOGI("%s placement restored: %s, scale %.2f%s",
+         panel == PANEL_COG ? "settings panel" : "stats",
+         ctx->panelPlace[panel].mode == KB_PLACE_FREE ? "free" : "on the picture",
+         ctx->panelPlace[panel].scale,
+         ctx->panelPlace[panel].tetherValid || ctx->panelPlace[panel].freeValid ? ""
+                                                                               : " (default)");
 }
 
 // Puts back the keyboard's placement saved from a previous session, as

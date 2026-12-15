@@ -15,7 +15,8 @@ TESTS := $(OUT)/test_math $(OUT)/test_depthmap $(OUT)/test_atlas $(OUT)/test_roo
          $(OUT)/test_pinch $(OUT)/test_notice $(OUT)/test_glow $(OUT)/test_grade \
          $(OUT)/test_keys $(OUT)/test_controller $(OUT)/test_headaim $(OUT)/test_gamepad \
          $(OUT)/test_crop $(OUT)/test_boundary $(OUT)/test_stagecost $(OUT)/test_kbplace \
-         $(OUT)/test_netfill $(OUT)/test_diorama $(OUT)/test_depthrange
+         $(OUT)/test_netfill $(OUT)/test_diorama $(OUT)/test_depthrange \
+         $(OUT)/test_steady $(OUT)/test_panelplace
 
 .PHONY: test clean
 
@@ -156,3 +157,17 @@ $(OUT)/test_depthrange: test_depthrange.c check.h $(SRC)/xr_depthrange.c $(SRC)/
                         $(SRC)/xr_rangenet.h $(SRC)/xr_shared.h $(SRC)/xr_tune.c $(SRC)/xr_tune.h
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -O2 $(INCLUDES) -o $@ test_depthrange.c $(SRC)/xr_depthrange.c $(SRC)/xr_tune.c -lm
+
+# Round 9: the per texel steady filter, the cut hold, the mesh ramp and the
+# range lock
+$(OUT)/test_steady: test_steady.c check.h $(SRC)/xr_steady.c $(SRC)/xr_steady.h $(SRC)/xr_shared.h \
+                    $(SRC)/xr_tune.c $(SRC)/xr_tune.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -O2 $(INCLUDES) -o $@ test_steady.c $(SRC)/xr_steady.c $(SRC)/xr_tune.c -lm
+
+# Round 9: where the settings panel and the stats hang, tethered or free
+$(OUT)/test_panelplace: test_panelplace.c check.h $(SRC)/xr_panelplace.c $(SRC)/xr_panelplace.h \
+                        $(SRC)/xr_kbplace.c $(SRC)/xr_kbplace.h $(SRC)/xr_math.c $(SRC)/xr_math.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) $(INCLUDES) -o $@ test_panelplace.c $(SRC)/xr_panelplace.c $(SRC)/xr_kbplace.c \
+	    $(SRC)/xr_math.c -lm

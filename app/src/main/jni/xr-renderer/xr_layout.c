@@ -238,12 +238,43 @@ float roomCornerSide(float distance) {
     return CORNER_FRAC * STAND_IN_WIDTH_M * distance / STAND_IN_DISTANCE_M;
 }
 
+void eyeSizeFor(int mode, int value, int recW, int recH, int maxW, int maxH, int panelW,
+                int panelH, int* outW, int* outH) {
+    int w = recW > 0 ? recW : 1024;
+    int h = recH > 0 ? recH : 1024;
+    int pw = panelW > 0 ? panelW : w;
+    int ph = panelH > 0 ? panelH : h;
+    if (mode == EYE_RES_PANEL) {
+        w = pw;
+        h = ph;
+    }
+    else if (mode == EYE_RES_PERCENT && value > 0) {
+        w = (int)((float)pw * (float)value / 100.0f + 0.5f);
+        h = (int)((float)ph * (float)value / 100.0f + 0.5f);
+    }
+    else if (mode == EYE_RES_MAX && maxW > 0 && maxH > 0) {
+        w = maxW;
+        h = maxH;
+    }
+    else if (mode == EYE_RES_WIDTH && value > 0) {
+        h = (int)((float)value * (float)h / (float)w + 0.5f);
+        w = value;
+    }
+    if (maxW > 0 && w > maxW) w = maxW;
+    if (maxH > 0 && h > maxH) h = maxH;
+    *outW = w < 256 ? 256 : w;
+    *outH = h < 256 ? 256 : h;
+}
+
 int cogFaceIsDio(int face) {
-    return face == COG_TAB_DIORAMA || face == COG_FACE_DIO_DEPTH || face == COG_FACE_DIO_RANGE;
+    return face == COG_TAB_DIORAMA || face == COG_FACE_DIO_DEPTH || face == COG_FACE_DIO_RANGE
+            || face == COG_FACE_DIO_STEADY || face == COG_FACE_DIO_PRESETS;
 }
 
 int cogDioPage(int face) {
-    return face == COG_FACE_DIO_DEPTH ? 1 : face == COG_FACE_DIO_RANGE ? 2 : 0;
+    return face == COG_FACE_DIO_DEPTH ? 1 : face == COG_FACE_DIO_RANGE ? 2
+            : face == COG_FACE_DIO_STEADY ? 3 : face == COG_FACE_DIO_PRESETS ? TUNE_PAGE_PRESETS
+            : 0;
 }
 
 int cogDioTune(int face, int row) {

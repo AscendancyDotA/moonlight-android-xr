@@ -520,7 +520,11 @@ static void testTheRowsFit(void) {
     CHECK(COG_OPTION_GAMEPAD == COG_OPTION_HEAD_AIM + 1);
     CHECK(COG_OPTION_POINTER_SLEEP == COG_OPTION_GAMEPAD + 1);
     CHECK_NEAR(cogRowV(COG_TAB_DISPLAY, 0), 0.197, 1e-6);
-    CHECK_NEAR(cogRowV(COG_TAB_DISPLAY, COG_DISPLAY_SLIDER_ROW), 0.917, 1e-5);
+    // Round 9: closer, so the tab's reset button fits under the glow level
+    CHECK_NEAR(cogRowV(COG_TAB_DISPLAY, COG_DISPLAY_SLIDER_ROW), 0.857, 1e-3);
+    CHECK(cogRowV(COG_TAB_DISPLAY, COG_DISPLAY_SLIDER_ROW) + cogRowHalf(COG_TAB_DISPLAY)
+          <= COG_DISPLAY_RESET_T);
+    CHECK(COG_DISPLAY_RESET_B <= 1.0f);
     // Its first band starts under the tab bar, and its cells are shallower
     // than the rows are apart
     CHECK(cogRowV(COG_TAB_DISPLAY, 0) - cogRowHalf(COG_TAB_DISPLAY) >= COG_TAB_BAR_B);
@@ -566,12 +570,15 @@ static void testTheRowsFit(void) {
     CHECK(COG_ART_ROOM_DIORAMA == COG_ART_ROOM + COG_TAB_DIORAMA + 1);
     CHECK(COG_ART_DIO_DEPTH == COG_ART_DISPLAY_WORLD + 1);
     CHECK(COG_ART_DIO_RANGE == COG_ART_ROOM_DIO_DEPTH + 1);
-    CHECK(COG_ART_COUNT == COG_ART_ROOM_DIO_RANGE + 1);
+    CHECK(COG_ART_DIO_STEADY == COG_ART_ROOM_DIO_RANGE + 1);
+    CHECK(COG_ART_DIO_PRESETS == COG_ART_ROOM_DIO_STEADY + 1);
+    CHECK(COG_ART_COUNT == COG_ART_ROOM_DIO_PRESETS + 1);
     // The Diorama tab: thirteen rows clear of the tab bar and the A/B button,
     // its thumbs and cells inside a row, every value's steps whole
     for (int face = COG_TAB_DIORAMA; face != -1;
          face = face == COG_TAB_DIORAMA ? COG_FACE_DIO_DEPTH
-                : face == COG_FACE_DIO_DEPTH ? COG_FACE_DIO_RANGE : -1) {
+                : face == COG_FACE_DIO_DEPTH ? COG_FACE_DIO_RANGE
+                : face == COG_FACE_DIO_RANGE ? COG_FACE_DIO_STEADY : -1) {
         CHECK(cogFaceIsDio(face));
         CHECK(cogRowV(face, 0) - cogRowHalf(face) >= COG_TAB_BAR_B);
         CHECK(cogRowV(face, COG_DIO_ROW_COUNT - 1) + cogRowHalf(face) < COG_RESET_T);
@@ -929,6 +936,32 @@ static void testTheButtonCells(void) {
     free(atlas);
 }
 
+// Round 9: the eye buffers' size from the setting, held to what the runtime allows
+static void testTheEyeSize(void) {
+    int w = 0, h = 0;
+    // Quest 3 numbers: recommended 1680x1760, max 3360x3520 (2x), panel 2064x2208
+    eyeSizeFor(EYE_RES_RECOMMENDED, 0, 1680, 1760, 3360, 3520, 2064, 2208, &w, &h);
+    CHECK(w == 1680 && h == 1760);
+    eyeSizeFor(EYE_RES_PANEL, 100, 1680, 1760, 3360, 3520, 2064, 2208, &w, &h);
+    CHECK(w == 2064 && h == 2208);
+    eyeSizeFor(EYE_RES_PERCENT, 120, 1680, 1760, 3360, 3520, 2064, 2208, &w, &h);
+    CHECK(w == 2477 && h == 2650);
+    eyeSizeFor(EYE_RES_MAX, 0, 1680, 1760, 3360, 3520, 2064, 2208, &w, &h);
+    CHECK(w == 3360 && h == 3520);
+    // A typed width keeps the recommended shape
+    eyeSizeFor(EYE_RES_WIDTH, 2400, 1680, 1760, 3360, 3520, 2064, 2208, &w, &h);
+    CHECK(w == 2400 && h == 2514);
+    // Past the runtime's largest: held there, never refused
+    eyeSizeFor(EYE_RES_WIDTH, 9000, 1680, 1760, 3360, 3520, 2064, 2208, &w, &h);
+    CHECK(w == 3360 && h == 3520);
+    // An unknown panel reads as the recommendation
+    eyeSizeFor(EYE_RES_PANEL, 100, 1680, 1760, 3360, 3520, 0, 0, &w, &h);
+    CHECK(w == 1680 && h == 1760);
+    // Nothing known at all, and a tiny value floored
+    eyeSizeFor(EYE_RES_PERCENT, 1, 0, 0, 0, 0, 0, 0, &w, &h);
+    CHECK(w == 256 && h == 256);
+}
+
 int main(void) {
     testTheButtonCells();
     testTheRowsFit();
@@ -952,5 +985,6 @@ int main(void) {
     testTheTrackParts();
     testTheStepsLandOnTheGrid();
     testEveryTrackHasItsSteps();
+    testTheEyeSize();
     return checksDone("xr_layout");
 }

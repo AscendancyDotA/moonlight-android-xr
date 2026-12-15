@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Round 9: the hover help of the VR settings panel (XrHelp): a title line, then the text -->
+<resources>
+    <string name="xr_help_screen_0">Distance\nHow far the screen is from you. Typical 1.5–3 m. Works with Size: together they set how big the picture looks.</string>
+    <string name="xr_help_screen_1">Height\nMoves the screen up or down. Typical: eye level, 0.</string>
+    <string name="xr_help_screen_2">Tilt\nTilts the screen toward you, e.g. for lying down. Typical 0–30°.</string>
+    <string name="xr_help_screen_3">Rotate\nTurns the screen around you. Typical 0°.</string>
+    <string name="xr_help_screen_4">Curve\nBends the screen around you. 0 is flat. Needs the runtime\'s cylinder layers; the Diorama ignores it.</string>
+    <string name="xr_help_screen_5">Size\nThe screen\'s width. Typical 2–4 m. Works with Distance.</string>
+    <string name="xr_help_screen_6">Head aim sensitivity\nHow far the pointer moves per head turn. Only with the screen locked to the head (Display tab).</string>
+    <string name="xr_help_screen_7">Head aim dead zone\nSmall head moves that the pointer ignores. Only with the screen locked to the head.</string>
+    <string name="xr_help_display_0">Sharpen\nSharpens the flat screen. Typical: low. The Diorama has its own sharpen on its look page.</string>
+    <string name="xr_help_display_1">Supersampling\nRenders the screen above its size, sharper but more GPU. Typical: off or 1.5x. Works with Eye resolution in the 2D settings.</string>
+    <string name="xr_help_display_2">Stats\nShows the stats panel. Grip its edge to move it, the corner to resize, the pin to tie it to the screen or leave it free.</string>
+    <string name="xr_help_display_3">Head lock\nThe screen follows your head. Turns head aim on; off in rooms.</string>
+    <string name="xr_help_display_4">Head aim\nSteer the mouse with your head. Needs the head lock.</string>
+    <string name="xr_help_display_5">Gamepad\nThe controllers as a gamepad or as pointers. The shortcut under it switches in the stream.</string>
+    <string name="xr_help_display_6">Pointer sleep\nHides the ray when the controller is still.</string>
+    <string name="xr_help_display_7">Ray\nHow the pointer ray looks.</string>
+    <string name="xr_help_display_8">Controllers\nShows the controller models.</string>
+    <string name="xr_help_display_9">Click sound\nA click on presses in the panels.</string>
+    <string name="xr_help_display_10">Ambilight\nLight from the picture\'s edges spilled around the screen. Level below.</string>
+    <string name="xr_help_display_11">Room light\nWhether the picture lights the room.</string>
+    <string name="xr_help_display_12">Glow level\nHow strong the ambilight glow is. Default: half.</string>
+    <string name="xr_help_3d_0">3D preset\nQuick sets for separation and convergence.</string>
+    <string name="xr_help_3d_1">Separation\nHow strong the 3D is on the flat screen. Typical 0.4–1 %. More = deeper, but tiring.</string>
+    <string name="xr_help_3d_2">Convergence\nWhich depth sits on the screen plane. Typical: the middle.</string>
+    <string name="xr_help_3d_3">3D on/off\n2D, side by side or the depth model.</string>
+    <string name="xr_help_3d_4">Detail\nThe depth model\'s input size. Higher = finer depth, more GPU.</string>
+    <string name="xr_help_3d_5">Crop\nCuts black bars before the depth model.</string>
+    <string name="xr_help_3d_6">Depth rate\nDepth maps per second. Typical 15–30. The Steady page smooths between them.</string>
+    <string name="xr_help_3d_7">Holes\nHow gaps behind edges are filled in the Screen view.</string>
+    <string name="xr_help_3d_8">Net\nWhich depth network runs.</string>
+    <string name="xr_help_3d_9">View\nScreen (flat 3D) or Diorama (a relief you can walk around).</string>
+    <string name="xr_help_picture_0">Brightness\nPicture brightness. Tick = as streamed.</string>
+    <string name="xr_help_picture_1">Contrast\nPicture contrast. Tick = as streamed.</string>
+    <string name="xr_help_picture_2">Gamma\nMid tones. Tick = as streamed.</string>
+    <string name="xr_help_picture_3">Saturation\nColour strength. Tick = as streamed.</string>
+    <string name="xr_help_room_0">Room brightness\nHow bright the room is.</string>
+    <string name="xr_help_room_1">Room glow\nHow much the picture glows into the room.</string>
+    <string name="xr_help_room_2">Light\nThe room\'s light on or off.</string>
+    <string name="xr_help_room_3">Light level\nHow strong the room\'s light is.</string>
+    <string name="xr_help_room_4">Screen size\nThe screen\'s size in this room. Greyed where the room keeps the picture whole.</string>
+    <string name="xr_help_dio_page">Pages\nDiorama: the relief\'s look. Depth: filters for both views. Range: how depth becomes relief. Steady: lag free calm. Presets: named sets and your slots.</string>
+    <string name="xr_help_preset_builtin">Built in presets\nKino: flat 3D, steady. Dio klein: tabletop relief. Dio groß: deep, fine relief. Spar: less GPU and battery. Each starts from the defaults.</string>
+    <string name="xr_help_preset_load">Load slot\nPuts a saved slot\'s values back. The view (Screen/Diorama) stays.</string>
+    <string name="xr_help_preset_save">Save to slot\nSaves every value of every page to this slot. Kept across restarts.</string>
+    <string name="xr_help_ab">A/B last change\nFlips the last value you moved between its value and off, to compare.</string>
+    <string name="xr_help_page_reset">Reset this page\nPuts every value on this page back to its default (the tick). Other pages stay.</string>
+    <string name="xr_help_reset_all">Reset all pages\nPuts every Diorama tab value back to its default. Your slots stay.</string>
+    <string name="xr_help_reset_screen">Reset\nPuts the screen back to its default place and size.</string>
+    <string name="xr_help_reset_display">Reset this tab\nPuts the Display tab\'s options back to their defaults.</string>
+    <string name="xr_help_reset_3d">Reset\nPuts the 3D values back to their defaults.</string>
+    <string name="xr_help_reset_picture">Reset\nPuts the picture as streamed.</string>
+    <string name="xr_help_reset_room">Reset room\nPuts this room back to how it was baked.</string>
+    <string name="xr_help_tune_view">View\nScreen or Diorama. Greys the other view\'s rows.</string>
+    <string name="xr_help_tune_grid">Grid\nMesh vertices across. Typical 192–384. More = finer edges, more GPU.</string>
+    <string name="xr_help_tune_relief">Relief\nHow deep the relief is, % of its width. Typical 20–40. Larger shows tremble more (Steady page).</string>
+    <string name="xr_help_tune_plane">Plane\nWhich depth sits at the frame. Typical 50.</string>
+    <string name="xr_help_tune_cut">Cut\nTears the mesh at depth jumps above this. Typical 50–80. 0 = never; Cut hold steadies it.</string>
+    <string name="xr_help_tune_curve">Curve\nBends the diorama. 0 = flat.</string>
+    <string name="xr_help_tune_backdrop">Backdrop\nWhat is behind torn edges: off, dark or blurred picture.</string>
+    <string name="xr_help_tune_box">Box\nA frame box around the diorama, its depth. 0 = none.</string>
+    <string name="xr_help_tune_box_width">Box width\nThe box\'s edge width. Needs Box above 0.</string>
+    <string name="xr_help_tune_sharpen">Sharpen\nSharpens the diorama\'s picture. Typical 25.</string>
+    <string name="xr_help_tune_resolution">Resolution\nThe diorama\'s render size, % of the display. Typical 100; more = sharper, more GPU. Capped at twice the eye buffers.</string>
+    <string name="xr_help_tune_flatten">Flatten\nPulls the relief toward flat at the edges.</string>
+    <string name="xr_help_tune_temporal">Average (old)\nRound 7 smoothing over time. Lags behind motion; use the Steady page instead. 0 = off.</string>
+    <string name="xr_help_tune_range">Range time\nHow fast the depth range adapts. Typical 1 s.</string>
+    <string name="xr_help_tune_still">Still blend (old)\nRound 7: holds the map on a still picture. Lags on slow motion; Steady replaces it. 0 = off.</string>
+    <string name="xr_help_tune_freeze">Freeze\nKeeps the last map when the picture does not change at all.</string>
+    <string name="xr_help_tune_median">Median\nRemoves speckles in the depth. Typical 0–30.</string>
+    <string name="xr_help_tune_bilateral">Bilateral\nSmooths depth inside areas of one colour, keeps edges.</string>
+    <string name="xr_help_tune_edge_aa">Edge AA\nSoftens jagged depth edges.</string>
+    <string name="xr_help_tune_dilation">Dilation\nGrows the near side at edges so the foreground keeps its outline. Typical 2.</string>
+    <string name="xr_help_tune_holes">Holes\nHow the Screen view fills gaps. Screen only.</string>
+    <string name="xr_help_tune_merge">Merge\nFills gaps softly. Screen only.</string>
+    <string name="xr_help_tune_range_mode">Range mode\nHow depth becomes relief: Normalized, Max, Fixed scale or Learned shift. Greys what the others need.</string>
+    <string name="xr_help_tune_fg_scale">Foreground scale\nPushes the near part forward or back.</string>
+    <string name="xr_help_tune_range_window">Range window\nHow many maps the range is taken over.</string>
+    <string name="xr_help_tune_fixed_gain">Fixed gain\nThe fixed scale\'s strength. Fixed scale only.</string>
+    <string name="xr_help_tune_fixed_tau">Fixed time\nHow slowly the fixed scale follows. Fixed scale only.</string>
+    <string name="xr_help_tune_relief_cap">Relief cap\nUpper limit of the relief. Not with Normalized.</string>
+    <string name="xr_help_tune_metric_scale">Metric use\nWhat the learned distance does: disparity, cap at a range or real size. Learned shift only.</string>
+    <string name="xr_help_tune_cap_m">Cap at\nThe range beyond which depth flattens. Cap mode only.</string>
+    <string name="xr_help_tune_knee">Knee\nHow softly the cap sets in. Cap mode only.</string>
+    <string name="xr_help_tune_real_cm">Real size\nRelief cm per metre of scene. Real size only.</string>
+    <string name="xr_help_tune_flat">Flat content\nTreats flat content (UI, text) as flat.</string>
+    <string name="xr_help_tune_steady">Steady filter\nCalms the depth per pixel without lagging: small changes are smoothed, real motion passes through at once. Typical 60–90 (default 80). 0 = off. Works with Follow speed and Motion pass.</string>
+    <string name="xr_help_tune_steady_speed">Follow speed\nHow quickly the filter opens up when depth really moves. Higher = less lag, a little more tremble. Typical 20–50. Needs the Steady filter.</string>
+    <string name="xr_help_tune_deadband">Dead band\nIgnores depth changes smaller than this, % of the range. Typical 0–1 %. Too high = steps.</string>
+    <string name="xr_help_tune_motion_pass">Motion pass\nWhere the picture\'s colour changes more than this, the new depth passes unfiltered. Lower = faster on motion. Typical 64–128. Needs Steady or Dead band.</string>
+    <string name="xr_help_tune_cut_hold">Cut hold\nStops torn edges flickering on and off: a tear opens past the cut and closes only well below it. Typical 20–40. Diorama with a Cut only.</string>
+    <string name="xr_help_tune_mesh_ramp">Mesh ramp\nGlides the relief from one map to the next over the display frames instead of jumping. 50 = half a map interval (+12 ms). Diorama only.</string>
+    <string name="xr_help_tune_screen_ramp">Screen ramp\nThe same glide for the Screen view. Default off; the screen hides small steps. Screen only.</string>
+    <string name="xr_help_tune_range_lock">Range lock\nHolds the depth range steady between scene cuts, so the whole relief does not breathe. Typical 40–60. A scene cut lets it go.</string>
+</resources>

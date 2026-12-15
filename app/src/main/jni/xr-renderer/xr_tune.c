@@ -59,6 +59,21 @@ static const Lane LANES[TUNE_COUNT] = {
     { TUNE_REAL_CM_MIN, TUNE_REAL_CM_MAX, TUNE_REAL_CM_DEF, TUNE_REAL_CM_STEP, TUNE_REAL_CM_DEF,
       "real size" },
     { TUNE_FLAT_MIN, TUNE_FLAT_MAX, TUNE_FLAT_DEF, TUNE_FLAT_STEP, 0, "flat content" },
+    // Round 9's Steady page; off is round 8's way
+    { TUNE_STEADY_MIN, TUNE_STEADY_MAX, TUNE_STEADY_DEF, TUNE_STEADY_STEP, 0, "steady filter" },
+    { TUNE_STEADY_SPEED_MIN, TUNE_STEADY_SPEED_MAX, TUNE_STEADY_SPEED_DEF, TUNE_STEADY_SPEED_STEP,
+      0, "steady speed" },
+    { TUNE_DEADBAND_MIN, TUNE_DEADBAND_MAX, TUNE_DEADBAND_DEF, TUNE_DEADBAND_STEP, 0,
+      "dead band" },
+    { TUNE_MOTION_PASS_MIN, TUNE_MOTION_PASS_MAX, TUNE_MOTION_PASS_DEF, TUNE_MOTION_PASS_STEP, 0,
+      "motion pass" },
+    { TUNE_CUT_HOLD_MIN, TUNE_CUT_HOLD_MAX, TUNE_CUT_HOLD_DEF, TUNE_CUT_HOLD_STEP, 0, "cut hold" },
+    { TUNE_MESH_RAMP_MIN, TUNE_MESH_RAMP_MAX, TUNE_MESH_RAMP_DEF, TUNE_MESH_RAMP_STEP, 0,
+      "mesh ramp" },
+    { TUNE_SCREEN_RAMP_MIN, TUNE_SCREEN_RAMP_MAX, TUNE_SCREEN_RAMP_DEF, TUNE_SCREEN_RAMP_STEP, 0,
+      "screen ramp" },
+    { TUNE_RANGE_LOCK_MIN, TUNE_RANGE_LOCK_MAX, TUNE_RANGE_LOCK_DEF, TUNE_RANGE_LOCK_STEP, 0,
+      "range lock" },
 };
 
 static int ok(int id) {
@@ -129,7 +144,10 @@ int tunePageRows(int page) {
         return TUNE_PAGE2_FIRST - TUNE_PAGE0_ROWS;
     }
     if (page == 2) {
-        return TUNE_COUNT - TUNE_PAGE2_FIRST;
+        return TUNE_PAGE3_FIRST - TUNE_PAGE2_FIRST;
+    }
+    if (page == 3) {
+        return TUNE_COUNT - TUNE_PAGE3_FIRST;
     }
     return 0;
 }
@@ -138,7 +156,61 @@ int tuneIdAt(int page, int row) {
     if (row < 0 || row >= tunePageRows(page)) {
         return -1;
     }
-    return page == 0 ? row : page == 1 ? TUNE_PAGE0_ROWS + row : TUNE_PAGE2_FIRST + row;
+    return page == 0 ? row : page == 1 ? TUNE_PAGE0_ROWS + row
+            : page == 2 ? TUNE_PAGE2_FIRST + row : TUNE_PAGE3_FIRST + row;
+}
+
+int tuneLiveNeeds(int id, const int* tune, int dioramaOn) {
+    int learned = tune[TUNE_RANGE_MODE] == RANGE_MODE_LEARNED;
+    switch (id) {
+        // The diorama's look, only in its view
+        case TUNE_GRID:
+        case TUNE_RELIEF:
+        case TUNE_PLANE:
+        case TUNE_CUT:
+        case TUNE_CURVE:
+        case TUNE_BACKDROP:
+        case TUNE_BOX:
+        case TUNE_SHARPEN:
+        case TUNE_RES:
+        case TUNE_MESH_RAMP:
+            return dioramaOn ? -1 : TUNE_VIEW;
+        case TUNE_BOX_WIDTH:
+            return !dioramaOn ? TUNE_VIEW : tune[TUNE_BOX] > 0 ? -1 : TUNE_BOX;
+        case TUNE_CUT_HOLD:
+            return !dioramaOn ? TUNE_VIEW : tune[TUNE_CUT] > 0 ? -1 : TUNE_CUT;
+        // The screen's gaps, which the diorama has none of
+        case TUNE_HOLES:
+        case TUNE_MERGE:
+        case TUNE_SCREEN_RAMP:
+            return dioramaOn ? TUNE_VIEW : -1;
+        // Each range mode's own
+        case TUNE_FIXED_GAIN:
+        case TUNE_FIXED_TAU:
+            return tune[TUNE_RANGE_MODE] == RANGE_MODE_FIXED ? -1 : TUNE_RANGE_MODE;
+        case TUNE_RELIEF_CAP:
+            return tune[TUNE_RANGE_MODE] != RANGE_MODE_NORMALIZED ? -1 : TUNE_RANGE_MODE;
+        case TUNE_METRIC_SCALE:
+            return learned ? -1 : TUNE_RANGE_MODE;
+        case TUNE_CAP_M:
+        case TUNE_KNEE:
+            return !learned ? TUNE_RANGE_MODE
+                    : tune[TUNE_METRIC_SCALE] == RANGE_SCALE_CAP ? -1 : TUNE_METRIC_SCALE;
+        case TUNE_REAL_CM:
+            return !learned ? TUNE_RANGE_MODE
+                    : tune[TUNE_METRIC_SCALE] == RANGE_SCALE_REAL ? -1 : TUNE_METRIC_SCALE;
+        // The steady filter's own
+        case TUNE_STEADY_SPEED:
+            return tune[TUNE_STEADY] > 0 ? -1 : TUNE_STEADY;
+        case TUNE_MOTION_PASS:
+            return tune[TUNE_STEADY] > 0 || tune[TUNE_DEADBAND] > 0 ? -1 : TUNE_STEADY;
+        default:
+            return -1;
+    }
+}
+
+int tuneLive(int id, const int* tune, int dioramaOn) {
+    return ok(id) && tuneLiveNeeds(id, tune, dioramaOn) < 0;
 }
 
 int tuneFlip(int id, int units, int* saved) {

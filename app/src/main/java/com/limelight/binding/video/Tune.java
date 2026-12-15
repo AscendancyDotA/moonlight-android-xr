@@ -44,6 +44,14 @@ public final class Tune {
         KEYS[XrShared.TUNE_KNEE] = "vr_tune_knee";
         KEYS[XrShared.TUNE_REAL_CM] = "vr_tune_real_cm";
         KEYS[XrShared.TUNE_FLAT] = "vr_tune_flat";
+        KEYS[XrShared.TUNE_STEADY] = "vr_tune_steady";
+        KEYS[XrShared.TUNE_STEADY_SPEED] = "vr_tune_steady_speed";
+        KEYS[XrShared.TUNE_DEADBAND] = "vr_tune_deadband";
+        KEYS[XrShared.TUNE_MOTION_PASS] = "vr_tune_motion_pass";
+        KEYS[XrShared.TUNE_CUT_HOLD] = "vr_tune_cut_hold";
+        KEYS[XrShared.TUNE_MESH_RAMP] = "vr_tune_mesh_ramp";
+        KEYS[XrShared.TUNE_SCREEN_RAMP] = "vr_tune_screen_ramp";
+        KEYS[XrShared.TUNE_RANGE_LOCK] = "vr_tune_range_lock";
 
         LABELS[XrShared.TUNE_VIEW] = "View";
         LABELS[XrShared.TUNE_GRID] = "Grid";
@@ -78,11 +86,21 @@ public final class Tune {
         LABELS[XrShared.TUNE_KNEE] = "Cap knee";
         LABELS[XrShared.TUNE_REAL_CM] = "Real size";
         LABELS[XrShared.TUNE_FLAT] = "Flat content";
+        LABELS[XrShared.TUNE_STEADY] = "Steady filter";
+        LABELS[XrShared.TUNE_STEADY_SPEED] = "Follow speed";
+        LABELS[XrShared.TUNE_DEADBAND] = "Dead band";
+        LABELS[XrShared.TUNE_MOTION_PASS] = "Motion pass";
+        LABELS[XrShared.TUNE_CUT_HOLD] = "Cut hold";
+        LABELS[XrShared.TUNE_MESH_RAMP] = "Mesh ramp";
+        LABELS[XrShared.TUNE_SCREEN_RAMP] = "Screen ramp";
+        LABELS[XrShared.TUNE_RANGE_LOCK] = "Range lock";
     }
 
     /** The two pages' names, page order. */
     static final String[] PAGES = { "Diorama look", "Depth filters (both views)",
-                                    "Depth range (both views)" };
+                                    "Depth range (both views)", "Steady (no lag)", "Presets" };
+    /** The page switch's cells. */
+    static final String[] PAGE_CELLS = { "Diorama", "Depth", "Range", "Steady", "Presets" };
     /** The A/B button's word. */
     static final String AB = "A/B last change";
 
@@ -122,6 +140,17 @@ public final class Tune {
         { XrShared.TUNE_KNEE_MIN, XrShared.TUNE_KNEE_MAX, XrShared.TUNE_KNEE_DEF },
         { XrShared.TUNE_REAL_CM_MIN, XrShared.TUNE_REAL_CM_MAX, XrShared.TUNE_REAL_CM_DEF },
         { XrShared.TUNE_FLAT_MIN, XrShared.TUNE_FLAT_MAX, XrShared.TUNE_FLAT_DEF },
+        { XrShared.TUNE_STEADY_MIN, XrShared.TUNE_STEADY_MAX, XrShared.TUNE_STEADY_DEF },
+        { XrShared.TUNE_STEADY_SPEED_MIN, XrShared.TUNE_STEADY_SPEED_MAX,
+          XrShared.TUNE_STEADY_SPEED_DEF },
+        { XrShared.TUNE_DEADBAND_MIN, XrShared.TUNE_DEADBAND_MAX, XrShared.TUNE_DEADBAND_DEF },
+        { XrShared.TUNE_MOTION_PASS_MIN, XrShared.TUNE_MOTION_PASS_MAX,
+          XrShared.TUNE_MOTION_PASS_DEF },
+        { XrShared.TUNE_CUT_HOLD_MIN, XrShared.TUNE_CUT_HOLD_MAX, XrShared.TUNE_CUT_HOLD_DEF },
+        { XrShared.TUNE_MESH_RAMP_MIN, XrShared.TUNE_MESH_RAMP_MAX, XrShared.TUNE_MESH_RAMP_DEF },
+        { XrShared.TUNE_SCREEN_RAMP_MIN, XrShared.TUNE_SCREEN_RAMP_MAX,
+          XrShared.TUNE_SCREEN_RAMP_DEF },
+        { XrShared.TUNE_RANGE_LOCK_MIN, XrShared.TUNE_RANGE_LOCK_MAX, XrShared.TUNE_RANGE_LOCK_DEF },
     };
 
     private Tune() {
@@ -156,7 +185,8 @@ public final class Tune {
     public static int pageRows(int page) {
         return page == 0 ? XrShared.TUNE_PAGE0_ROWS
                 : page == 1 ? XrShared.TUNE_PAGE2_FIRST - XrShared.TUNE_PAGE0_ROWS
-                : page == 2 ? XrShared.TUNE_COUNT - XrShared.TUNE_PAGE2_FIRST : 0;
+                : page == 2 ? XrShared.TUNE_PAGE3_FIRST - XrShared.TUNE_PAGE2_FIRST
+                : page == 3 ? XrShared.TUNE_COUNT - XrShared.TUNE_PAGE3_FIRST : 0;
     }
 
     public static int idAt(int page, int row) {
@@ -164,7 +194,7 @@ public final class Tune {
             return -1;
         }
         return page == 0 ? row : page == 1 ? XrShared.TUNE_PAGE0_ROWS + row
-                : XrShared.TUNE_PAGE2_FIRST + row;
+                : page == 2 ? XrShared.TUNE_PAGE2_FIRST + row : XrShared.TUNE_PAGE3_FIRST + row;
     }
 
     /**
@@ -309,6 +339,12 @@ public final class Tune {
                 return units <= 0 ? "Hard" : units + "%";
             case XrShared.TUNE_REAL_CM:
                 return DepthRates.format(units / 10.0f) + " cm/m";
+            case XrShared.TUNE_DEADBAND:
+                return units <= 0 ? "Off" : DepthRates.format(units / 10.0f) + "%";
+            case XrShared.TUNE_MOTION_PASS:
+                return units <= 0 ? "Off" : "> " + units;
+            case XrShared.TUNE_STEADY_SPEED:
+                return Integer.toString(units);
             default:
                 return units <= 0 ? "Off" : units + "%";
         }

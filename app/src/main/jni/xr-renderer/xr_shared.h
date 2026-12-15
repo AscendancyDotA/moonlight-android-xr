@@ -222,11 +222,27 @@
 #define TUNE_KNEE 30
 #define TUNE_REAL_CM 31
 #define TUNE_FLAT 32
-#define TUNE_COUNT 33
+// Round 9's Steady page: a depth that holds still without lagging
+// (xr_steady.h)
+#define TUNE_STEADY 33
+#define TUNE_STEADY_SPEED 34
+#define TUNE_DEADBAND 35
+#define TUNE_MOTION_PASS 36
+#define TUNE_CUT_HOLD 37
+#define TUNE_MESH_RAMP 38
+#define TUNE_SCREEN_RAMP 39
+#define TUNE_RANGE_LOCK 40
+#define TUNE_COUNT 41
 #define TUNE_PAGE0_ROWS 12
-// Page 1 (Depth filters) ends where the Range page begins
+// Page 1 (Depth filters) ends where the Range page begins, and the Range
+// page where the Steady page does
 #define TUNE_PAGE2_FIRST TUNE_RANGE_MODE
-#define TUNE_PAGES 3
+#define TUNE_PAGE3_FIRST TUNE_STEADY
+#define TUNE_PAGES 4
+// The tab's pages: the four of values, then Presets, which has rows of
+// cells of its own (COG_PRESET_ROW_)
+#define TUNE_PAGE_PRESETS 4
+#define COG_DIO_PAGES 5
 // The most rows a page has
 #define TUNE_PAGE_ROWS 12
 // The lanes, in whole units: min, max, default, and the units one step of
@@ -293,21 +309,25 @@
 #define TUNE_FLATTEN_MAX 100
 #define TUNE_FLATTEN_DEF 0
 #define TUNE_FLATTEN_STEP 10
-// The per texel average's time constant, ms, 0 off
+// The per texel average's time constant, ms, 0 off. Off by default since
+// round 9: at any setting that steadies a still picture it trails real
+// motion, which the Steady filter (TUNE_STEADY) does not
 #define TUNE_TEMPORAL_MIN 0
 #define TUNE_TEMPORAL_MAX 2000
-#define TUNE_TEMPORAL_DEF 60
+#define TUNE_TEMPORAL_DEF 0
 #define TUNE_TEMPORAL_STEP 10
 // The depth range's time constant, ms, 0 is a range of its own per map
 #define TUNE_RANGE_MIN 0
 #define TUNE_RANGE_MAX 5000
 #define TUNE_RANGE_DEF 1000
 #define TUNE_RANGE_STEP 50
-// Texels whose colour has not moved are averaged this much more slowly,
+// Texels whose colour has not moved are averaged this much more slowly
+// (off by default since round 9: a new object took 1.5 s to stand out, its
+// colour still after the map it appeared on),
 // percent, 0 off
 #define TUNE_STILL_MIN 0
 #define TUNE_STILL_MAX 100
-#define TUNE_STILL_DEF 60
+#define TUNE_STILL_DEF 0
 #define TUNE_STILL_STEP 5
 // A picture that has not moved keeps its map as it is, 0 off 1 on
 #define TUNE_FREEZE_MIN 0
@@ -408,10 +428,72 @@
 #define TUNE_FLAT_MAX 100
 #define TUNE_FLAT_DEF 0
 #define TUNE_FLAT_STEP 10
+// The Steady filter's strength, percent, 0 off: the cutoff of a texel at
+// rest, 8 Hz at 1 % down to 0.16 Hz at 100 %
+#define TUNE_STEADY_MIN 0
+#define TUNE_STEADY_MAX 100
+#define TUNE_STEADY_DEF 80
+#define TUNE_STEADY_STEP 5
+// How fast the cutoff rises with a texel's speed, 0..100 as 0..20 Hz for
+// every span of the range a second
+#define TUNE_STEADY_SPEED_MIN 0
+#define TUNE_STEADY_SPEED_MAX 100
+#define TUNE_STEADY_SPEED_DEF 30
+#define TUNE_STEADY_SPEED_STEP 5
+// Changes under this many tenths of a percent of the range are held, 0 off
+#define TUNE_DEADBAND_MIN 0
+#define TUNE_DEADBAND_MAX 50
+#define TUNE_DEADBAND_DEF 0
+#define TUNE_DEADBAND_STEP 1
+// A texel whose colour moved by more than this (R+G+B bytes) since the last
+// map skips the filter, 0 off
+#define TUNE_MOTION_PASS_MIN 0
+#define TUNE_MOTION_PASS_MAX 240
+#define TUNE_MOTION_PASS_DEF 96
+#define TUNE_MOTION_PASS_STEP 8
+// The diorama's cut test's hysteresis, percent of the cut either side
+#define TUNE_CUT_HOLD_MIN 0
+#define TUNE_CUT_HOLD_MAX 90
+#define TUNE_CUT_HOLD_DEF 30
+#define TUNE_CUT_HOLD_STEP 5
+// The diorama mesh and the screen's warp eased from the last map to the
+// new one over this percent of the map period, 0 a step
+#define TUNE_MESH_RAMP_MIN 0
+#define TUNE_MESH_RAMP_MAX 100
+#define TUNE_MESH_RAMP_DEF 50
+#define TUNE_MESH_RAMP_STEP 5
+#define TUNE_SCREEN_RAMP_MIN 0
+#define TUNE_SCREEN_RAMP_MAX 100
+#define TUNE_SCREEN_RAMP_DEF 0
+#define TUNE_SCREEN_RAMP_STEP 5
+// The range's ends and relief share held inside a band of this percent of
+// STEADY_LOCK_BAND, taken at once past it and on a cut
+#define TUNE_RANGE_LOCK_MIN 0
+#define TUNE_RANGE_LOCK_MAX 100
+#define TUNE_RANGE_LOCK_DEF 50
+#define TUNE_RANGE_LOCK_STEP 5
 // The bar's 3D button cycles Off, 3D on the screen and the diorama
 #define STEREO_BUTTON_OFF 0
 #define STEREO_BUTTON_3D 1
 #define STEREO_BUTTON_DIO 2
+
+// Round 9's help sheet beside the settings panel: drawn in Java for the row
+// under the ray once it has stayed there HELP_DWELL_NS, a quad of its own
+// HELP_WIDTH_FRAC of the panel's width, past the panel's outer side
+#define HELP_TEX_W 640
+#define HELP_TEX_H 400
+#define HELP_WIDTH_FRAC 0.62f
+
+// Round 9: the eye buffers' size (projection layers: the diorama, the rooms,
+// the controller models; the screen is a quad layer the compositor samples
+// at the panel's own density whatever this says). What the runtime
+// recommends, the panel 1:1 (Quest 3 2064x2208, the default there), a
+// percent of the panel, the runtime's maximum, or a typed width per eye
+#define EYE_RES_RECOMMENDED 0
+#define EYE_RES_PANEL 1
+#define EYE_RES_PERCENT 2
+#define EYE_RES_MAX 3
+#define EYE_RES_WIDTH 4
 
 // The stats overlay's texture, room for every line at the normal text size
 // with the depth, inpaint, crop, capture and guard lines all up; the panel
@@ -582,7 +664,19 @@
 #define IN_KB_PLACE_DIRTY (IN_HINT + 1)
 #define IN_KB_PLACE (IN_KB_PLACE_DIRTY + 1)
 #define KB_PLACE_VALUES 19
-#define IN_SLOTS    (IN_KB_PLACE + KB_PLACE_VALUES)
+// Round 9: the settings panel's and the stats' placement the same way, a bit
+// a panel (PANEL_COG 1, PANEL_STATS 2) the frame either changes, then each
+// one's KB_PLACE_VALUES in panel order
+#define IN_PANEL_PLACE_DIRTY (IN_KB_PLACE + KB_PLACE_VALUES)
+#define IN_PANEL_PLACE (IN_PANEL_PLACE_DIRTY + 1)
+// Round 9: the hover help, what the ray is on on the settings panel for its
+// help sheet: face * HELP_FACE_STRIDE + row, HELP_ROW_BUTTON for the button
+// row under the rows (HELP_ROW_BUTTON + 1 its right half), or -1 for nothing
+// held long enough. Every frame.
+#define IN_HELP (IN_PANEL_PLACE + 2 * KB_PLACE_VALUES)
+#define HELP_FACE_STRIDE 64
+#define HELP_ROW_BUTTON 40
+#define IN_SLOTS    (IN_HELP + 1)
 
 // Gamepad mode's buttons, in the bits Moonlight's controller packet carries
 // them in, which are ControllerPacket's flags: the four face buttons, the
@@ -659,6 +753,11 @@
 #define SETTING_STEREO_BUTTON 31
 // The A/B button flipped a Diorama tab value, packed as SETTING_TUNE
 #define SETTING_TUNE_AB 32
+// Round 9: a cell on the Presets page, row * 16 + cell (COG_PRESET_ROW_)
+#define SETTING_TUNE_PRESET 33
+// Round 9: a page's reset button, the face it is on (cogFace); Java puts
+// the page's stored values back and hands them down
+#define SETTING_RESET_PAGE 34
 
 // The lanes the Room tab's rows move along, in the units the preferences
 // hold. Brightness is the room's own in hundredths of the room as baked, from
@@ -824,7 +923,12 @@
 // Its third page, Depth range (round 8), outside a room and in one
 #define COG_ART_DIO_RANGE    17
 #define COG_ART_ROOM_DIO_RANGE 18
-#define COG_ART_COUNT        19
+// Round 9: its fourth page, Steady, and its fifth, Presets
+#define COG_ART_DIO_STEADY   19
+#define COG_ART_ROOM_DIO_STEADY 20
+#define COG_ART_DIO_PRESETS  21
+#define COG_ART_ROOM_DIO_PRESETS 22
+#define COG_ART_COUNT        23
 // The Diorama tab's rows: the page switch, then the page's TUNE_ values in
 // their order, each a track, over the A/B button in the reset button's place.
 // Thirteen rows, so closer than the other tabs' with shallower cells; the
@@ -835,6 +939,29 @@
 #define COG_DIO_ROW_STEP 0.051f
 #define COG_DIO_ROW_HALF 0.0255f
 #define COG_DIO_CELL_HALF 0.021f
+// Round 9: the button row under a page's rows split in two, the A/B button
+// left and the page's reset right; the Presets page has only the reset,
+// which puts every page back
+#define COG_AB_L 0.08f
+#define COG_AB_R 0.47f
+#define COG_PAGE_RESET_L 0.53f
+#define COG_PAGE_RESET_R 0.92f
+// The Presets page's rows of cells under the page switch: the built in sets,
+// the user's slots to load, and the slots to save the values in force to
+#define COG_PRESET_ROW_BUILTIN 1
+#define COG_PRESET_ROW_LOAD 2
+#define COG_PRESET_ROW_SAVE 3
+#define COG_PRESET_ROWS 4
+#define TUNE_BUILTINS 4
+#define TUNE_BUILTIN_CINEMA 0
+#define TUNE_BUILTIN_DIO_SMALL 1
+#define TUNE_BUILTIN_DIO_LARGE 2
+#define TUNE_BUILTIN_SAVER 3
+#define TUNE_SLOTS 4
+// The display tab's own reset, under its thirteenth row, smaller than the
+// other tabs' for the rows above it
+#define COG_DISPLAY_RESET_T 0.905f
+#define COG_DISPLAY_RESET_B 0.975f
 
 // Screen tab rows, in the order they are drawn: the six that place the
 // screen, which the reset button under them puts back, then head aim's two,
@@ -881,8 +1008,11 @@
 // past the runtime's layer limit, so Java draws its values and its thumbs
 // together on one strip from the values' column across the tracks, at the
 // readout's place, redrawn when a value moves
-#define COG_TUNE_TEX_W 528
+// Round 9: across the whole panel from its left edge, so a row whose value
+// waits on another is greyed label and all (tuneLive)
+#define COG_TUNE_TEX_W 768
 #define COG_TUNE_TEX_H 448
+#define COG_TUNE_L 0.0f
 
 // 3D tab rows, in the order they are drawn: a row of preset cells over two
 // sliders like the screen tab's, then the switch the bar's 3D button also
@@ -1017,15 +1147,15 @@
 // edge, grown or not. The hit band is half the pitch, so neighbouring bands
 // meet without overlapping, and the first starts just under the tab bar.
 #define COG_DISPLAY_ROW_V0 0.197f
-#define COG_DISPLAY_ROW_STEP 0.06f
-#define COG_DISPLAY_ROW_HALF 0.03f
-#define COG_DISPLAY_CELL_HALF 0.025f
+#define COG_DISPLAY_ROW_STEP 0.055f
+#define COG_DISPLAY_ROW_HALF 0.0275f
+#define COG_DISPLAY_CELL_HALF 0.023f
 // The marks on the display tab's cells, which of each row's cells is in
 // force, drawn in Java as one strip over the column of cells rather than a
 // ring each, so the tab costs one layer for them however many rows it has.
 // Redrawn when one changes. Where the strip sits, as fractions of the panel.
 #define COG_MARKS_TEX_W 408
-#define COG_MARKS_TEX_H 460
+#define COG_MARKS_TEX_H 424
 #define COG_MARKS_L 0.41f
 #define COG_MARKS_T 0.17f
 // The time and the battery on a strip just over the panel's top edge, drawn

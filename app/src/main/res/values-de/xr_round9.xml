@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_vr_eye_res">Augen-Auflösung</string>
+    <string name="summary_vr_eye_res">Größe der Augenpuffer (Diorama, Räume, Controller). Panel 1:1 ist Standard auf Quest 3. Die Statistik zeigt, was gilt.</string>
+    <string name="title_vr_eye_res_custom">Augen-Auflösung, eigener Wert</string>
+    <string name="summary_vr_eye_res_custom">Ersetzt die Liste: Breite pro Auge in Pixeln (z. B. 2400), Prozent des Panels (130%) oder Faktor (1.3x). Leer = Liste.</string>
+    <string name="vr_eye_res_default">Standard (Panel 1:1 auf Quest 3)</string>
+    <string name="vr_eye_res_recommended">Empfohlen (Laufzeit)</string>
+    <string name="vr_eye_res_panel">Panel 1:1</string>
+    <string name="vr_eye_res_120">1,2x Panel</string>
+    <string name="vr_eye_res_140">1,4x Panel</string>
+    <string name="vr_eye_res_max">Max (Laufzeit)</string>
+    <string name="category_debug">Debug</string>
+    <string name="title_debug_adb">adb-Befehle</string>
+    <string name="summary_debug_adb">Bedienungshilfe-Dienst, CPU/GPU-Level (gelten bis zum Neustart), Takt prüfen. Zum Kopieren.</string>
+    <string name="debug_adb_copy">Kopieren</string>
+    <string name="debug_adb_copy_all">Alle kopieren</string>
+    <string name="debug_adb_copied">Kopiert</string>
+    <string name="debug_adb_note">Am PC mit adb ausführen. Die Level sind Metas Entwickler-Properties: sie übersteuern den Bereich der App und gelten nur bis zum Neustart des Headsets.</string>
+</resources>

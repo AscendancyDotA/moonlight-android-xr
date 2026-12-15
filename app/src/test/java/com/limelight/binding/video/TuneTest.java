@@ -20,8 +20,14 @@ public class TuneTest {
             assertNotNull(Tune.LABELS[id]);
             assertNotNull(Tune.format(id, d[id]));
         }
-        assertEquals(XrShared.TUNE_COUNT, Tune.pageRows(0) + Tune.pageRows(1) + Tune.pageRows(2));
-        assertEquals(XrShared.TUNE_PAGES, Tune.PAGES.length);
+        assertEquals(XrShared.TUNE_COUNT, Tune.pageRows(0) + Tune.pageRows(1) + Tune.pageRows(2)
+                + Tune.pageRows(3));
+        assertEquals(0, Tune.pageRows(XrShared.TUNE_PAGE_PRESETS));
+        assertEquals(XrShared.COG_DIO_PAGES, Tune.PAGES.length);
+        assertEquals(XrShared.COG_DIO_PAGES, Tune.PAGE_CELLS.length);
+        assertEquals(XrShared.TUNE_STEADY, Tune.idAt(3, 0));
+        assertEquals(XrShared.TUNE_RANGE_LOCK, Tune.idAt(3, Tune.pageRows(3) - 1));
+        assertTrue(Tune.pageRows(3) <= XrShared.TUNE_PAGE_ROWS);
         assertTrue(Tune.pageRows(0) <= XrShared.TUNE_PAGE_ROWS);
         assertTrue(Tune.pageRows(1) <= XrShared.TUNE_PAGE_ROWS);
         assertTrue(Tune.pageRows(2) <= XrShared.TUNE_PAGE_ROWS);

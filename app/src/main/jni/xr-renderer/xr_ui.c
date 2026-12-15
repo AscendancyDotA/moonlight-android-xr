@@ -99,7 +99,9 @@ float effectiveCurvature(XrCtx* ctx) {
 int cogFace(XrCtx* ctx) {
     if (ctx->cogTab == COG_TAB_DIORAMA) {
         return ctx->tunePage == 1 ? COG_FACE_DIO_DEPTH
-                : ctx->tunePage == 2 ? COG_FACE_DIO_RANGE : COG_TAB_DIORAMA;
+                : ctx->tunePage == 2 ? COG_FACE_DIO_RANGE
+                : ctx->tunePage == 3 ? COG_FACE_DIO_STEADY
+                : ctx->tunePage == TUNE_PAGE_PRESETS ? COG_FACE_DIO_PRESETS : COG_TAB_DIORAMA;
     }
     return ctx->cogTab == COG_TAB_SCREEN && roomEffective(ctx) > 0 ? COG_FACE_ROOM
                                                                     : ctx->cogTab;
@@ -115,10 +117,14 @@ int cogArt(XrCtx* ctx) {
     if (ctx->cogTab == COG_TAB_DIORAMA) {
         int page = ctx->tunePage;
         if (style <= 0) {
-            return page == 1 ? COG_ART_DIO_DEPTH : page == 2 ? COG_ART_DIO_RANGE : COG_TAB_DIORAMA;
+            return page == 1 ? COG_ART_DIO_DEPTH : page == 2 ? COG_ART_DIO_RANGE
+                    : page == 3 ? COG_ART_DIO_STEADY
+                    : page == TUNE_PAGE_PRESETS ? COG_ART_DIO_PRESETS : COG_TAB_DIORAMA;
         }
         return page == 1 ? COG_ART_ROOM_DIO_DEPTH
-                : page == 2 ? COG_ART_ROOM_DIO_RANGE : COG_ART_ROOM_DIORAMA;
+                : page == 2 ? COG_ART_ROOM_DIO_RANGE
+                : page == 3 ? COG_ART_ROOM_DIO_STEADY
+                : page == TUNE_PAGE_PRESETS ? COG_ART_ROOM_DIO_PRESETS : COG_ART_ROOM_DIORAMA;
     }
     if (style <= 0) {
         if (!ctx->headLockedPref && ctx->cogTab == COG_TAB_SCREEN) {
@@ -211,36 +217,69 @@ XrPosef pickerPose(XrCtx* ctx, float* outWidth, float* outHeight) {
     return pose;
 }
 
-// The settings panel stands on top of the cog button that opens it, so it
-// reads as belonging to that button and leaves the picture clear. The caller
-// freezes what this returns for as long as the panel is open: the distance
-// slider moves the screen, and a panel that followed it would drag the thumb
-// out from under the ray halfway through a drag.
-XrPosef cogPanelPose(XrCtx* ctx, float* outWidth, float* outHeight) {
-    float frameWidth = furnitureWidth(ctx);
-    float width = frameWidth * COG_WIDTH_FRAC;
-    float height = width * (float)COG_TEX_H / (float)COG_TEX_W;
-    *outWidth = width;
-    *outHeight = height;
+// Round 9: the settings panel no longer stands over the picture on its cog
+// button but beside the picture, right of it, top aligned, a little turned
+// towards the seat (panelDefaultLocal), until it is grabbed and set down
+// somewhere else, on the picture (tethered, following it) or free in the
+// room, the keyboard's way (xr_panelplace.h). Its width is a share of the
+// picture's furniture as before, times the scale a corner drag leaves.
+float cogDefaultWidth(XrCtx* ctx) {
+    return furnitureWidth(ctx) * COG_WIDTH_FRAC;
+}
 
-    // The button hangs below the screen, so the panel is placed off it rather
-    // than off the screen. In a room that is where the button would hang on
-    // the stand in, which the panel stays on while the bar follows the picture.
-    Vec3 button;
-    float side;
-    barSlotPlacement(BAR_SLOT_COG, frameWidth, furnitureHeight(ctx), &button, &side);
-
-    Vec3 local;
-    local.x = button.x;
-    local.y = button.y + side * 0.5f + frameWidth * ENV_GAP_FRAC + height * 0.5f;
-    local.z = 0.05f;
-
-    XrPosef pose = furniturePose(ctx);
-    Vec3 offset = quatRotate(pose.orientation, local);
-    pose.position.x += offset.x;
-    pose.position.y += offset.y;
-    pose.position.z += offset.z;
+XrPosef cogPlacedPose(XrCtx* ctx, float* outWidth, float* outHeight) {
+    float def = cogDefaultWidth(ctx);
+    float aspect = (float)COG_TEX_H / (float)COG_TEX_W;
+    XrPosef local = panelDefaultLocal(PANEL_COG, furnitureWidth(ctx), furnitureHeight(ctx), def,
+                                      def * aspect);
+    float w = def;
+    XrPosef pose = panelPlacePose(&ctx->panelPlace[PANEL_COG], furniturePose(ctx), local, def, &w);
+    *outWidth = w;
+    *outHeight = w * aspect;
     return pose;
+}
+
+XrPosef cogPanelPose(XrCtx* ctx, float* outWidth, float* outHeight) {
+    return cogPlacedPose(ctx, outWidth, outHeight);
+}
+
+// Round 9: the stats left of the picture the same way. Their size follows
+// their lines (OverlayLayout), so what is placed is the width a texture
+// line of OVERLAY_REF_WIDTH pixels takes, by default the share of the
+// picture it always had
+float statsDefaultUnit(XrCtx* ctx) {
+    return furnitureWidth(ctx) * OVERLAY_SCREEN_SHARE;
+}
+
+XrPosef statsPlacedPose(XrCtx* ctx, float* outWidth, float* outHeight) {
+    int usedW = ctx->overlayUsedW > 0 ? ctx->overlayUsedW : OVERLAY_WIDTH;
+    int usedH = ctx->overlayUsedH > 0 ? ctx->overlayUsedH : OVERLAY_HEIGHT;
+    float def = statsDefaultUnit(ctx);
+    float wFrac = (float)usedW / (float)OVERLAY_REF_WIDTH;
+    float hFrac = (float)usedH / (float)OVERLAY_REF_WIDTH;
+    XrPosef local = panelDefaultLocal(PANEL_STATS, furnitureWidth(ctx), furnitureHeight(ctx),
+                                      def * wFrac, def * hFrac);
+    float unit = def;
+    XrPosef pose = panelPlacePose(&ctx->panelPlace[PANEL_STATS], furniturePose(ctx), local, def,
+                                  &unit);
+    *outWidth = unit * wFrac;
+    *outHeight = unit * hFrac;
+    return pose;
+}
+
+// Keeps where a panel hangs now as its placement, and marks it for Java
+void panelStore(XrCtx* ctx, int panel) {
+    if (panel == PANEL_COG) {
+        panelPlaceStore(&ctx->panelPlace[PANEL_COG], furniturePose(ctx), ctx->cogPose, ctx->cogW,
+                        cogDefaultWidth(ctx));
+    }
+    else {
+        int usedW = ctx->overlayUsedW > 0 ? ctx->overlayUsedW : OVERLAY_WIDTH;
+        float unit = ctx->statsW * (float)OVERLAY_REF_WIDTH / (float)usedW;
+        panelPlaceStore(&ctx->panelPlace[PANEL_STATS], furniturePose(ctx), ctx->statsPose, unit,
+                        statsDefaultUnit(ctx));
+    }
+    ctx->panelPlaceDirty |= 1 << panel;
 }
 
 // The width of the whole sheet, numpad and all, the keyboard opens at under
@@ -531,7 +570,8 @@ int exitPromptZone(float u, float v) {
 // How many rows a face has, whatever kind they are
 int cogTabRowCount(int face) {
     if (cogFaceIsDio(face)) {
-        return 1 + tunePageRows(cogDioPage(face));
+        return cogDioPage(face) == TUNE_PAGE_PRESETS ? COG_PRESET_ROWS
+                : 1 + tunePageRows(cogDioPage(face));
     }
     if (face == COG_TAB_SCREEN) {
         return COG_SCREEN_ROW_COUNT;
@@ -555,7 +595,7 @@ int cogTabRowCount(int face) {
 // Whether a row is a track to drag rather than a row of cells to press
 int cogRowIsTrack(int face, int row) {
     if (cogFaceIsDio(face)) {
-        return row != COG_DIO_ROW_PAGE;
+        return row != COG_DIO_ROW_PAGE && cogDioPage(face) != TUNE_PAGE_PRESETS;
     }
     if (face == COG_TAB_DISPLAY) {
         return row == COG_DISPLAY_SLIDER_ROW;
@@ -572,7 +612,8 @@ int cogRowIsTrack(int face, int row) {
 // How many cells a row of cells has, on whichever face it is
 int cogRowCells(int face, int row) {
     if (cogFaceIsDio(face)) {
-        return TUNE_PAGES;
+        return row == COG_DIO_ROW_PAGE ? COG_DIO_PAGES
+                : row == COG_PRESET_ROW_BUILTIN ? TUNE_BUILTINS : TUNE_SLOTS;
     }
     if (face == COG_FACE_ROOM) {
         return COG_ROOM_SWITCH_CELLS;
@@ -606,8 +647,15 @@ int cogRowCells(int face, int row) {
 int cogRowLive(XrCtx* ctx, int face, int row) {
     // The pages always switch; every value needs the depth model, in either
     // view, and is live in both
+    // Round 9: and a value that waits on another (tuneLive) is greyed until
+    // that one lets it act, as the presets are always live
     if (cogFaceIsDio(face)) {
-        return row == COG_DIO_ROW_PAGE || ctx->stereoMode == DEPTH_MODE_MODEL;
+        if (row == COG_DIO_ROW_PAGE || cogDioPage(face) == TUNE_PAGE_PRESETS) {
+            return 1;
+        }
+        int id = cogDioTune(face, row);
+        return ctx->stereoMode == DEPTH_MODE_MODEL && id >= 0
+                && tuneLive(id, ctx->tune, ctx->dio.set.on);
     }
     // Curving needs a layer type this runtime may not have
     if (face == COG_TAB_SCREEN && row == COG_SLIDER_CURVE) {
@@ -1201,9 +1249,17 @@ static void cogApply3dCell(XrCtx* ctx, int row, int cell, float* out) {
 void cogApplyCell(XrCtx* ctx, int face, int row, int cell, float* out) {
     // The page switch is this session's only
     if (cogFaceIsDio(face)) {
-        if (row == COG_DIO_ROW_PAGE && cell >= 0 && cell < TUNE_PAGES) {
+        if (row == COG_DIO_ROW_PAGE && cell >= 0 && cell < COG_DIO_PAGES) {
             ctx->tunePage = cell;
             ctx->cogHoverSlider = -1;
+        }
+        else if (cogDioPage(face) == TUNE_PAGE_PRESETS && row > COG_DIO_ROW_PAGE
+                 && row < COG_PRESET_ROWS && cell >= 0 && cell < cogRowCells(face, row)) {
+            // Java holds the sets and the slots; it applies one and hands
+            // every value back down, or stores the values in force
+            out[IN_SETTING] = (float)SETTING_TUNE_PRESET;
+            out[IN_SETTING_VALUE] = (float)(row * 16 + cell);
+            LOGEV("presets page: row %d cell %d", row, cell);
         }
         return;
     }
@@ -1376,10 +1432,20 @@ void cogReadouts(XrCtx* ctx, int* values) {
     int face = cogFace(ctx);
     if (cogFaceIsDio(face)) {
         values[0] = READOUT_TUNE + cogDioPage(face);
+        // Round 9: the page switch's place carries which rows are live, a bit
+        // a row, so the strip greys the rest and is drawn again when one
+        // comes or goes
+        int live = 0;
         int rows = cogTabRowCount(face);
         for (int row = 1; row < rows && 1 + row < READOUT_VALUES; row++) {
-            values[1 + row] = tuneGet(ctx, cogDioTune(face, row));
+            if (cogDioPage(face) != TUNE_PAGE_PRESETS) {
+                values[1 + row] = tuneGet(ctx, cogDioTune(face, row));
+            }
+            if (cogRowLive(ctx, face, row)) {
+                live |= 1 << row;
+            }
         }
+        values[1] = live;
         return;
     }
     if (face == COG_TAB_PICTURE) {
@@ -1644,6 +1710,90 @@ void tuneSetAll(XrCtx* ctx, const int* units) {
     ctx->edgeDilation = ctx->tune[TUNE_DILATION];
     ctx->depthTauMs = ctx->tune[TUNE_TEMPORAL];
     ctx->rangeTauMs = ctx->tune[TUNE_RANGE];
+}
+
+// Round 9: a page of the Diorama tab back to its defaults, in force at once;
+// the Presets page puts every page back. Java stores them and hands the lot
+// down again, which settles the values the 3D tab and the 2d settings share.
+void tuneResetPage(XrCtx* ctx, int page) {
+    for (int id = 0; id < TUNE_COUNT; id++) {
+        int onPage = page == TUNE_PAGE_PRESETS;
+        for (int row = 0; !onPage && row < tunePageRows(page); row++) {
+            onPage = tuneIdAt(page, row) == id;
+        }
+        // The view is the 3D tab's and the bar's to switch, so a reset keeps it
+        if (onPage && id != TUNE_VIEW) {
+            tuneSet(ctx, id, tuneDefault(id));
+        }
+    }
+    ctx->tuneLast = -1;
+    LOGEV("diorama tab: page %d back to its defaults", page);
+}
+
+// Round 9: the Display tab's stored rows back to the 2d settings' defaults
+// (PreferenceConfiguration), in force at once; head lock follows from the
+// preference Java resets. The session's switches (head aim, gamepad, ray)
+// are not stored and stay as they are.
+void displayReset(XrCtx* ctx) {
+    ctx->sharpenMode = 2;
+    ctx->supersampleMode = 0;
+    ctx->overlayVisible = 0;
+    ctx->pointerSleepOn = 1;
+    ctx->modelOn = 0;
+    ctx->clickSoundOn = 1;
+    ctx->ambilightOn = 1;
+    ctx->roomLightOn = 1;
+    ctx->ambiIntensity = 0.5f;
+    LOGEV("display tab back to its defaults");
+}
+
+// Round 9: the room showing's rows back to how it was baked
+void roomReset(XrCtx* ctx) {
+    static const int BRIGHT[ROOM_STYLE_LAST + 1] = {
+        0, ROOM_THEATER_BRIGHTNESS, ROOM_GRAND_CINEMA_BRIGHTNESS, ROOM_SYNTHWAVE_BRIGHTNESS
+    };
+    static const int SCREEN[ROOM_STYLE_LAST + 1] = {
+        0, ROOM_THEATER_SCREEN, ROOM_GRAND_CINEMA_SCREEN, ROOM_SYNTHWAVE_SCREEN
+    };
+    static const int GLOW[ROOM_STYLE_LAST + 1] = {
+        0, ROOM_THEATER_GLOW, ROOM_GRAND_CINEMA_GLOW, ROOM_SYNTHWAVE_GLOW
+    };
+    int style = roomFaceStyle(ctx);
+    if (style == 0) {
+        return;
+    }
+    ctx->roomBrightness[style] = BRIGHT[style];
+    ctx->roomScreen[style] = SCREEN[style];
+    ctx->roomGlow[style] = GLOW[style];
+    ctx->roomLightLevel[style] = ROOM_LIGHT_DEFAULT;
+    ctx->roomLightOn = 1;
+    LOGEV("room %d back to how it was baked", style);
+}
+
+// Round 9: the eye buffers' size from the 2d settings, and the panel's own
+// size off the headset's model, before the first frame or at once when the
+// runtime has said what it recommends already. The diorama grows into it on
+// its next frame; a room and the controller models take it when they are
+// next made.
+JNIEXPORT void JNICALL
+Java_com_limelight_binding_video_XrRenderer_nativeSetEyeRes(JNIEnv* env, jobject thiz,
+                                                           jlong handle, jint mode, jint value,
+                                                           jint panelW, jint panelH) {
+    XrCtx* ctx = (XrCtx*)(intptr_t)handle;
+    if (ctx == NULL) {
+        return;
+    }
+    ctx->eyeResMode = mode;
+    ctx->eyeResValue = value;
+    ctx->panelEyeW = panelW;
+    ctx->panelEyeH = panelH;
+    if (ctx->recommendedEyeWidth > 0) {
+        eyeSizeFor(mode, value, ctx->recommendedEyeWidth, ctx->recommendedEyeHeight,
+                   ctx->maxEyeWidth, ctx->maxEyeHeight, panelW, panelH, &ctx->eyeTargetW,
+                   &ctx->eyeTargetH);
+    }
+    LOGEV("eye buffers asked for: setting %d/%d, panel %dx%d, now %dx%d per eye", mode, value,
+          panelW, panelH, ctx->eyeTargetW, ctx->eyeTargetH);
 }
 
 // The A/B button: the last value moved flipped between where it is and off

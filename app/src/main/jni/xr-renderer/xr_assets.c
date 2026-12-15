@@ -103,6 +103,8 @@ int createPointerSwapchain(XrCtx* ctx) {
                        &ctx->cogReadoutImageCount);
     createArtSwapchain(ctx, COG_TUNE_TEX_W, COG_TUNE_TEX_H, "create cog tune swapchain",
                        &ctx->cogTuneSwapchain, &ctx->cogTuneImages, &ctx->cogTuneImageCount);
+    createArtSwapchain(ctx, HELP_TEX_W, HELP_TEX_H, "create help swapchain",
+                       &ctx->helpSwapchain, &ctx->helpImages, &ctx->helpImageCount);
     createArtSwapchain(ctx, COG_MARKS_TEX_W, COG_MARKS_TEX_H, "create cog marks swapchain",
                        &ctx->cogMarksSwapchain, &ctx->cogMarksImages, &ctx->cogMarksImageCount);
     createArtSwapchain(ctx, COG_CLOCK_TEX_W, COG_CLOCK_TEX_H, "create cog clock swapchain",
@@ -649,6 +651,21 @@ Java_com_limelight_binding_video_XrRenderer_nativeUploadCogTune(JNIEnv* env, job
     uploadSheet(env, ctx, strip, ctx->cogTuneSwapchain, ctx->cogTuneImages, COG_TUNE_TEX_W,
                 COG_TUNE_TEX_H, &ctx->cogTuneReady);
     memcpy(ctx->cogTuneDrawn, drawn, sizeof(drawn));
+}
+
+// Round 9: the help sheet for the row the ray has stayed on, drawn in Java,
+// and which row it was drawn for (IN_HELP's value), which the layer waits on
+JNIEXPORT void JNICALL
+Java_com_limelight_binding_video_XrRenderer_nativeUploadHelp(JNIEnv* env, jobject thiz,
+                                                             jlong handle, jobject sheet,
+                                                             jint id) {
+    XrCtx* ctx = (XrCtx*)(intptr_t)handle;
+    if (ctx == NULL || sheet == NULL || ctx->helpSwapchain == XR_NULL_HANDLE) {
+        return;
+    }
+    uploadSheet(env, ctx, sheet, ctx->helpSwapchain, ctx->helpImages, HELP_TEX_W, HELP_TEX_H,
+                &ctx->helpReady);
+    ctx->helpDrawn = id;
 }
 
 // The marks on the display tab's cells, drawn in Java the frame one of them
