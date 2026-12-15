@@ -84,4 +84,27 @@ public class XrHelpTest {
         assertEquals("Mesh vertices across.", t.body);
         assertEquals("", XrHelp.split("Only a title").body);
     }
+
+    // Round 9 test 2: the debug build is minified, and R8 stripped every
+    // R.string.xr_help_ field (only reflection named them), so no help was
+    // ever found on the headset while this test passed on the desktop. The
+    // lookup goes through Resources.getIdentifier now; the keep rule stays
+    // for the reflection fallback.
+    @Test
+    public void helpStringsSurviveMinification() throws Exception {
+        File f = new File("proguard-rules.pro");
+        if (!f.exists()) {
+            f = new File("app/proguard-rules.pro");
+        }
+        String rules = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+        assertTrue(rules.contains("com.limelight.R$string"));
+        assertTrue(rules.contains("xr_help_*"));
+        File src = new File("src/main/java/com/limelight/binding/video/XrHelp.java");
+        if (!src.exists()) {
+            src = new File("app/" + src.getPath());
+        }
+        String java = new String(Files.readAllBytes(src.toPath()), StandardCharsets.UTF_8);
+        assertTrue(java.contains("getIdentifier(key, \"string\""));
+        assertTrue(java.contains("resId(context, key(id))"));
+    }
 }

@@ -105,7 +105,27 @@ final class XrHelp {
         }
     }
 
-    /** The help's string resource id, 0 where there is none. */
+    /**
+     * The help's string resource id, 0 where there is none. Looked up by name
+     * through the resources first: R8 strips the R.string fields no code
+     * names (the debug build is minified too), so in round 9's first test the
+     * field lookup below found none of them and no help ever showed. The
+     * field lookup stays for the desktop unit tests, which have no context.
+     */
+    static int resId(Context context, String key) {
+        if (key == null) {
+            return 0;
+        }
+        if (context != null) {
+            int id = context.getResources().getIdentifier(key, "string",
+                    context.getPackageName());
+            if (id != 0) {
+                return id;
+            }
+        }
+        return resId(key);
+    }
+
     static int resId(String key) {
         if (key == null) {
             return 0;
@@ -127,7 +147,7 @@ final class XrHelp {
     }
 
     static Text forId(Context context, int id, int[] tune) {
-        int res = resId(key(id));
+        int res = resId(context, key(id));
         if (res == 0) {
             return null;
         }

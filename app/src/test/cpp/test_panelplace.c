@@ -134,7 +134,44 @@ static void testParts(void) {
     CHECK(panelPart(0.5f, -0.2f, 0.6f, 0.5f) == PANEL_PART_NONE);
 }
 
+// Round 9 test 2: the help sheet on the panel's side towards the picture,
+// folded flat to it, top aligned with the panel, a gap off its inner edge
+static void testHelpSheetBesideThePanel(void) {
+    float W = 2.0f, H = 1.125f, w = 0.6f, h = 0.5f;
+    XrPosef picture;
+    memset(&picture, 0, sizeof(picture));
+    picture.orientation.w = 1.0f;
+    float hw = w * 0.62f, hh = hw * 0.625f;
+    for (int panel = 0; panel < PANEL_COUNT; panel++) {
+        XrPosef p = panelDefaultLocal(panel, W, H, w, h);
+        int side = 0;
+        XrPosef help = helpSheetPose(p, w, h, picture, hw, hh, &side);
+        // Towards the picture: left of the settings panel, right of the stats
+        CHECK(side == (panel == PANEL_COG ? -1 : 1));
+        // Parallel to the picture
+        checkPose(help, (XrPosef){ picture.orientation, help.position });
+        // Its near edge a gap off the panel's inner edge, at its depth plus a
+        // hair, and the two top aligned
+        Vec3 inner = { side * (w * 0.5f + w * HELP_GAP_FRAC), h * 0.5f, 0.01f };
+        Vec3 innerW = quatRotate(p.orientation, inner);
+        CHECK_NEAR(help.position.x - side * hw * 0.5f, p.position.x + innerW.x, 1e-4);
+        CHECK_NEAR(help.position.y + hh * 0.5f, p.position.y + innerW.y, 1e-4);
+        CHECK_NEAR(help.position.z, p.position.z + innerW.z, 1e-4);
+        // In front of the picture and over its edge, not out past the panel
+        CHECK(help.position.z > 0.0f);
+        CHECK(fabsf(help.position.x) < W * 0.5f);
+        CHECK_NEAR(help.position.y + hh * 0.5f, H * 0.5f, 1e-4);
+    }
+    // A free panel turned well away keeps the sheet in its own plane
+    Vec3 up = { 0.0f, 1.0f, 0.0f };
+    XrPosef away = pose(2.5f, 0.0f, 0.5f, up, 1.4f);
+    int side = 0;
+    XrPosef help = helpSheetPose(away, w, h, picture, hw, hh, &side);
+    checkPose(help, (XrPosef){ away.orientation, help.position });
+}
+
 int main(void) {
+    testHelpSheetBesideThePanel();
     testDefaultsBesideThePicture();
     testTetheredFollows();
     testFreeStays();

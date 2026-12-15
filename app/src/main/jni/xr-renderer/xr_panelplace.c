@@ -133,3 +133,39 @@ int panelPart(float u, float v, float width, float height) {
     }
     return PANEL_PART_NONE;
 }
+
+XrPosef helpSheetPose(XrPosef panel, float panelW, float panelH, XrPosef reference, float w,
+                      float h, int* outSide) {
+    XrQuaternionf inv = quatConj(panel.orientation);
+    Vec3 rel = { reference.position.x - panel.position.x,
+                 reference.position.y - panel.position.y,
+                 reference.position.z - panel.position.z };
+    Vec3 refLocal = quatRotate(inv, rel);
+    float side = refLocal.x > 0.0f ? 1.0f : -1.0f;
+    // The reference's face in the panel's frame, and the turn about the
+    // panel's up that brings the panel's face onto it
+    Vec3 zAxis = { 0.0f, 0.0f, 1.0f };
+    Vec3 refFace = quatRotate(inv, quatRotate(reference.orientation, zAxis));
+    float fold = atan2f(refFace.x, refFace.z);
+    if (fabsf(fold) > HELP_FOLD_MAX) {
+        fold = 0.0f;
+    }
+    Vec3 up = { 0.0f, 1.0f, 0.0f };
+    XrQuaternionf turn = axisAngleQuat(up, fold);
+    // Hinge on the side's top corner, a hair in front of the panel
+    float gap = panelW * HELP_GAP_FRAC;
+    Vec3 hinge = { side * (panelW * 0.5f + gap), panelH * 0.5f, 0.01f };
+    Vec3 half = { side * w * 0.5f, -h * 0.5f, 0.0f };
+    Vec3 out = quatRotate(turn, half);
+    Vec3 local = { hinge.x + out.x, hinge.y + out.y, hinge.z + out.z };
+    Vec3 world = quatRotate(panel.orientation, local);
+    XrPosef pose;
+    pose.position.x = panel.position.x + world.x;
+    pose.position.y = panel.position.y + world.y;
+    pose.position.z = panel.position.z + world.z;
+    pose.orientation = quatNorm(quatMul(panel.orientation, turn));
+    if (outSide != NULL) {
+        *outSide = (int)side;
+    }
+    return pose;
+}

@@ -1926,6 +1926,20 @@ typedef struct {
     XrSwapchain helpSwapchain;
     uint32_t helpImageCount;
     XrSwapchainImageOpenGLESKHR* helpImages;
+    // Round 9 test 2: whether this frame asked for the help sheet and kept
+    // it, the side it hung on, what was said of it once, and the frame's
+    // layers kept and asked for (the last frame and the last with the
+    // settings panel open, for the stats)
+    int helpWanted;
+    int helpShownNow;
+    int helpSide;
+    int helpShownSaid;
+    int helpDroppedSaid;
+    int helpWaitSaid;
+    int frameLayers;
+    int frameLayersWanted;
+    int cogLayers;
+    int cogLayersWanted;
     int beam2Visible;
     XrVector3f beam2Start;
     XrVector3f beam2End;

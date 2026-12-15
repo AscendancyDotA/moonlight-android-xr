@@ -1,6 +1,7 @@
 // The end of the frame: every composition layer the session shows,
 // assembled in draw order and handed to the compositor.
 #include "xr_renderer.h"
+#include "xr_layerbudget.h"
 
 // What a frame carries at its fullest, counted against the Pico's sixteen, the
 // lowest limit of the headsets here (the Quests report 32, but the Quest 3
@@ -68,7 +69,7 @@
 // until it has gone.
 // Sized well past all that anyway: an overflow here is a smashed stack, and
 // the margin costs a few pointers.
-#define FRAME_MAX_LAYERS 24
+#define FRAME_MAX_LAYERS 48
 
 // The display tab's marks go back to Java one value a row
 _Static_assert(MARK_VALUES == COG_OPTION_COUNT, "a mark for every display tab row");
@@ -189,16 +190,34 @@ typedef struct {
     BarFrame bar;
 } FrameView;
 
-// Takes a layer back out of the frame, keeping the order of the rest
-static void dropLayer(FrameLayers* layers, const void* layer) {
-    for (uint32_t i = 0; i < layers->count; i++) {
-        if (layers->order[i] == (const XrCompositionLayerBaseHeader*)layer) {
-            memmove(&layers->order[i], &layers->order[i + 1],
-                    (layers->count - i - 1) * sizeof(layers->order[0]));
-            layers->count--;
-            return;
-        }
+// Round 9 test 2: a layer's place in the order layers go when a frame is over
+// the runtime's limit (xr_layerbudget.h)
+static int layerRankOf(const FrameLayers* l, const void* layer) {
+    if (layer == &l->toast) return LAYER_RANK_TOAST;
+    if (layer == &l->kbPin) return LAYER_RANK_KB_PIN;
+    if (layer == &l->panelPin) return LAYER_RANK_PANEL_PIN;
+    if (layer == &l->panelHandle) return LAYER_RANK_PANEL_HANDLE;
+    if (layer == &l->beam2) return LAYER_RANK_BEAM2;
+    if (layer == &l->dot2) return LAYER_RANK_DOT2;
+    if (layer == &l->kbMark2) return LAYER_RANK_KB_MARK2;
+    if (layer == &l->models) return LAYER_RANK_MODELS;
+    if (layer == &l->kbHandle) return LAYER_RANK_KB_HANDLE;
+    if (layer == &l->cogMark[COG_OPTION_COUNT]) return LAYER_RANK_HOVER_RING;
+    if (layer == &l->cogButton) return LAYER_RANK_COG_BUTTON;
+    if (layer == &l->cogClock) return LAYER_RANK_COG_CLOCK;
+    if (layer == &l->glow || layer == &l->glowCylinder) return LAYER_RANK_GLOW;
+    if (layer == &l->kbMark) return LAYER_RANK_KB_MARK;
+    if (layer == &l->overlay) return LAYER_RANK_STATS;
+    const char* p = (const char*)layer;
+    if (p >= (const char*)&l->cogThumb[0]
+            && p < (const char*)&l->cogThumb[sizeof(l->cogThumb) / sizeof(l->cogThumb[0])]) {
+        return LAYER_RANK_THUMB;
     }
+    if (p >= (const char*)&l->cogMark[0] && p < (const char*)&l->cogMark[COG_OPTION_COUNT]) {
+        return LAYER_RANK_RING;
+    }
+    if (layer == &l->help) return LAYER_RANK_HELP;
+    return LAYER_RANK_KEEP;
 }
 
 // Adds a layer to the frame. One past the array would be a smashed stack, so a
@@ -603,23 +622,41 @@ static void addPanelHandleLayers(XrCtx* ctx, const FrameView* view, FrameLayers*
     }
 }
 
-// Round 9: the help sheet, past the settings panel's right edge, top aligned
-// with it, once Java has drawn the row the ray has stayed on
+// Round 9: the help sheet beside the settings panel, once Java has drawn the
+// row the ray has stayed on. Test 2: on the panel's side towards the picture,
+// folded flat to it (helpSheetPose), since past the far side it hung out of
+// view. A sheet asked for that has not come within a second is said once,
+// with why, in the log.
 static void addHelpLayer(XrCtx* ctx, const FrameView* view, FrameLayers* layers) {
     float level = ctx->panelFades[FADE_COG].level;
-    if (!ctx->cogOpen || level <= 0.0f || !ctx->helpReady || ctx->helpHover < 0
-            || ctx->helpDrawn != ctx->helpHover
-            || nowNs() - ctx->helpSinceNs < HELP_DWELL_NS) {
+    ctx->helpWanted = 0;
+    if (!ctx->cogOpen || level <= 0.0f || ctx->helpHover < 0) {
+        return;
+    }
+    int64_t dwelt = nowNs() - ctx->helpSinceNs;
+    if (dwelt < HELP_DWELL_NS) {
+        return;
+    }
+    if (!ctx->helpReady || ctx->helpDrawn != ctx->helpHover) {
+        if (dwelt > HELP_DWELL_NS + 1000000000LL && !ctx->helpWaitSaid) {
+            ctx->helpWaitSaid = 1;
+            LOGEV("help waiting: id=%d not drawn (ready %d, drawn %d, swapchain %s)",
+                  ctx->helpHover, ctx->helpReady, ctx->helpDrawn,
+                  ctx->helpSwapchain != XR_NULL_HANDLE ? "up" : "missing");
+        }
         return;
     }
     float w = ctx->cogW * HELP_WIDTH_FRAC;
     float h = w * (float)HELP_TEX_H / (float)HELP_TEX_W;
-    Vec3 local = { ctx->cogW * 0.5f + ctx->cogW * 0.03f + w * 0.5f,
-                   ctx->cogH * 0.5f - h * 0.5f, 0.01f };
+    int side = 0;
+    XrPosef pose = helpSheetPose(ctx->cogPose, ctx->cogW, ctx->cogH, furniturePose(ctx), w, h,
+                                 &side);
+    ctx->helpSide = side;
     quadLayer(&layers->help, fadeNext(ctx, layers, FADE_COG, 1, level),
               XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT, ctx->helpSwapchain,
-              HELP_TEX_W, HELP_TEX_H, view->space, poseOffset(ctx->cogPose, local), w, h);
+              HELP_TEX_W, HELP_TEX_H, view->space, pose, w, h);
     pushLayer(ctx, layers, &layers->help);
+    ctx->helpWanted = 1;
 }
 
 // The move bar or the resize corner, whichever the ray is over
@@ -1794,6 +1831,7 @@ Java_com_limelight_binding_video_XrRenderer_nativeEndFrame(JNIEnv* env, jobject 
 
     FrameLayers layers;
     layers.count = 0;
+    ctx->helpWanted = 0;
     setLayerSettings(ctx, &layers);
 
     // Behind the splash while it is fully up there is nothing to see, so
@@ -1833,74 +1871,52 @@ Java_com_limelight_binding_video_XrRenderer_nativeEndFrame(JNIEnv* env, jobject 
     // Last, so it is in front of everything
     addSplashLayers(ctx, &layers, frameNs);
 
-    // The Room tab at its fullest, with a room, the glow, the stats and the
-    // ray all up, is a layer past the Pico's sixteen, two with the toast, and
-    // the controller models put three more of the tabs past it. A frame over
-    // the limit is refused whole (the count is in the comment at the top).
-    // The toast goes first: it is only ever a few seconds of words, and what
-    // it says is still true without it. Then the controller models: a hand
-    // that goes unseen while a full tab is up still points, and the beam and
-    // the dot are still there to show where. Then the hover ring, which
-    // every tab and the step buttons share: the cursor already shows where the
-    // ray is. Then the cog button, which only says which panel is open while
-    // it is: a press off the panel closes it the way pressing the button
-    // would. Then the clock over the panel, which the stats can show as well.
-    if (layers.count > (uint32_t)ctx->maxLayerCount) {
-        dropLayer(&layers, &layers.toast);
+    // Over the runtime's limit a frame is refused whole, so what can go goes,
+    // in the order xr_layerbudget.h gives (the toast first, then the pins and
+    // handles, the second hand, the models, the hover ring, the cog button,
+    // the clock, the glow, the key ring, the stats, the thumbs and the rings,
+    // and the help sheet last of all). Round 9's first test dropped the help
+    // first of its last resorts, so with the cog open it was never seen.
+    uint32_t wanted = layers.count;
+    int ranks[FRAME_MAX_LAYERS];
+    unsigned char keep[FRAME_MAX_LAYERS];
+    for (uint32_t i = 0; i < layers.count; i++) {
+        ranks[i] = layerRankOf(&layers, layers.order[i]);
     }
-    // The keyboard's pin and the second hand's ring and ray come next: the
-    // keys still type and the handle still resizes without them
-    if (layers.count > (uint32_t)ctx->maxLayerCount) {
-        dropLayer(&layers, &layers.kbPin);
+    layerBudgetFit(ranks, (int)layers.count, ctx->maxLayerCount, keep);
+    uint32_t kept = 0;
+    int helpKept = 0;
+    for (uint32_t i = 0; i < layers.count; i++) {
+        if (keep[i]) {
+            layers.order[kept++] = layers.order[i];
+            if (layers.order[i] == (const XrCompositionLayerBaseHeader*)&layers.help) {
+                helpKept = 1;
+            }
+        }
     }
-    // Round 9: the panels' pin and handle go the keyboard's way: the corner
-    // still resizes and the pin still switches where they are not drawn
-    if (layers.count > (uint32_t)ctx->maxLayerCount) {
-        dropLayer(&layers, &layers.panelPin);
+    layers.count = kept;
+    ctx->frameLayers = (int)kept;
+    ctx->frameLayersWanted = (int)wanted;
+    if (ctx->cogOpen) {
+        ctx->cogLayers = (int)kept;
+        ctx->cogLayersWanted = (int)wanted;
     }
-    if (layers.count > (uint32_t)ctx->maxLayerCount) {
-        dropLayer(&layers, &layers.panelHandle);
+    // Round 9 test 2: whether the help was seen, once a session either way
+    if (ctx->helpWanted) {
+        ctx->helpShownNow = helpKept;
+        if (helpKept && !ctx->helpShownSaid) {
+            ctx->helpShownSaid = 1;
+            LOGEV("help shown id=%d via its own layer %s of the settings panel, layers %u of %d"
+                  " (%u wanted)", ctx->helpHover, ctx->helpSide < 0 ? "left" : "right", kept,
+                  ctx->maxLayerCount, wanted);
+        }
+        else if (!helpKept && !ctx->helpDroppedSaid) {
+            ctx->helpDroppedSaid = 1;
+            LOGEV("help dropped: layers %u > max %d", wanted, ctx->maxLayerCount);
+        }
     }
-    if (layers.count > (uint32_t)ctx->maxLayerCount) {
-        dropLayer(&layers, &layers.beam2);
-    }
-    if (layers.count > (uint32_t)ctx->maxLayerCount) {
-        dropLayer(&layers, &layers.dot2);
-    }
-    if (layers.count > (uint32_t)ctx->maxLayerCount) {
-        dropLayer(&layers, &layers.kbMark2);
-    }
-    if (layers.count > (uint32_t)ctx->maxLayerCount) {
-        dropLayer(&layers, &layers.models);
-    }
-    // The corner handle still resizes where it is not drawn
-    if (layers.count > (uint32_t)ctx->maxLayerCount) {
-        dropLayer(&layers, &layers.kbHandle);
-    }
-    if (layers.count > (uint32_t)ctx->maxLayerCount) {
-        dropLayer(&layers, &layers.cogMark[COG_OPTION_COUNT]);
-    }
-    if (layers.count > (uint32_t)ctx->maxLayerCount) {
-        dropLayer(&layers, &layers.cogButton);
-    }
-    if (layers.count > (uint32_t)ctx->maxLayerCount) {
-        dropLayer(&layers, &layers.cogClock);
-    }
-    // Round 9: the keyboard can stay up with the settings panel and the help
-    // sheet beside it, which the head locked Screen tab at its fullest has
-    // no room for: then the second hand's key ring, the help, the glow, the
-    // key ring and the stats, and as the last resort the thumbs from the
-    // bottom row up, so a frame is never refused whole
-    const void* LAST[] = {
-        &layers.help, &layers.glow, &layers.glowCylinder, &layers.kbMark, &layers.overlay
-    };
-    for (size_t i = 0; i < sizeof(LAST) / sizeof(LAST[0])
-            && layers.count > (uint32_t)ctx->maxLayerCount; i++) {
-        dropLayer(&layers, LAST[i]);
-    }
-    for (int t = (int)(sizeof(layers.cogThumb) / sizeof(layers.cogThumb[0])) - 1;
-         t >= 0 && layers.count > (uint32_t)ctx->maxLayerCount; t--) {
-        dropLayer(&layers, &layers.cogThumb[t]);
+    else {
+        ctx->helpShownNow = 0;
     }
 
     // Said once and only once, since a frame that crowds the limit is usually
@@ -1916,4 +1932,21 @@ Java_com_limelight_binding_video_XrRenderer_nativeEndFrame(JNIEnv* env, jobject 
     endInfo.layers = layers.order;
     checkXr(xrEndFrame(ctx->session, &endInfo), "xrEndFrame");
     displayFrameEnded(ctx);
+}
+
+// Round 9 test 2: the stats line with the frame's layers while the settings
+// panel is open (kept of the limit, and how many were asked for), with
+// whether the help sheet is up; null while it is closed
+JNIEXPORT jstring JNICALL
+Java_com_limelight_binding_video_XrRenderer_nativeGetLayerLine(JNIEnv* env, jobject thiz,
+                                                               jlong handle) {
+    XrCtx* ctx = (XrCtx*)(intptr_t)handle;
+    if (ctx == NULL || !ctx->cogOpen) {
+        return NULL;
+    }
+    char line[160];
+    snprintf(line, sizeof(line), "Layers: %d of %d (%d asked), help %s", ctx->cogLayers,
+             ctx->maxLayerCount, ctx->cogLayersWanted,
+             ctx->helpShownNow ? "shown" : ctx->helpWanted ? "dropped" : "not hovered");
+    return (*env)->NewStringUTF(env, line);
 }

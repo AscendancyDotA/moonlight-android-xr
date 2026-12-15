@@ -30,3 +30,9 @@
 # jMDNS
 -dontwarn javax.jmdns.impl.DNSCache
 -dontwarn org.slf4j.**
+
+# The in-VR hover help finds its texts by name (XrHelp); R8 strips R fields
+# no code names, so keep the help strings' fields for the reflection fallback
+-keepclassmembers class com.limelight.R$string {
+    public static int xr_help_*;
+}

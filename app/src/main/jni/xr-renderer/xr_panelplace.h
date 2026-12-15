@@ -71,4 +71,18 @@ XrPosef panelDefaultLocal(int panel, float frameW, float frameH, float w, float 
 #define PANEL_PART_PIN 3
 int panelPart(float u, float v, float width, float height);
 
+// Round 9 test 2: where the help sheet hangs beside the settings panel, a
+// w by h sheet, on the panel's side towards the picture (reference is the
+// picture's pose, or whatever the panel is placed by): hinged at that side's
+// top corner and folded about the panel's up by the angle between the two
+// faces, so with the panel at its default place it lies parallel to the
+// picture, just in front of its edge, rather than past the panel's far side
+// where round 9's first test put it, out of view. A fold over HELP_FOLD_MAX
+// (a free panel turned well away) keeps it in the panel's own plane.
+// outSide gets -1 for left of the panel, 1 for right.
+#define HELP_FOLD_MAX 0.8f
+#define HELP_GAP_FRAC 0.02f
+XrPosef helpSheetPose(XrPosef panel, float panelW, float panelH, XrPosef reference, float w,
+                      float h, int* outSide);
+
 #endif

@@ -39,6 +39,7 @@ LOCAL_SRC_FILES := xr_log.c \
                    xr_depthrange.c \
                    xr_steady.c \
                    xr_panelplace.c \
+                   xr_layerbudget.c \
                    xr_input.c \
                    xr_ui.c \
                    xr_assets.c \

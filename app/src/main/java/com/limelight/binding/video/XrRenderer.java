@@ -358,6 +358,10 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
     // Round 9: the help sheet and the row it was last drawn for
     private XrHelp.Sheet helpSheet;
     private int helpDrawnId = -1;
+    // Round 9 test 2: the first sheet drawn and the first id without a text,
+    // each said once a session
+    private boolean helpDrawnSaid;
+    private boolean helpMissingSaid;
     private long clocksLoggedMs;
     private final int[] readoutDrawn = new int[READOUT_VALUES];
     private final int[] readoutWanted = new int[READOUT_VALUES];
@@ -723,6 +727,8 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
     private native void nativeUploadDioButton(long ctx, ByteBuffer face);
     // Its stats line, null while the screen shows
     private native String nativeGetDioramaLine(long ctx);
+    // Round 9 test 2: the frame's layers while the settings panel is open
+    private native String nativeGetLayerLine(long ctx);
     // A new rate mid session, from the 3D tab or the Auto rate governor
     private native void nativeSetDepthRateLive(long ctx, float perSecond, boolean byAuto);
     // Which of the 3D tab's rate cells rings, -1 for none
@@ -2907,6 +2913,10 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                 ? prefConfig.vrTune : null);
         if (text == null) {
             helpDrawnId = id;
+            if (!helpMissingSaid) {
+                helpMissingSaid = true;
+                FileLog.event("help: no text for id=" + id + " (" + XrHelp.key(id) + ")");
+            }
             return;
         }
         if (helpSheet == null) {
@@ -2914,6 +2924,10 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
         }
         nativeUploadHelp(nativeCtx, helpSheet.draw(text), id);
         helpDrawnId = id;
+        if (!helpDrawnSaid) {
+            helpDrawnSaid = true;
+            FileLog.event("help sheet drawn id=" + id + " (" + XrHelp.key(id) + ")");
+        }
     }
 
     // Round 9: several of the Diorama tab's values at once (a preset, a
@@ -4052,6 +4066,11 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
             sb.append('\n');
         }
         sb.append(String.format("Warp GPU: %.2f ms", warpMs));
+        // Round 9 test 2: the layers a frame with the settings panel carries
+        String layerLine = nativeCtx != 0 ? nativeGetLayerLine(nativeCtx) : null;
+        if (layerLine != null) {
+            sb.append('\n').append(layerLine);
+        }
         // Round 9: the clocks the app is given, and once a minute in the log
         String clocks = ClockReader.line(EyeRes.isQuest3(android.os.Build.MODEL));
         sb.append('\n').append(clocks);
