@@ -58,6 +58,13 @@ public final class Tune {
         KEYS[XrShared.TUNE_PERSP_SIZE] = "vr_tune_persp_size";
         KEYS[XrShared.TUNE_DEPTH_RATIO] = "vr_tune_depth_ratio";
         KEYS[XrShared.TUNE_ANCHOR] = "vr_tune_anchor";
+        KEYS[XrShared.TUNE_INPUT_HOLD] = "vr_tune_input_hold";
+        KEYS[XrShared.TUNE_GRID_FILTER] = "vr_tune_grid_filter";
+        KEYS[XrShared.TUNE_DISTANCE] = "vr_tune_distance";
+        KEYS[XrShared.TUNE_TRUE_SCALE] = "vr_tune_true_scale";
+        KEYS[XrShared.TUNE_DIST_FOLLOW] = "vr_tune_dist_follow";
+        KEYS[XrShared.TUNE_UI_PLACE] = "vr_tune_ui_place";
+        KEYS[XrShared.TUNE_POINTER_DIST] = "vr_tune_pointer_dist";
 
         LABELS[XrShared.TUNE_VIEW] = "View";
         LABELS[XrShared.TUNE_GRID] = "Grid";
@@ -106,6 +113,13 @@ public final class Tune {
         LABELS[XrShared.TUNE_PERSP_SIZE] = "Size plane";
         LABELS[XrShared.TUNE_DEPTH_RATIO] = "Far : near";
         LABELS[XrShared.TUNE_ANCHOR] = "Anchor";
+        LABELS[XrShared.TUNE_INPUT_HOLD] = "Input hold";
+        LABELS[XrShared.TUNE_GRID_FILTER] = "Grid prefilter";
+        LABELS[XrShared.TUNE_DISTANCE] = "Distance";
+        LABELS[XrShared.TUNE_TRUE_SCALE] = "True size";
+        LABELS[XrShared.TUNE_DIST_FOLLOW] = "Distance follow";
+        LABELS[XrShared.TUNE_UI_PLACE] = "Controls";
+        LABELS[XrShared.TUNE_POINTER_DIST] = "Pointer plane";
     }
 
     /** The pages' names, page order. */
@@ -173,6 +187,16 @@ public final class Tune {
         { XrShared.TUNE_DEPTH_RATIO_MIN, XrShared.TUNE_DEPTH_RATIO_MAX,
           XrShared.TUNE_DEPTH_RATIO_DEF },
         { XrShared.TUNE_ANCHOR_MIN, XrShared.TUNE_ANCHOR_MAX, XrShared.TUNE_ANCHOR_DEF },
+        { XrShared.TUNE_INPUT_HOLD_MIN, XrShared.TUNE_INPUT_HOLD_MAX, XrShared.TUNE_INPUT_HOLD_DEF },
+        { XrShared.TUNE_GRID_FILTER_MIN, XrShared.TUNE_GRID_FILTER_MAX,
+          XrShared.TUNE_GRID_FILTER_DEF },
+        { XrShared.TUNE_DISTANCE_MIN, XrShared.TUNE_DISTANCE_MAX, XrShared.TUNE_DISTANCE_DEF },
+        { XrShared.TUNE_TRUE_SCALE_MIN, XrShared.TUNE_TRUE_SCALE_MAX, XrShared.TUNE_TRUE_SCALE_DEF },
+        { XrShared.TUNE_DIST_FOLLOW_MIN, XrShared.TUNE_DIST_FOLLOW_MAX,
+          XrShared.TUNE_DIST_FOLLOW_DEF },
+        { XrShared.TUNE_UI_PLACE_MIN, XrShared.TUNE_UI_PLACE_MAX, XrShared.TUNE_UI_PLACE_DEF },
+        { XrShared.TUNE_POINTER_DIST_MIN, XrShared.TUNE_POINTER_DIST_MAX,
+          XrShared.TUNE_POINTER_DIST_DEF },
     };
 
     private Tune() {
@@ -205,20 +229,33 @@ public final class Tune {
 
     /** The rows of a page, and the value a row of it is (-1 past them). */
     public static int pageRows(int page) {
+        // Round 11's rows are appended to the ids, so the stored slots keep
+        // their order, and shown at the end of the Steady and World pages
         return page == 0 ? XrShared.TUNE_PAGE0_ROWS
                 : page == 1 ? XrShared.TUNE_PAGE2_FIRST - XrShared.TUNE_PAGE0_ROWS
                 : page == 2 ? XrShared.TUNE_PAGE3_FIRST - XrShared.TUNE_PAGE2_FIRST
                 : page == 3 ? XrShared.TUNE_PAGE4_FIRST - XrShared.TUNE_PAGE3_FIRST
-                : page == 4 ? XrShared.TUNE_COUNT - XrShared.TUNE_PAGE4_FIRST : 0;
+                        + XrShared.TUNE_STEADY_EXTRA_ROWS
+                : page == 4 ? XrShared.TUNE_STEADY_EXTRA_FIRST - XrShared.TUNE_PAGE4_FIRST
+                        + XrShared.TUNE_WORLD_EXTRA_ROWS : 0;
     }
 
     public static int idAt(int page, int row) {
         if (row < 0 || row >= pageRows(page)) {
             return -1;
         }
+        if (page == 3) {
+            int base = XrShared.TUNE_PAGE4_FIRST - XrShared.TUNE_PAGE3_FIRST;
+            return row < base ? XrShared.TUNE_PAGE3_FIRST + row
+                    : XrShared.TUNE_STEADY_EXTRA_FIRST + row - base;
+        }
+        if (page == 4) {
+            int base = XrShared.TUNE_STEADY_EXTRA_FIRST - XrShared.TUNE_PAGE4_FIRST;
+            return row < base ? XrShared.TUNE_PAGE4_FIRST + row
+                    : XrShared.TUNE_WORLD_EXTRA_FIRST + row - base;
+        }
         return page == 0 ? row : page == 1 ? XrShared.TUNE_PAGE0_ROWS + row
-                : page == 2 ? XrShared.TUNE_PAGE2_FIRST + row
-                : page == 3 ? XrShared.TUNE_PAGE3_FIRST + row : XrShared.TUNE_PAGE4_FIRST + row;
+                : XrShared.TUNE_PAGE2_FIRST + row;
     }
 
     /**
@@ -316,6 +353,7 @@ public final class Tune {
     static final String[] METRIC_USES = { "Disparity", "Cap at range", "Real size" };
     static final String[] PROJECTIONS = { "Relief", "Perspective" };
     static final String[] ANCHORS = { "Back", "Camera", "Middle" };
+    static final String[] UI_PLACES = { "On picture", "Fixed in front", "On hand" };
 
     /** The value as the strip beside its track says it. */
     public static String format(int id, int units) {
@@ -381,6 +419,18 @@ public final class Tune {
                 return units < 0 ? "Auto" : units == 0 ? "Far" : units >= 100 ? "Near" : units + "%";
             case XrShared.TUNE_DEPTH_RATIO:
                 return DepthRates.format(units / 10.0f) + " : 1";
+            case XrShared.TUNE_INPUT_HOLD:
+                return units <= 0 ? "Off" : units + (units == 1 ? " level" : " levels");
+            case XrShared.TUNE_DISTANCE:
+                return units < 0 ? "Off" : units == 0 ? "0 m (eyes)"
+                        : DepthRates.format(units / 100.0f) + " m";
+            case XrShared.TUNE_DIST_FOLLOW:
+                return units <= 0 ? "At once" : units >= 1000
+                        ? DepthRates.format(units / 1000.0f) + " s" : units + " ms";
+            case XrShared.TUNE_UI_PLACE:
+                return UI_PLACES[clamp(id, units)];
+            case XrShared.TUNE_POINTER_DIST:
+                return units + " cm";
             default:
                 return units <= 0 ? "Off" : units + "%";
         }

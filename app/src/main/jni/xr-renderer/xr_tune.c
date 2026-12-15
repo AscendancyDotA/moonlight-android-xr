@@ -85,6 +85,22 @@ static const Lane LANES[TUNE_COUNT] = {
       TUNE_DEPTH_RATIO_DEF, "far to near" },
     { TUNE_ANCHOR_MIN, TUNE_ANCHOR_MAX, TUNE_ANCHOR_DEF, TUNE_ANCHOR_STEP, DIORAMA_ANCHOR_BACK,
       "anchor" },
+    // Round 11: off is round 10's way (no hold, the plain grid read, the
+    // scene on the placed picture, the controls on it)
+    { TUNE_INPUT_HOLD_MIN, TUNE_INPUT_HOLD_MAX, TUNE_INPUT_HOLD_DEF, TUNE_INPUT_HOLD_STEP, 0,
+      "input hold" },
+    { TUNE_GRID_FILTER_MIN, TUNE_GRID_FILTER_MAX, TUNE_GRID_FILTER_DEF, TUNE_GRID_FILTER_STEP, 0,
+      "grid prefilter" },
+    { TUNE_DISTANCE_MIN, TUNE_DISTANCE_MAX, TUNE_DISTANCE_DEF, TUNE_DISTANCE_STEP,
+      TUNE_DISTANCE_MIN, "distance" },
+    { TUNE_TRUE_SCALE_MIN, TUNE_TRUE_SCALE_MAX, TUNE_TRUE_SCALE_DEF, TUNE_TRUE_SCALE_STEP, 0,
+      "true size" },
+    { TUNE_DIST_FOLLOW_MIN, TUNE_DIST_FOLLOW_MAX, TUNE_DIST_FOLLOW_DEF, TUNE_DIST_FOLLOW_STEP, 0,
+      "distance follow" },
+    { TUNE_UI_PLACE_MIN, TUNE_UI_PLACE_MAX, TUNE_UI_PLACE_DEF, TUNE_UI_PLACE_STEP,
+      UI_PLACE_PICTURE, "controls" },
+    { TUNE_POINTER_DIST_MIN, TUNE_POINTER_DIST_MAX, TUNE_POINTER_DIST_DEF, TUNE_POINTER_DIST_STEP,
+      TUNE_POINTER_DIST_DEF, "pointer plane" },
 };
 
 static int ok(int id) {
@@ -157,11 +173,13 @@ int tunePageRows(int page) {
     if (page == 2) {
         return TUNE_PAGE3_FIRST - TUNE_PAGE2_FIRST;
     }
+    // Round 11's rows are appended to the ids (the stored slots keep their
+    // order) and shown at the end of their pages
     if (page == 3) {
-        return TUNE_PAGE4_FIRST - TUNE_PAGE3_FIRST;
+        return TUNE_PAGE4_FIRST - TUNE_PAGE3_FIRST + TUNE_STEADY_EXTRA_ROWS;
     }
     if (page == 4) {
-        return TUNE_COUNT - TUNE_PAGE4_FIRST;
+        return TUNE_STEADY_EXTRA_FIRST - TUNE_PAGE4_FIRST + TUNE_WORLD_EXTRA_ROWS;
     }
     return 0;
 }
@@ -170,9 +188,26 @@ int tuneIdAt(int page, int row) {
     if (row < 0 || row >= tunePageRows(page)) {
         return -1;
     }
-    return page == 0 ? row : page == 1 ? TUNE_PAGE0_ROWS + row
-            : page == 2 ? TUNE_PAGE2_FIRST + row : page == 3 ? TUNE_PAGE3_FIRST + row
-            : TUNE_PAGE4_FIRST + row;
+    if (page == 3) {
+        int base = TUNE_PAGE4_FIRST - TUNE_PAGE3_FIRST;
+        return row < base ? TUNE_PAGE3_FIRST + row : TUNE_STEADY_EXTRA_FIRST + row - base;
+    }
+    if (page == 4) {
+        int base = TUNE_STEADY_EXTRA_FIRST - TUNE_PAGE4_FIRST;
+        return row < base ? TUNE_PAGE4_FIRST + row : TUNE_WORLD_EXTRA_FIRST + row - base;
+    }
+    return page == 0 ? row : page == 1 ? TUNE_PAGE0_ROWS + row : TUNE_PAGE2_FIRST + row;
+}
+
+int tunePageOf(int id) {
+    for (int page = 0; page < TUNE_PAGES; page++) {
+        for (int row = 0; row < tunePageRows(page); row++) {
+            if (tuneIdAt(page, row) == id) {
+                return page;
+            }
+        }
+    }
+    return -1;
 }
 
 int tuneLiveNeeds(int id, const int* tune, int dioramaOn) {
@@ -236,6 +271,18 @@ int tuneLiveNeeds(int id, const int* tune, int dioramaOn) {
         case TUNE_REAL_CM:
             return !learned ? TUNE_RANGE_MODE
                     : tune[TUNE_METRIC_SCALE] == RANGE_SCALE_REAL ? -1 : TUNE_METRIC_SCALE;
+        // Round 11: the grid's read and where the scene starts are the
+        // diorama's; the true size needs the learned range's metres
+        case TUNE_GRID_FILTER:
+        case TUNE_DISTANCE:
+            return dioramaOn ? -1 : TUNE_VIEW;
+        case TUNE_TRUE_SCALE:
+            return !dioramaOn ? TUNE_VIEW : !learned ? TUNE_RANGE_MODE
+                    : tune[TUNE_DISTANCE] >= 0 ? -1 : TUNE_DISTANCE;
+        case TUNE_DIST_FOLLOW:
+            return !dioramaOn ? TUNE_VIEW : tune[TUNE_DISTANCE] >= 0 ? -1 : TUNE_DISTANCE;
+        case TUNE_POINTER_DIST:
+            return tune[TUNE_UI_PLACE] != UI_PLACE_PICTURE ? -1 : TUNE_UI_PLACE;
         // The steady filter's own
         case TUNE_STEADY_SPEED:
             return tune[TUNE_STEADY] > 0 ? -1 : TUNE_STEADY;

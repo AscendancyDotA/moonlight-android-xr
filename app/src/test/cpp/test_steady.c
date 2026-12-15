@@ -21,13 +21,18 @@ static SteadyParams defaults(void) {
 static void testLanes(void) {
     // Every lane of the Steady page steps evenly to its ends, and its default
     // sits on a step
-    for (int id = TUNE_PAGE3_FIRST; id < TUNE_PAGE4_FIRST; id++) {
+    for (int row = 0; row < tunePageRows(3); row++) {
+        int id = tuneIdAt(3, row);
         CHECK(tuneSteps(id) * tuneStep(id) == tuneMax(id) - tuneMin(id));
         CHECK((tuneDefault(id) - tuneMin(id)) % tuneStep(id) == 0);
+        CHECK(tunePageOf(id) == 3);
     }
-    CHECK(tunePageRows(3) == TUNE_PAGE4_FIRST - TUNE_PAGE3_FIRST);
+    // Round 11's two rows are appended to the ids and shown at the page's end
+    CHECK(tunePageRows(3) == TUNE_PAGE4_FIRST - TUNE_PAGE3_FIRST + TUNE_STEADY_EXTRA_ROWS);
     CHECK(tuneIdAt(3, 0) == TUNE_STEADY);
-    CHECK(tuneIdAt(3, tunePageRows(3) - 1) == TUNE_RANGE_LOCK);
+    CHECK(tuneIdAt(3, TUNE_PAGE4_FIRST - TUNE_PAGE3_FIRST - 1) == TUNE_RANGE_LOCK);
+    CHECK(tuneIdAt(3, tunePageRows(3) - 2) == TUNE_INPUT_HOLD);
+    CHECK(tuneIdAt(3, tunePageRows(3) - 1) == TUNE_GRID_FILTER);
     CHECK(tuneIdAt(3, tunePageRows(3)) == -1);
     CHECK(tunePageRows(3) <= TUNE_PAGE_ROWS);
     // The Range page now ends where the Steady page starts
@@ -36,8 +41,8 @@ static void testLanes(void) {
 
 static void testParams(void) {
     SteadyParams p = defaults();
-    // 80 % is 8 Hz times 0.02 to the 0.8
-    CHECK_NEAR(p.minCutoffHz, 8.0 * pow(0.02, 0.8), 1e-4);
+    // The default strength is 8 Hz times 0.02 to its share
+    CHECK_NEAR(p.minCutoffHz, 8.0 * pow(0.02, TUNE_STEADY_DEF / 100.0), 1e-4);
     CHECK_NEAR(p.beta, TUNE_STEADY_SPEED_DEF * 0.2, 1e-6);
     CHECK(p.guideThresh == TUNE_MOTION_PASS_DEF);
     CHECK(steadyOn(&p));
@@ -226,8 +231,20 @@ static void testLock(void) {
     CHECK_NEAR(hi, 1.22, 1e-6);
 }
 
+// Round 11: the colour pass's reach grows with the map, from 2 texels on the
+// 288 short side it was set on
+static void testPassRadius(void) {
+    CHECK(steadyPassRadius(512, 288) == 2);
+    CHECK(steadyPassRadius(288, 512) == 2);
+    CHECK(steadyPassRadius(256, 144) == 2);
+    CHECK(steadyPassRadius(672, 384) == 3);
+    CHECK(steadyPassRadius(896, 512) == 4);
+    CHECK(steadyPassRadius(1024, 576) == 4);
+}
+
 int main(void) {
     testLanes();
+    testPassRadius();
     testParams();
     testAlpha();
     testStillNoise();

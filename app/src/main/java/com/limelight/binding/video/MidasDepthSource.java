@@ -831,6 +831,9 @@ public class MidasDepthSource implements DepthSource {
                 lastInferenceNs = p.lastRunNs();
                 String label = p.runtimeLabel(route.size);
                 gpuAccelerated = label != null && label.startsWith("gpu");
+                if (repeatChecked.add(route.size.toString())) {
+                    repeatCheck(p, label);
+                }
             }
             return ok;
         }
@@ -848,6 +851,30 @@ public class MidasDepthSource implements DepthSource {
         }
         lastInferenceNs = System.nanoTime() - start;
         return true;
+    }
+
+    // Round 11: the sizes whose repeat check has run this session
+    private final java.util.HashSet<String> repeatChecked = new java.util.HashSet<>();
+
+    /**
+     * Round 11: is the model's output the same for the same input? The input
+     * just run goes through once more and the two maps are compared, once per
+     * size and session, into the log (the desktop's XNNPACK gives bit for bit
+     * the same map; this says what the headset's GPU delegate does).
+     */
+    private void repeatCheck(ShapedModelPool p, String label) {
+        int n = route.size.pixels();
+        float[] first = new float[n];
+        output.rewind();
+        output.asFloatBuffer().get(first);
+        if (!p.run(route.size, input, output)) {
+            return;
+        }
+        float[] second = new float[n];
+        output.rewind();
+        output.asFloatBuffer().get(second);
+        RepeatCheck.Result r = RepeatCheck.compare(first, second);
+        LimeLog.info("Depth model repeat check at "+route.size+" ("+label+"): "+r);
     }
 
     @Override

@@ -389,6 +389,103 @@ void dioramaVertexPersp(const float* map, int w, int h, int cols, int rows, int 
     dioramaPerspPoint(p, u, v, d, relief, plane, out);
 }
 
+float dioramaSampleCell(const float* map, int w, int h, float u, float v, float du, float dv,
+                        float spread) {
+    if (!(spread > 0.0f)) {
+        return dioramaSampleDepth(map, w, h, u, v);
+    }
+    float acc = 0.0f;
+    for (int j = 0; j < DIORAMA_FILTER_TAPS; j++) {
+        for (int i = 0; i < DIORAMA_FILTER_TAPS; i++) {
+            // Tap centres at -1/3, 0, 1/3 of the spread, so three of them
+            // share a cell's width evenly
+            float ou = ((float)i - 1.0f) / 3.0f * spread * du;
+            float ov = ((float)j - 1.0f) / 3.0f * spread * dv;
+            acc += dioramaSampleDepth(map, w, h, clamp01(u + ou), clamp01(v + ov));
+        }
+    }
+    return acc / (float)(DIORAMA_FILTER_TAPS * DIORAMA_FILTER_TAPS);
+}
+
+void dioramaVertexPerspF(const float* map, int w, int h, int cols, int rows, int col, int row,
+                         float gamma, float relief, float plane, float filter,
+                         const DioramaPersp* p, float out[3], float* edge) {
+    dioramaVertexPersp(map, w, h, cols, rows, col, row, gamma, relief, plane, p, out, edge);
+    if (!(filter > 0.0f)) {
+        return;
+    }
+    float u = (float)col / (float)(cols - 1);
+    float v = (float)row / (float)(rows - 1);
+    float d = dioramaCurved(dioramaSampleCell(map, w, h, u, v, 1.0f / (float)(cols - 1),
+                                              1.0f / (float)(rows - 1), filter), gamma);
+    dioramaPerspPoint(p, u, v, d, relief, plane, out);
+}
+
+float dioramaPerspAnchorZ(const DioramaPersp* p, float relief, float plane) {
+    float g1 = 1.0f + p->gap;
+    float r = g1 * (1.0f - plane) * relief;
+    float q = (perspPlaneR(p, plane) - p->frontR) * perspK(p);
+    return r + p->strength * (q - r);
+}
+
+float dioramaTrueWidth(const DioramaPersp* p, float nearM) {
+    if (!p->metric || !(nearM > 0.0f) || !isfinite(nearM)) {
+        return 0.0f;
+    }
+    return nearM * p->tanW * p->refR;
+}
+
+float dioramaPlaceWidth(float placedW, float trueW, float strength) {
+    strength = clamp01(strength);
+    if (!(trueW > 1e-4f) || !(placedW > 1e-4f) || !(strength > 0.0f)) {
+        return placedW;
+    }
+    return expf(logf(placedW) + strength * (logf(trueW) - logf(placedW)));
+}
+
+float dioramaPlaceOffset(float viewerAlong, float distM, float anchorZ, float width) {
+    return (viewerAlong - distM) - anchorZ * width;
+}
+
+// One critically damped follow of x toward target, omega its pace
+static void follow(float* x, float* v, float target, float dt, float omega) {
+    // Small steps, so a long frame cannot make the explicit step ring
+    int n = (int)ceilf(dt * 240.0f);
+    n = n < 1 ? 1 : n > 240 ? 240 : n;
+    float h = dt / (float)n;
+    for (int i = 0; i < n; i++) {
+        float a = omega * omega * (target - *x) - 2.0f * omega * *v;
+        *v += a * h;
+        *x += *v * h;
+    }
+}
+
+void dioramaHoldStep(DioramaHold* h, float targetOff, float targetW, float dtSec, float tauS,
+                     int reset) {
+    float lw = logf(targetW > 1e-4f ? targetW : 1e-4f);
+    if (!isfinite(targetOff)) {
+        targetOff = h->valid ? h->off : 0.0f;
+    }
+    if (reset || !h->valid || !(tauS > 0.0f) || !isfinite(h->off) || !isfinite(h->logW)) {
+        h->off = targetOff;
+        h->logW = lw;
+        h->offV = 0.0f;
+        h->logWV = 0.0f;
+        h->valid = 1;
+        return;
+    }
+    float dt = dtSec < 0.0f ? 0.0f : dtSec > 0.25f ? 0.25f : dtSec;
+    // A critically damped step answer has 1 - (1 + wt) e^-wt: 90 % at
+    // wt = 3.89
+    float omega = 3.89f / tauS;
+    follow(&h->off, &h->offV, targetOff, dt, omega);
+    follow(&h->logW, &h->logWV, lw, dt, omega);
+}
+
+float dioramaHoldWidth(const DioramaHold* h) {
+    return expf(h->logW);
+}
+
 void dioramaFrustumLines(float zBack, float backScale, float zFront, float frontScale,
                          float out[72]) {
     float c[8][3];
@@ -439,6 +536,19 @@ void dioramaSettingsClamp(DioramaSettings* s) {
             : s->ratio > TUNE_DEPTH_RATIO_MAX / 10.0f ? TUNE_DEPTH_RATIO_MAX / 10.0f : s->ratio;
     s->anchor = s->anchor >= DIORAMA_ANCHOR_BACK && s->anchor <= DIORAMA_ANCHOR_MIDDLE
             ? s->anchor : DIORAMA_ANCHOR_BACK;
+    s->filter = !(s->filter >= 0.0f) ? 0.0f : s->filter > 2.0f ? 2.0f : s->filter;
+    s->distance = !(s->distance >= 0.0f) ? -1.0f
+            : s->distance > TUNE_DISTANCE_MAX / 100.0f ? TUNE_DISTANCE_MAX / 100.0f : s->distance;
+    s->trueScale = clamp01(s->trueScale);
+    s->follow = !(s->follow >= 0.0f) ? 0.0f
+            : s->follow > TUNE_DIST_FOLLOW_MAX / 1000.0f ? TUNE_DIST_FOLLOW_MAX / 1000.0f
+            : s->follow;
+    s->uiPlace = s->uiPlace >= UI_PLACE_PICTURE && s->uiPlace <= UI_PLACE_HAND ? s->uiPlace
+            : UI_PLACE_PICTURE;
+    s->pointerDist = !(s->pointerDist >= TUNE_POINTER_DIST_MIN / 100.0f)
+            ? TUNE_POINTER_DIST_DEF / 100.0f
+            : s->pointerDist > TUNE_POINTER_DIST_MAX / 100.0f ? TUNE_POINTER_DIST_MAX / 100.0f
+            : s->pointerDist;
 }
 
 void dioramaSettingsFromTune(const int tune[TUNE_COUNT], DioramaSettings* s) {
@@ -459,6 +569,12 @@ void dioramaSettingsFromTune(const int tune[TUNE_COUNT], DioramaSettings* s) {
     s->size = (float)tune[TUNE_PERSP_SIZE] / 100.0f;
     s->ratio = (float)tune[TUNE_DEPTH_RATIO] / 10.0f;
     s->anchor = tune[TUNE_ANCHOR];
+    s->filter = (float)tune[TUNE_GRID_FILTER] / 100.0f;
+    s->distance = tune[TUNE_DISTANCE] < 0 ? -1.0f : (float)tune[TUNE_DISTANCE] / 100.0f;
+    s->trueScale = (float)tune[TUNE_TRUE_SCALE] / 100.0f;
+    s->follow = (float)tune[TUNE_DIST_FOLLOW] / 1000.0f;
+    s->uiPlace = tune[TUNE_UI_PLACE];
+    s->pointerDist = (float)tune[TUNE_POINTER_DIST] / 100.0f;
     dioramaSettingsClamp(s);
 }
 

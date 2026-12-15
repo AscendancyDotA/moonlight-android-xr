@@ -63,6 +63,14 @@ final class LiteRtShapedModel implements ShapedModelPool.Model {
         }
     }
 
+    /**
+     * Round 11: the GPU delegate in full fp32 rather than fp16 (the 2d
+     * setting checkbox_vr_depth_fp32), for an A/B of the fp16 hypothesis on
+     * the headset: on the desktop fp16 storage moved the map by 0.02..0.17 %
+     * of its range, deterministically. Read at each build.
+     */
+    static volatile boolean gpuFp32 = false;
+
     private final Spec spec;
     private final DepthSize size;
     private ByteBuffer sized;
@@ -152,13 +160,16 @@ final class LiteRtShapedModel implements ShapedModelPool.Model {
         Set<String> before = kernelFiles();
         try {
             GpuDelegateFactory.Options options = new GpuDelegateFactory.Options();
-            // fp16 math, which is what the exports carry
-            options.setPrecisionLossAllowed(true);
+            // fp16 math, which is what the exports carry, unless fp32 is asked
+            // for (round 11)
+            boolean fp32 = gpuFp32;
+            options.setPrecisionLossAllowed(!fp32);
             options.setInferencePreference(
                     GpuDelegateFactory.Options.INFERENCE_PREFERENCE_SUSTAINED_SPEED);
             if (before != null) {
                 options.setSerializationParams(spec.kernelDir.getAbsolutePath(),
-                        kernelToken(spec.asset, size, spec.graph.capacity()));
+                        kernelToken(spec.asset + (fp32 ? "-fp32" : ""), size,
+                                spec.graph.capacity()));
             }
             gpuDelegate = new GpuDelegate(options);
             Interpreter.Options io = new Interpreter.Options();
@@ -247,7 +258,8 @@ final class LiteRtShapedModel implements ShapedModelPool.Model {
     @Override
     public String runtimeLabel() {
         if (gpu) {
-            return kernels.isEmpty() ? "gpu" : "gpu, " + kernels;
+            String g = gpuFp32 ? "gpu fp32" : "gpu";
+            return kernels.isEmpty() ? g : g + ", " + kernels;
         }
         return "cpu (" + MidasDepthSource.threadCount(spec.cpuThreads) + ")"
                 + (gpuRefused ? ", gpu refused this size" : "");

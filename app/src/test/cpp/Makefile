@@ -16,7 +16,7 @@ TESTS := $(OUT)/test_math $(OUT)/test_depthmap $(OUT)/test_atlas $(OUT)/test_roo
          $(OUT)/test_keys $(OUT)/test_controller $(OUT)/test_headaim $(OUT)/test_gamepad \
          $(OUT)/test_crop $(OUT)/test_boundary $(OUT)/test_stagecost $(OUT)/test_kbplace \
          $(OUT)/test_netfill $(OUT)/test_diorama $(OUT)/test_depthrange \
-         $(OUT)/test_steady $(OUT)/test_panelplace $(OUT)/test_layerbudget
+         $(OUT)/test_steady $(OUT)/test_panelplace $(OUT)/test_layerbudget $(OUT)/test_uiplace
 
 .PHONY: test clean
 
@@ -179,3 +179,10 @@ $(OUT)/test_layerbudget: test_layerbudget.c check.h $(SRC)/xr_layerbudget.c $(SR
                          $(SRC)/xr_shared.h
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) $(INCLUDES) -o $@ test_layerbudget.c $(SRC)/xr_layerbudget.c -lm
+
+# Round 11: the near copy of the picture the pointer lands on and the bar's
+# frame over the hand
+$(OUT)/test_uiplace: test_uiplace.c check.h $(SRC)/xr_uiplace.c $(SRC)/xr_uiplace.h $(SRC)/xr_math.c \
+                     $(SRC)/xr_math.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) $(INCLUDES) -o $@ test_uiplace.c $(SRC)/xr_uiplace.c $(SRC)/xr_math.c -lm

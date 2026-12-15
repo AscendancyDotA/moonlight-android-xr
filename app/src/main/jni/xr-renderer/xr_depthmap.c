@@ -830,3 +830,86 @@ int depthFlatten(float* d, int w, int h, float strength, float coef[6]) {
     }
     return 1;
 }
+
+int depthInputHold(const unsigned char* rgba, unsigned char* held, unsigned char* mask,
+                   unsigned char* tmp, int w, int h, int thresh, int radius, int seed) {
+    size_t count = (size_t)w * h;
+    if (seed || thresh <= 0) {
+        memcpy(held, rgba, count * 4);
+        return (int)count;
+    }
+    for (size_t k = 0; k < count; k++) {
+        const unsigned char* a = rgba + k * 4;
+        const unsigned char* b = held + k * 4;
+        int d0 = abs((int)a[0] - (int)b[0]);
+        int d1 = abs((int)a[1] - (int)b[1]);
+        int d2 = abs((int)a[2] - (int)b[2]);
+        int d = MAX2(d0, MAX2(d1, d2));
+        tmp[k] = (unsigned char)(d > thresh);
+    }
+    // Grown across, then down, by a running count in the window
+    if (radius > 0) {
+        for (int y = 0; y < h; y++) {
+            const unsigned char* src = tmp + (size_t)y * w;
+            unsigned char* dst = mask + (size_t)y * w;
+            int n = 0;
+            for (int x = 0; x <= radius && x < w; x++) n += src[x];
+            for (int x = 0; x < w; x++) {
+                dst[x] = n > 0;
+                int out = x - radius, in = x + radius + 1;
+                if (out >= 0) n -= src[out];
+                if (in < w) n += src[in];
+            }
+        }
+        for (int x = 0; x < w; x++) {
+            int n = 0;
+            for (int y = 0; y <= radius && y < h; y++) n += mask[(size_t)y * w + x];
+            for (int y = 0; y < h; y++) {
+                tmp[(size_t)y * w + x] = n > 0;
+                int out = y - radius, in = y + radius + 1;
+                if (out >= 0) n -= mask[(size_t)out * w + x];
+                if (in < h) n += mask[(size_t)in * w + x];
+            }
+        }
+    }
+    int taken = 0;
+    for (size_t k = 0; k < count; k++) {
+        if (tmp[k]) {
+            memcpy(held + k * 4, rgba + k * 4, 4);
+            taken++;
+        }
+    }
+    return taken;
+}
+
+void depthInputChange(const unsigned char* a, const unsigned char* b, int w, int h, int thresh,
+                      float* meanLevels, float* overShare) {
+    size_t count = (size_t)w * h;
+    double sum = 0.0;
+    size_t over = 0;
+    for (size_t k = 0; k < count; k++) {
+        const unsigned char* p = a + k * 4;
+        const unsigned char* q = b + k * 4;
+        int d0 = abs((int)p[0] - (int)q[0]);
+        int d1 = abs((int)p[1] - (int)q[1]);
+        int d2 = abs((int)p[2] - (int)q[2]);
+        sum += d0 + d1 + d2;
+        over += MAX2(d0, MAX2(d1, d2)) > thresh;
+    }
+    *meanLevels = count ? (float)(sum / (3.0 * (double)count)) : 0.0f;
+    *overShare = count ? (float)over / (float)count : 0.0f;
+}
+
+float depthRawChange(const float* a, const float* b, int count, float span) {
+    if (count <= 0 || !(span > 0.0f)) {
+        return 0.0f;
+    }
+    double sum = 0.0;
+    for (int k = 0; k < count; k++) {
+        float d = a[k] - b[k];
+        if (isfinite(d)) {
+            sum += fabsf(d);
+        }
+    }
+    return (float)(sum / (double)count / (double)span);
+}

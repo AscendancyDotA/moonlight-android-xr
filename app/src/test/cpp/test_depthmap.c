@@ -998,7 +998,48 @@ static void testFilters(void) {
     CHECK_NEAR(lo, 0.5, 1e-3);
 }
 
+// Round 11: the input hold keeps codec noise from the model and lets real
+// change through at once, with its neighbours
+static void testInputHold(void) {
+    enum { W = 16, H = 8 };
+    unsigned char in[W * H * 4], held[W * H * 4], mask[W * H], tmp[W * H];
+    for (int k = 0; k < W * H * 4; k++) {
+        in[k] = (unsigned char)(100 + k % 7);
+    }
+    CHECK(depthInputHold(in, held, mask, tmp, W, H, 3, 1, 1) == W * H);
+    CHECK(memcmp(in, held, sizeof(in)) == 0);
+    unsigned char before[W * H * 4];
+    memcpy(before, held, sizeof(held));
+    // Noise of up to 3 levels everywhere: nothing taken, the model sees the
+    // same input bit for bit
+    for (int k = 0; k < W * H * 4; k++) {
+        in[k] = (unsigned char)(before[k] + (k % 3 == 0 ? 3 : k % 3 == 1 ? -2 : 1));
+    }
+    CHECK(depthInputHold(in, held, mask, tmp, W, H, 3, 1, 0) == 0);
+    CHECK(memcmp(before, held, sizeof(held)) == 0);
+    // One texel moves by 40: it and its 8 neighbours take the new colour
+    int x = 5, y = 3;
+    in[(y * W + x) * 4 + 1] = (unsigned char)(before[(y * W + x) * 4 + 1] + 40);
+    CHECK(depthInputHold(in, held, mask, tmp, W, H, 3, 1, 0) == 9);
+    CHECK(memcmp(held + (y * W + x) * 4, in + (y * W + x) * 4, 4) == 0);
+    CHECK(memcmp(held + (y * W + x + 1) * 4, in + (y * W + x + 1) * 4, 4) == 0);
+    CHECK(memcmp(held + (y * W + x + 2) * 4, before + (y * W + x + 2) * 4, 4) == 0);
+    // Off: everything passes
+    CHECK(depthInputHold(in, held, mask, tmp, W, H, 0, 1, 0) == W * H);
+    // The probe: one level everywhere reads as one level
+    unsigned char a[W * H * 4], b[W * H * 4];
+    memset(a, 50, sizeof(a));
+    memset(b, 51, sizeof(b));
+    float lv, over;
+    depthInputChange(a, b, W, H, 2, &lv, &over);
+    CHECK_NEAR(lv, 1.0f, 1e-6);
+    CHECK_NEAR(over, 0.0f, 1e-7);
+    float r1[4] = { 0, 1, 2, 3 }, r2[4] = { 0.1f, 1, 2, 2.9f };
+    CHECK_NEAR(depthRawChange(r1, r2, 4, 2.0f), 0.025f, 1e-6);
+}
+
 int main(void) {
+    testInputHold();
     testRobustRange();
     testLowPass();
     testLowPassRect();

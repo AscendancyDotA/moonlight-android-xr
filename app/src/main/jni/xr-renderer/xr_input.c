@@ -764,6 +764,8 @@ int updatePlacement(XrCtx* ctx, float distance, float quadWidth, float curvature
 // there it is the placement waiting behind the room that comes round.
 void recentreScreen(XrCtx* ctx) {
     ctx->grabMode = GRAB_NONE;
+    // Round 11: the distance and the near controls measured again
+    ctx->viewerValid = 0;
     if (!ctx->placementValid) {
         // Nothing placed yet, and the first frame places it ahead anyway
         LOGI("recentred before the screen was placed");
@@ -924,6 +926,9 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
             ctx->grabMode = GRAB_NONE;
             ctx->grabByGaze = 0;
             ctx->poseDirty = 1;
+            // Round 11: the scene's distance and the near controls from
+            // where the eyes are at the end of it
+            ctx->viewerValid = 0;
             return;
         }
     }
@@ -1145,7 +1150,8 @@ static int onFurniture(int hover) {
 // panels have planes of their own, and the bar and its buttons sit on the bar's
 // frame under the picture. Everything else sits on the screen.
 static Vec3 furniturePoint(XrCtx* ctx, int hover, float u, float v, XrPosef screenPose,
-                           float height, float radius, int curved, const BarFrame* bar) {
+                           float width, float height, float radius, int curved,
+                           const BarFrame* bar) {
     if (onFurniture(hover)) {
         return screenPoint(u, v, bar->pose, bar->width, bar->height, bar->radius, bar->curved);
     }
@@ -1175,7 +1181,7 @@ static Vec3 furniturePoint(XrCtx* ctx, int hover, float u, float v, XrPosef scre
     if (hover == HOVER_KOFI) {
         return screenPoint(u, v, ctx->kofiPose, ctx->kofiW, ctx->kofiH, 0.0f, 0);
     }
-    return screenPoint(u, v, screenPose, ctx->screenWidth, height, radius, curved);
+    return screenPoint(u, v, screenPose, width, height, radius, curved);
 }
 
 void destroyXrInput(XrCtx* ctx) {
@@ -1221,6 +1227,9 @@ typedef struct {
     FrameXform xform;
     int roomOn;
     int curved;
+    // The plane the pointer lands on: the picture's own, or round 11's near
+    // copy of it (uiNear), width and height
+    float width;
     float height;
     float radius;
     // How big the picture's corner brackets are, 0 where it has none
@@ -1455,9 +1464,9 @@ static int furnitureHover(XrCtx* ctx, int hover, float u, float v, const BarFram
 static void roomHover(XrCtx* ctx, InputFrame* f, int h) {
     float pu = 0.0f, pv = 0.0f;
     int picture = HOVER_NONE;
-    if (screenProject(f->aimPoses[h], f->screenPose, ctx->screenWidth, f->height,
+    if (screenProject(f->aimPoses[h], f->screenPose, f->width, f->height,
                       f->radius, f->curved, &pu, &pv)) {
-        picture = hoverTest(pu, pv, ctx->screenWidth, f->height, f->cornerSide,
+        picture = hoverTest(pu, pv, f->width, f->height, f->cornerSide,
                             &f->corners[h]);
     }
     if (picture == HOVER_SCREEN) {
@@ -1501,6 +1510,19 @@ static void roomHover(XrCtx* ctx, InputFrame* f, int h) {
     f->hitV[h] = pv;
 }
 
+// Round 11: the plane the pointer lands on and the bar's frame this frame:
+// the picture's own, or with the controls apart from it (TUNE_UI_PLACE) its
+// near copy (flat) and the bar under it or on the hand
+static void pointerFrame(XrCtx* ctx, InputFrame* f) {
+    f->screenPose = ctx->screenPose;
+    f->width = ctx->screenWidth;
+    if (!f->roomOn && uiNear(ctx, &f->screenPose, &f->width)) {
+        f->curved = 0;
+    }
+    f->height = f->width * pictureAspect(ctx);
+    f->bar = barFrame(ctx);
+}
+
 // Where a source's ray lands: the keyboard, the picture and its furniture, or
 // in a room the picture and the stand in
 static void hoverSource(XrCtx* ctx, InputFrame* f, int h) {
@@ -1537,10 +1559,10 @@ static void hoverSource(XrCtx* ctx, InputFrame* f, int h) {
         f->hitU[h] = stU;
         f->hitV[h] = stV;
     }
-    else if (!f->roomOn) {
-        if (screenProject(f->aimPoses[h], f->screenPose, ctx->screenWidth, f->height,
+    else if (!f->roomOn && !f->bar.detached) {
+        if (screenProject(f->aimPoses[h], f->screenPose, f->width, f->height,
                           f->radius, f->curved, &f->hitU[h], &f->hitV[h])) {
-            int hover = hoverTest(f->hitU[h], f->hitV[h], ctx->screenWidth, f->height,
+            int hover = hoverTest(f->hitU[h], f->hitV[h], f->width, f->height,
                                   f->cornerSide, &f->corners[h]);
             f->hovers[h] = furnitureHover(ctx, hover, f->hitU[h], f->hitV[h], &f->bar);
         }
@@ -3465,15 +3487,20 @@ static void beamToHandle(XrCtx* ctx, InputFrame* f) {
             // The bracket being held sits a half bracket outside the
             // corner, so the ray has to end out there with it
             float side = cornerSide(ctx);
-            local.x = (ctx->grabOppX > 0.0f ? -0.5f : 0.5f) * (ctx->screenWidth + side);
+            local.x = (ctx->grabOppX > 0.0f ? -0.5f : 0.5f) * (f->width + side);
             local.y = (ctx->grabOppY > 0.0f ? -0.5f : 0.5f) * (f->height + side);
         }
         curveLocal(&local, f->radius, f->curved, NULL);
-        Vec3 handle = quatRotate(f->screenPose.orientation, local);
+        // Round 11: the bar's row on the hand is a frame of its own
+        XrPosef at = ctx->grabMode == GRAB_MOVE && f->bar.detached ? f->bar.pose : f->screenPose;
+        if (ctx->grabMode == GRAB_MOVE && f->bar.detached) {
+            local.y = -(f->bar.height * 0.5f + BAR_DROP_FRAC * f->bar.width);
+        }
+        Vec3 handle = quatRotate(at.orientation, local);
         ctx->beamStart = f->aimPoses[ctx->grabHand].position;
-        ctx->beamEnd.x = f->screenPose.position.x + handle.x;
-        ctx->beamEnd.y = f->screenPose.position.y + handle.y;
-        ctx->beamEnd.z = f->screenPose.position.z + handle.z;
+        ctx->beamEnd.x = at.position.x + handle.x;
+        ctx->beamEnd.y = at.position.y + handle.y;
+        ctx->beamEnd.z = at.position.z + handle.z;
         ctx->beamVisible = 1;
     }
 }
@@ -3481,7 +3508,8 @@ static void beamToHandle(XrCtx* ctx, InputFrame* f) {
 // Ends the ray on the furniture under it, whichever plane that sits on
 static void beamToFurniture(XrCtx* ctx, InputFrame* f) {
     Vec3 end = furniturePoint(ctx, f->hover, f->hitU[f->hand], f->hitV[f->hand],
-                              f->screenPose, f->height, f->radius, f->curved, &f->bar);
+                              f->screenPose, f->width, f->height, f->radius, f->curved,
+                              &f->bar);
     ctx->beamStart = f->aimPoses[f->hand].position;
     ctx->beamEnd.x = end.x;
     ctx->beamEnd.y = end.y;
@@ -3525,7 +3553,7 @@ static void sendPointer(XrCtx* ctx, InputFrame* f, int hit) {
 
     // The ray is only drawn when it lands on something, which is what
     // makes a laser readable rather than a light show
-    Vec3 endPoint = screenPoint(u, v, f->screenPose, ctx->screenWidth, f->height, f->radius,
+    Vec3 endPoint = screenPoint(u, v, f->screenPose, f->width, f->height, f->radius,
                                 f->curved);
     ctx->beamStart = f->aimPoses[f->hand].position;
     ctx->beamEnd.x = endPoint.x;
@@ -4210,12 +4238,11 @@ Java_com_limelight_binding_video_XrRenderer_nativeUpdateInput(JNIEnv* env, jobje
     // and flattens it whatever the preference and the panel say.
     f.roomOn = roomEffective(ctx) > 0;
     f.xform.toHead = headLocked && !f.roomOn;
-    f.height = ctx->screenWidth * pictureAspect(ctx);
     f.curved = !f.roomOn && effectiveCurvature(ctx) > 0.01f && ctx->cylinderSupported;
+    int pictureCurved = f.curved;
     f.radius = ctx->screenRadius;
     f.cornerSide = cornerSide(ctx);
-    f.screenPose = ctx->screenPose;
-    f.bar = barFrame(ctx);
+    pointerFrame(ctx, &f);
 
     f.now = nowNs();
     f.dt = ctx->lastInputNs != 0 ? (f.now - ctx->lastInputNs) / 1e9f : 0.0f;
@@ -4246,11 +4273,29 @@ Java_com_limelight_binding_video_XrRenderer_nativeUpdateInput(JNIEnv* env, jobje
     if (f.headValid) {
         ctx->headPos = f.headPose.position;
     }
+    // Round 11: the eyes measured once (see XrCtx.viewer), in the room's
+    // space; locked to the head the eyes are the head's own origin
+    if (!ctx->viewerValid && f.headValid) {
+        if (f.xform.toHead) {
+            memset(&ctx->viewer, 0, sizeof(ctx->viewer));
+        }
+        else {
+            ctx->viewer = f.headPose.position;
+        }
+        ctx->viewerValid = 1;
+        LOGEV("eyes measured at %.2f %.2f %.2f for the scene's distance and the near controls",
+              ctx->viewer.x, ctx->viewer.y, ctx->viewer.z);
+    }
     updateHeadTurn(ctx, &f);
 
     // Round 9: the panels where they hang this frame, before the rays look
     placePanels(ctx);
     readSources(ctx, &f);
+    // Round 11: the left hand's place, for the bar's row on it next frame
+    ctx->uiHandValid = f.aimValid[HAND_LEFT] && !f.xform.toHead;
+    if (ctx->uiHandValid) {
+        ctx->uiHand = f.aimPoses[HAND_LEFT].position;
+    }
     gazeBridgeTrack(&ctx->gazeBridge, f.gazeAsked, f.gazeUsable, f.now);
     updateLockGesture(ctx, &f);
     applyHandLock(ctx, &f);
@@ -4290,15 +4335,14 @@ Java_com_limelight_binding_video_XrRenderer_nativeUpdateInput(JNIEnv* env, jobje
     int offPicture = f.hand >= 0 && (f.hitU[f.hand] < 0.0f || f.hitU[f.hand] > 1.0f
                                      || f.hitV[f.hand] < 0.0f || f.hitV[f.hand] > 1.0f);
     applyGrab(ctx, f.aimPoses, f.aimValid, f.grab, f.hand, f.hover, ctx->hoverCorner,
-              offPicture, f.height, f.curved);
+              offPicture, ctx->screenWidth * pictureAspect(ctx), pictureCurved);
     int kbHeld = applyKbGrab(ctx, &f);
     int panelHeld = applyPanelGrab(ctx, &f);
     // Again after the grabs, so a tethered panel follows a picture just moved
     placePanels(ctx);
-    f.screenPose = ctx->screenPose;
-    f.height = ctx->screenWidth * pictureAspect(ctx);
+    f.curved = pictureCurved;
     f.radius = ctx->screenRadius;
-    f.bar = barFrame(ctx);
+    pointerFrame(ctx, &f);
 
     // A handle stays lit while it is being dragged, however far the ray has
     // wandered from it in the meantime

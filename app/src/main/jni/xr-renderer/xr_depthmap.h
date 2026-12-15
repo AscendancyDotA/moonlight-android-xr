@@ -285,4 +285,26 @@ void depthEdgeAntiAlias(float* d, float* tmp, int w, int h, float strength);
 // -1..1) when not NULL. Returns 0 when nothing was done.
 int depthFlatten(float* d, int w, int h, float strength, float coef[6]);
 
+// Round 11: the input hold (TUNE_INPUT_HOLD). The downscaled capture rgba
+// (w by h RGBA) against what the model was last given (held, the same size):
+// a texel whose largest channel change is over thresh, or that has such a
+// texel within radius, takes the new colour, every other keeps the held one;
+// seed takes them all. mask and tmp are w by h bytes of scratch. Returns how
+// many texels took the new colour.
+// The neighbourhood a moved texel takes with it: a moving edge's soft
+// fringe in the box filtered capture is a texel or so wide
+#define DEPTH_INPUT_HOLD_RADIUS 1
+int depthInputHold(const unsigned char* rgba, unsigned char* held, unsigned char* mask,
+                   unsigned char* tmp, int w, int h, int thresh, int radius, int seed);
+
+// Round 11's jitter probe on the input: the mean absolute change per channel
+// in 8 bit levels between two captures of the same size, and the share of
+// texels whose largest channel change is over thresh
+void depthInputChange(const unsigned char* a, const unsigned char* b, int w, int h, int thresh,
+                      float* meanLevels, float* overShare);
+
+// The probe on the model: the mean absolute change between two raw maps of
+// count texels, as a share of span
+float depthRawChange(const float* a, const float* b, int count, float span);
+
 #endif

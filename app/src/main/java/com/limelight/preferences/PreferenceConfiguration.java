@@ -168,6 +168,8 @@ public class PreferenceConfiguration {
     // How many input sizes the depth model and the inpaint network each keep
     // built, so a crop or detail flip back to one is instant
     public static final String VR_MODEL_CACHE_PREF_STRING = "edit_vr_model_cache";
+    // Round 11: the depth model's GPU delegate in fp32 instead of fp16
+    public static final String VR_DEPTH_FP32_PREF_STRING = "checkbox_vr_depth_fp32";
     // The 3D tab's Auto on the depth rate row, which then picks the rate itself
     public static final String VR_DEPTH_RATE_AUTO_PREF_STRING = "checkbox_vr_depth_rate_auto";
     // A Quest capture's pointer and keys to the captured app, through the
@@ -433,6 +435,7 @@ public class PreferenceConfiguration {
     // The Diorama tab's values, TUNE_ order (Tune), the ones above included
     public int[] vrTune = Tune.defaults();
     public int vrModelCache;
+    public boolean vrDepthFp32;
     public boolean vrDepthRateAuto;
     public boolean vrCaptureInput;
     public int vrCropMode;
@@ -1541,6 +1544,7 @@ public class PreferenceConfiguration {
         config.vrModelCache = ShapedModelPool.clampCapacity(HoleFill.parseNumber(
                 prefs.getString(VR_MODEL_CACHE_PREF_STRING, null),
                 ShapedModelPool.CAPACITY_DEFAULT));
+        config.vrDepthFp32 = prefs.getBoolean(VR_DEPTH_FP32_PREF_STRING, false);
         config.vrInpaintNetRate = InpaintNet.parseRate(
                 prefs.getString(VR_INPAINT_NET_RATE_PREF_STRING, null), InpaintNet.RATE_DEPTH);
         config.vrDiorama.on = Diorama.parseMode(prefs.getString(VR_VIEW_MODE_PREF_STRING, null));

@@ -240,7 +240,21 @@
 #define TUNE_PERSP_SIZE 44
 #define TUNE_DEPTH_RATIO 45
 #define TUNE_ANCHOR 46
-#define TUNE_COUNT 47
+// Round 11, appended so the stored slots (one comma list in id order) keep
+// their meaning: two more rows of the Steady page and five of the World page
+// (tunePageRows/tuneIdAt map them there)
+#define TUNE_INPUT_HOLD 47
+#define TUNE_GRID_FILTER 48
+#define TUNE_DISTANCE 49
+#define TUNE_TRUE_SCALE 50
+#define TUNE_DIST_FOLLOW 51
+#define TUNE_UI_PLACE 52
+#define TUNE_POINTER_DIST 53
+#define TUNE_COUNT 54
+#define TUNE_STEADY_EXTRA_FIRST TUNE_INPUT_HOLD
+#define TUNE_STEADY_EXTRA_ROWS 2
+#define TUNE_WORLD_EXTRA_FIRST TUNE_DISTANCE
+#define TUNE_WORLD_EXTRA_ROWS 5
 #define TUNE_PAGE0_ROWS 12
 // Page 1 (Depth filters) ends where the Range page begins, the Range page
 // where the Steady page does and the Steady page where the World page does
@@ -441,13 +455,16 @@
 // rest, 8 Hz at 1 % down to 0.16 Hz at 100 %
 #define TUNE_STEADY_MIN 0
 #define TUNE_STEADY_MAX 100
-#define TUNE_STEADY_DEF 80
+// Round 11: 90 (round 9's 80 was set on 288 maps; on 384..512 maps 90 with a
+// follow speed of 20 shook a slow pan 16..18 % less at the same step lag,
+// tools/round11/ressweep.c)
+#define TUNE_STEADY_DEF 90
 #define TUNE_STEADY_STEP 5
 // How fast the cutoff rises with a texel's speed, 0..100 as 0..20 Hz for
 // every span of the range a second
 #define TUNE_STEADY_SPEED_MIN 0
 #define TUNE_STEADY_SPEED_MAX 100
-#define TUNE_STEADY_SPEED_DEF 30
+#define TUNE_STEADY_SPEED_DEF 20
 #define TUNE_STEADY_SPEED_STEP 5
 // Changes under this many tenths of a percent of the range are held, 0 off
 #define TUNE_DEADBAND_MIN 0
@@ -527,6 +544,64 @@
 #define TUNE_ANCHOR_MAX 2
 #define TUNE_ANCHOR_DEF DIORAMA_ANCHOR_BACK
 #define TUNE_ANCHOR_STEP 1
+// Round 11, Steady page. The input hold: a texel of the model's input whose
+// colour moved by no more than this many 8 bit levels in any channel (and
+// none of whose neighbours moved by more) keeps the colour it had, so codec
+// noise on an unchanged picture never reaches the model, which turns one
+// level of input noise into 0.2..1.3 % of its range on photos and 2..6 % on a
+// desktop (tools/round11/determinism.py). Off by default: behind the Steady
+// filter it took nothing more off a noisy still and shook a slow pan 3..20 %
+// more (tools/round11/ressweep.c); with the filter off it halves a still's
+#define TUNE_INPUT_HOLD_MIN 0
+#define TUNE_INPUT_HOLD_MAX 16
+#define TUNE_INPUT_HOLD_DEF 0
+#define TUNE_INPUT_HOLD_STEP 1
+// The grid prefilter: each diorama vertex reads the depth averaged over this
+// share of its grid cell (3 x 3 taps) rather than at one point, so a depth
+// map finer than the grid is averaged down to it instead of aliased into it
+#define TUNE_GRID_FILTER_MIN 0
+#define TUNE_GRID_FILTER_MAX 200
+#define TUNE_GRID_FILTER_DEF 100
+#define TUNE_GRID_FILTER_STEP 10
+// Round 11, World page. Abstand: the distance from the eyes to the scene's
+// start (the anchor's front: the nearest point, or the picture's camera,
+// 0 m in the scene) held in centimetres along the picture's facing however
+// the depth changes; below 0 off (round 10: the scene stands on the placed
+// picture). 0 puts the start at the eyes.
+#define TUNE_DISTANCE_MIN -10
+#define TUNE_DISTANCE_MAX 500
+#define TUNE_DISTANCE_DEF 100
+#define TUNE_DISTANCE_STEP 10
+// True size: how far the scene's size goes from the placed picture's (0) to
+// the learned range's metres (100), so a metre in the scene is a metre in
+// the room
+#define TUNE_TRUE_SCALE_MIN 0
+#define TUNE_TRUE_SCALE_MAX 100
+#define TUNE_TRUE_SCALE_DEF 0
+#define TUNE_TRUE_SCALE_STEP 5
+// How long the held distance and size take to settle on a change of the
+// depth, ms (a critically damped follow: no jump, no overshoot); 0 at once
+#define TUNE_DIST_FOLLOW_MIN 0
+#define TUNE_DIST_FOLLOW_MAX 3000
+#define TUNE_DIST_FOLLOW_DEF 600
+#define TUNE_DIST_FOLLOW_STEP 50
+// Bedienung: where the controls and the pointer's plane are, UI_PLACE_
+// order: on the picture (as before), fixed in front at arm's length (a
+// near copy of the picture to point at, the bar's row under it, the panels
+// beside it, set where the head is and not moved by the scene), or the bar's
+// row on the left hand with the pointer's plane as fixed
+#define UI_PLACE_PICTURE 0
+#define UI_PLACE_FIXED 1
+#define UI_PLACE_HAND 2
+#define TUNE_UI_PLACE_MIN 0
+#define TUNE_UI_PLACE_MAX 2
+#define TUNE_UI_PLACE_DEF UI_PLACE_PICTURE
+#define TUNE_UI_PLACE_STEP 1
+// The pointer's near plane: how far in front of the eyes, cm
+#define TUNE_POINTER_DIST_MIN 30
+#define TUNE_POINTER_DIST_MAX 150
+#define TUNE_POINTER_DIST_DEF 60
+#define TUNE_POINTER_DIST_STEP 5
 // The bar's 3D button cycles Off, 3D on the screen and the diorama
 #define STEREO_BUTTON_OFF 0
 #define STEREO_BUTTON_3D 1

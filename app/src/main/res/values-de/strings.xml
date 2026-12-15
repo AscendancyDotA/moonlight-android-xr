@@ -582,4 +582,6 @@
     <string name="capture_notification">Bildschirm wird für 3D aufgenommen</string>
     <string name="capture_channel">Quest-Aufnahme</string>
     <string name="capture_ended">Aufnahme beendet: %1$s</string>
+    <string name="title_vr_depth_fp32">Tiefenmodell in fp32 (Test)</string>
+    <string name="summary_vr_depth_fp32">Lässt das Tiefenmodell auf der GPU mit vollen 32-Bit-Zahlen statt 16 Bit rechnen. Langsamer; zum Prüfen, ob fp16 Tiefenzittern macht (laut Desktop verschiebt es die Karte um unter 0,2 Prozent und jedes Mal gleich). Gilt ab der nächsten Sitzung.</string>
 </resources>

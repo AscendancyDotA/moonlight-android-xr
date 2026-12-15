@@ -14,12 +14,50 @@ int furnitureOnStandIn(XrCtx* ctx) {
 
 // Where that screen is: the picture's own pose outside a room, and the stand
 // in's inside one
+// Round 11: where the controls are (TUNE_UI_PLACE, xr_uiplace.h) as it can
+// be this frame: a room keeps its own, and the hand needs a tracked left hand
+// and the room's space (locked to the head it is Fixed)
+int uiPlaceNow(XrCtx* ctx) {
+    int place = ctx->dio.set.uiPlace;
+    if (place == UI_PLACE_PICTURE || roomEffective(ctx) > 0 || !ctx->viewerValid
+            || !ctx->placementValid) {
+        return UI_PLACE_PICTURE;
+    }
+    if (place == UI_PLACE_HAND && (!ctx->uiHandValid || ctx->headLockedPref)) {
+        return UI_PLACE_FIXED;
+    }
+    return place;
+}
+
+// The near copy of the picture the pointer lands on away from it
+int uiNear(XrCtx* ctx, XrPosef* pose, float* width) {
+    if (uiPlaceNow(ctx) == UI_PLACE_PICTURE) {
+        *pose = ctx->screenPose;
+        *width = ctx->screenWidth;
+        return 0;
+    }
+    return uiNearFrame(ctx->screenPose, ctx->screenWidth, ctx->viewer, ctx->dio.set.pointerDist,
+                       pose, width);
+}
+
 XrPosef furniturePose(XrCtx* ctx) {
-    return furnitureOnStandIn(ctx) ? standInPose() : ctx->screenPose;
+    if (furnitureOnStandIn(ctx)) {
+        return standInPose();
+    }
+    XrPosef pose;
+    float width;
+    uiNear(ctx, &pose, &width);
+    return pose;
 }
 
 float furnitureWidth(XrCtx* ctx) {
-    return furnitureOnStandIn(ctx) ? STAND_IN_WIDTH_M : ctx->screenWidth;
+    if (furnitureOnStandIn(ctx)) {
+        return STAND_IN_WIDTH_M;
+    }
+    XrPosef pose;
+    float width;
+    uiNear(ctx, &pose, &width);
+    return width;
 }
 
 // The same shape as the picture, so the furniture keeps the proportions it has
@@ -40,6 +78,18 @@ BarFrame barFrame(XrCtx* ctx) {
     }
     BarFrame frame;
     memset(&frame, 0, sizeof(frame));
+    // Round 11: under the near copy of the picture, or over the left hand
+    int place = uiPlaceNow(ctx);
+    if (place == UI_PLACE_HAND) {
+        frame.pose = uiHandFrame(ctx->uiHand, ctx->viewer, aspect, BAR_DROP_FRAC, &frame.width);
+        frame.height = frame.width * aspect;
+        frame.detached = 1;
+        return frame;
+    }
+    if (place == UI_PLACE_FIXED && uiNear(ctx, &frame.pose, &frame.width)) {
+        frame.height = frame.width * aspect;
+        return frame;
+    }
     frame.pose = ctx->screenPose;
     frame.curved = effectiveCurvature(ctx) > 0.01f && ctx->cylinderSupported;
     frame.radius = ctx->screenRadius;
@@ -224,6 +274,19 @@ XrPosef pickerPose(XrCtx* ctx, float* outWidth, float* outHeight) {
 // somewhere else, on the picture (tethered, following it) or free in the
 // room, the keyboard's way (xr_panelplace.h). Its width is a share of the
 // picture's furniture as before, times the scale a corner drag leaves.
+// Round 11: a panel's placement as it applies now: one tethered to the
+// picture hangs at its default place beside the near copy while the
+// controls are apart from the picture (its offset was in the picture's
+// metres); a free one stays where it is
+PanelPlace panelPlaceNow(XrCtx* ctx, int panel) {
+    PanelPlace p = ctx->panelPlace[panel];
+    if (uiPlaceNow(ctx) != UI_PLACE_PICTURE && p.mode != KB_PLACE_FREE) {
+        p.tetherValid = 0;
+        p.scale = 1.0f;
+    }
+    return p;
+}
+
 float cogDefaultWidth(XrCtx* ctx) {
     return furnitureWidth(ctx) * COG_WIDTH_FRAC;
 }
@@ -234,7 +297,8 @@ XrPosef cogPlacedPose(XrCtx* ctx, float* outWidth, float* outHeight) {
     XrPosef local = panelDefaultLocal(PANEL_COG, furnitureWidth(ctx), furnitureHeight(ctx), def,
                                       def * aspect);
     float w = def;
-    XrPosef pose = panelPlacePose(&ctx->panelPlace[PANEL_COG], furniturePose(ctx), local, def, &w);
+    PanelPlace place = panelPlaceNow(ctx, PANEL_COG);
+    XrPosef pose = panelPlacePose(&place, furniturePose(ctx), local, def, &w);
     *outWidth = w;
     *outHeight = w * aspect;
     return pose;
@@ -261,15 +325,21 @@ XrPosef statsPlacedPose(XrCtx* ctx, float* outWidth, float* outHeight) {
     XrPosef local = panelDefaultLocal(PANEL_STATS, furnitureWidth(ctx), furnitureHeight(ctx),
                                       def * wFrac, def * hFrac);
     float unit = def;
-    XrPosef pose = panelPlacePose(&ctx->panelPlace[PANEL_STATS], furniturePose(ctx), local, def,
-                                  &unit);
+    PanelPlace place = panelPlaceNow(ctx, PANEL_STATS);
+    XrPosef pose = panelPlacePose(&place, furniturePose(ctx), local, def, &unit);
     *outWidth = unit * wFrac;
     *outHeight = unit * hFrac;
     return pose;
 }
 
-// Keeps where a panel hangs now as its placement, and marks it for Java
+// Keeps where a panel hangs now as its placement, and marks it for Java.
+// Round 11: with the controls apart from the picture a panel set down stays
+// where it was set in the room (free), since an offset from the near copy
+// would mean nothing on the picture again
 void panelStore(XrCtx* ctx, int panel) {
+    if (uiPlaceNow(ctx) != UI_PLACE_PICTURE) {
+        ctx->panelPlace[panel].mode = KB_PLACE_FREE;
+    }
     if (panel == PANEL_COG) {
         panelPlaceStore(&ctx->panelPlace[PANEL_COG], furniturePose(ctx), ctx->cogPose, ctx->cogW,
                         cogDefaultWidth(ctx));
@@ -302,6 +372,12 @@ float kbUnitWidth(XrCtx* ctx) {
 // Keeps where the keyboard is now as its placement in the mode it is in, and
 // marks it for Java to store
 void kbStorePlacement(XrCtx* ctx) {
+    // Round 11: set down while the controls are apart from the picture, it
+    // stays where it was set (see panelStore)
+    if (uiPlaceNow(ctx) != UI_PLACE_PICTURE && ctx->kbPlaceMode != KB_PLACE_FREE) {
+        ctx->kbFreeUnit = kbUnitWidth(ctx);
+        ctx->kbPlaceMode = KB_PLACE_FREE;
+    }
     if (ctx->kbPlaceMode == KB_PLACE_FREE) {
         ctx->kbFreePose = ctx->kbPose;
         ctx->kbFreeUnit = kbUnitWidth(ctx);
@@ -345,7 +421,8 @@ XrPosef kbPanelPose(XrCtx* ctx, float* outWidth, float* outHeight) {
     if (ctx->kbPlaceMode == KB_PLACE_FREE && ctx->kbFreeValid) {
         return ctx->kbFreePose;
     }
-    if (ctx->kbPlaceMode == KB_PLACE_TETHERED && ctx->kbTetherValid) {
+    if (ctx->kbPlaceMode == KB_PLACE_TETHERED && ctx->kbTetherValid
+            && uiPlaceNow(ctx) == UI_PLACE_PICTURE) {
         return kbCompose(furniturePose(ctx), ctx->kbTetherLocal);
     }
 
@@ -1665,6 +1742,16 @@ void tuneSet(XrCtx* ctx, int id, int units) {
         int on = ctx->dio.set.on;
         dioramaSettingsFromTune(ctx->tune, &ctx->dio.set);
         ctx->dio.set.on = on;
+        // Round 11: a new distance or place of the controls is measured
+        // from where the eyes are now; the hold glides there
+        if (id == TUNE_DISTANCE || id == TUNE_UI_PLACE || id == TUNE_POINTER_DIST) {
+            ctx->viewerValid = 0;
+            ctx->dio.placeLogged = 0;
+        }
+        if (id == TUNE_INPUT_HOLD || id == TUNE_GRID_FILTER) {
+            ctx->depthStill.stillSec = 0.0f;
+            ctx->depthStill.frozen = 0;
+        }
         return;
     }
     if (id >= TUNE_PAGE2_FIRST) {

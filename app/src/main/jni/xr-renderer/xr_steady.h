@@ -56,6 +56,11 @@ float steadyAlpha(float cutoffHz, float dtSec);
 // colour edge it follows, so a mask of the colour alone leaves the edge's
 // outer texels behind on a moving object
 #define STEADY_PASS_RADIUS 2
+// Round 11: that radius was set on 512x288 maps; the model's edge is as wide
+// a share of the picture at any size, so on a finer map it reaches as many
+// more texels (2 at a short side of 288, 4 at 576)
+#define STEADY_PASS_SHORT 288
+int steadyPassRadius(int w, int h);
 
 // One map's step over w by h texels. v is the newest map (top row first),
 // x the filtered map, dx each texel's smoothed speed and out what is drawn

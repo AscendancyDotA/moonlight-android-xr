@@ -109,6 +109,9 @@ typedef struct {
     float height;
     float radius;
     int curved;
+    // Round 11: not in the picture's plane (the bar's row on the hand), so
+    // the ray is tested against it on its own, as in a room
+    int detached;
 } BarFrame;
 
 // That frame under a room's picture, whose centre is at picture and whose

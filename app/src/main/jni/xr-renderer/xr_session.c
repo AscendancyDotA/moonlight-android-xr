@@ -811,6 +811,13 @@ static void destroyCtx(JNIEnv* env, XrCtx* ctx) {
     free(ctx->depthDilate);
     free(ctx->depthGuidePrev);
     ctx->depthGuidePrev = NULL;
+    free(ctx->inputHeld);
+    free(ctx->inputPrev);
+    free(ctx->inputMask);
+    free(ctx->inputTmp);
+    free(ctx->rawPrev);
+    ctx->inputHeld = ctx->inputPrev = ctx->inputMask = ctx->inputTmp = NULL;
+    ctx->rawPrev = NULL;
 
     // Destroying the context below would take these anyway. Said explicitly so
     // the glow's resources go together with the swapchain it draws into.

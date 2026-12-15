@@ -643,4 +643,6 @@
     <string name="capture_input_open_settings">Accessibility page</string>
     <string name="capture_input_app_info">App info</string>
     <string name="capture_input_without">Start without input</string>
+    <string name="title_vr_depth_fp32">Depth model in fp32 (test)</string>
+    <string name="summary_vr_depth_fp32">Runs the depth model on the GPU in full 32 bit floats instead of 16 bit. Slower; for checking whether fp16 adds depth jitter (the desktop says it moves the map by under 0.2 percent and the same way every time). Takes effect at the next session.</string>
 </resources>

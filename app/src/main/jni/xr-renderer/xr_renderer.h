@@ -41,6 +41,7 @@
 #include "xr_depthrange.h"
 #include "xr_steady.h"
 #include "xr_panelplace.h"
+#include "xr_uiplace.h"
 #include "xr_netfill.h"
 #include "xr_boundary.h"
 #include "xr_crop.h"
@@ -743,6 +744,23 @@ typedef struct {
     unsigned char* depthGuidePrev;
     int depthGuidePrevW;
     int depthGuidePrevH;
+    // Round 11: the input hold's held capture and scratch, the last capture
+    // as it came (for the probe), the last raw map, their sizes, and what
+    // the probe found on the last map: the input's mean change in levels and
+    // share of texels past the hold, the share the hold let through, and
+    // the model's change as a share of the range. The stage thread's.
+    unsigned char* inputHeld;
+    unsigned char* inputPrev;
+    unsigned char* inputMask;
+    unsigned char* inputTmp;
+    float* rawPrev;
+    int inputHeldW, inputHeldH;
+    int inputPrevW, inputPrevH;
+    int rawPrevW, rawPrevH;
+    float probeInLevels;
+    float probeInOver;
+    float probeTaken;
+    float probeRaw;
     DepthStill depthStill;
     // Round 9: the Steady filter's state per texel (filtered value, speed,
     // what is drawn) and its scratch masks, the range lock, and the share of
@@ -1535,6 +1553,15 @@ typedef struct {
         DioramaSettings set;
         // The relief drawn, after the range mode's share (round 8)
         float reliefNow;
+        // Round 11: Abstand's held offset along the picture's facing and
+        // width, when it was last stepped, and what it drew (for the stats
+        // and the log)
+        DioramaHold hold;
+        XrTime holdTime;
+        float placeOff;
+        float placeW;
+        float placeFrontM;
+        int placeLogged;
         int passReady;
         int passFailed;
         GLuint program;
@@ -1676,6 +1703,16 @@ typedef struct {
     XrVector3f beamStart;
     XrVector3f beamEnd;
     XrVector3f headPos;
+    // Round 11: where the eyes were when the scene's distance and the near
+    // controls were last measured (local space): at the start, on a change
+    // of the distance or the controls' place, a recentre and the end of a
+    // drag of the picture. Not followed every frame, so walking up to the
+    // scene still brings it nearer.
+    XrVector3f viewer;
+    int viewerValid;
+    // The left hand's ray origin this frame, for the bar's row on the hand
+    XrVector3f uiHand;
+    int uiHandValid;
     // How fast the head is turning in the world, degrees a second, and the
     // orientation it was at last frame. A drag the eyes started holds still
     // while this is high.
@@ -2204,6 +2241,9 @@ XrPosef furniturePose(XrCtx* ctx);
 float furnitureWidth(XrCtx* ctx);
 float furnitureHeight(XrCtx* ctx);
 BarFrame barFrame(XrCtx* ctx);
+int uiPlaceNow(XrCtx* ctx);
+PanelPlace panelPlaceNow(XrCtx* ctx, int panel);
+int uiNear(XrCtx* ctx, XrPosef* pose, float* width);
 int barButtonHit(XrCtx* ctx, int slot, float u, float v, const BarFrame* frame);
 float cornerSide(XrCtx* ctx);
 float effectiveCurvature(XrCtx* ctx);

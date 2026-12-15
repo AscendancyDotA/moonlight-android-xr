@@ -118,6 +118,17 @@ static void dioramaPerspNow(XrCtx* ctx, DioramaPersp* p) {
     dioramaPerspFinish(p, s->projection, s->persp, s->fov, s->size, s->anchor, s->plane);
 }
 
+// Round 11: the nearest metres the learned range gives this map (capped the
+// way the perspective reads them), 0 when the range has no metres
+static float nearMetresNow(XrCtx* ctx) {
+    if (!ctx->rangeOutValid || ctx->rangeOut.mode != RANGE_MODE_LEARNED) {
+        return 0.0f;
+    }
+    RangeParams rp;
+    rangeParamsFromTune(ctx->tune, (float)ctx->rangeTauMs / 1000.0f, &rp);
+    return rangeSoftCap(ctx->rangeOut.nearM, rp.capM, rp.knee);
+}
+
 // Round 9's cut hold: the flag of every grid vertex worked out again with
 // hysteresis against the one the last frame left, into the other of two
 // textures a texel a vertex. The depth map in force is on unit 1. Returns
@@ -466,15 +477,63 @@ void renderDiorama(XrCtx* ctx, const float* texMatrix, XrSpace space, XrPosef po
     if (!ctx->dio.passReady) {
         return;
     }
-    // Round 8: the range mode's share of the relief, for a relief this deep
-    // in metres (relief is in widths of the object)
-    DioramaSettings scaled = ctx->dio.set;
-    scaled.relief *= depthReliefShare(ctx, ctx->dio.set.relief * width);
-    ctx->dio.reliefNow = scaled.relief;
-    const DioramaSettings* s = &scaled;
     // Round 10: the perspective and anchor this frame
     DioramaPersp* persp = &ctx->dio.persp;
     dioramaPerspNow(ctx, persp);
+    // Round 11: Abstand and the true size. The width the hold has now sets
+    // the relief's share (as the placed width did), the targets follow
+    const DioramaSettings* set = &ctx->dio.set;
+    int placing = set->distance >= 0.0f;
+    float placedW = width;
+    float aspectH = width > 1e-6f ? height / width : 0.5625f;
+    float targetW = placing ? dioramaPlaceWidth(placedW, dioramaTrueWidth(persp, nearMetresNow(ctx)),
+                                                set->trueScale) : placedW;
+    float drawW = placing && ctx->dio.hold.valid ? dioramaHoldWidth(&ctx->dio.hold) : targetW;
+    // Round 8: the range mode's share of the relief, for a relief this deep
+    // in metres (relief is in widths of the object)
+    DioramaSettings scaled = ctx->dio.set;
+    scaled.relief *= depthReliefShare(ctx, ctx->dio.set.relief * drawW);
+    ctx->dio.reliefNow = scaled.relief;
+    const DioramaSettings* s = &scaled;
+    if (placing) {
+        Vec3 n = quatRotate(pose.orientation, (Vec3){ 0.0f, 0.0f, 1.0f });
+        XrVector3f v = ctx->viewer;
+        if (!ctx->viewerValid || space != ctx->localSpace) {
+            // Locked to the head, or nothing measured yet: the eyes now
+            XrVector3f a = ctx->dio.views[0].pose.position, b = ctx->dio.views[1].pose.position;
+            v = (XrVector3f){ 0.5f * (a.x + b.x), 0.5f * (a.y + b.y), 0.5f * (a.z + b.z) };
+        }
+        float along = (v.x - pose.position.x) * n.x + (v.y - pose.position.y) * n.y
+                + (v.z - pose.position.z) * n.z;
+        float anchorZ = dioramaPerspAnchorZ(persp, s->relief, s->plane);
+        float targetOff = dioramaPlaceOffset(along, set->distance, anchorZ, targetW);
+        float dt = ctx->dio.holdTime != 0
+                ? (float)(ctx->predictedDisplayTime - ctx->dio.holdTime) / 1e9f : 0.0f;
+        ctx->dio.holdTime = ctx->predictedDisplayTime;
+        dioramaHoldStep(&ctx->dio.hold, targetOff, targetW, dt, set->follow, 0);
+        float off = ctx->dio.hold.off;
+        width = dioramaHoldWidth(&ctx->dio.hold);
+        height = width * aspectH;
+        pose.position.x += n.x * off;
+        pose.position.y += n.y * off;
+        pose.position.z += n.z * off;
+        ctx->dio.placeOff = off;
+        ctx->dio.placeW = width;
+        // Where the start stands from the eyes this frame
+        ctx->dio.placeFrontM = along - off - anchorZ * width;
+        if (!ctx->dio.placeLogged) {
+            ctx->dio.placeLogged = 1;
+            LOGEV("diorama distance: start held %.2f m from the eyes (now %.2f m), %.2f m wide "
+                  "(placed %.2f, true size %.0f%%), moved %.2f m along the picture's facing",
+                  set->distance, ctx->dio.placeFrontM, width, placedW, set->trueScale * 100.0f, off);
+        }
+    }
+    else {
+        ctx->dio.hold.valid = 0;
+        ctx->dio.holdTime = 0;
+        ctx->dio.placeOff = 0.0f;
+        ctx->dio.placeW = width;
+    }
     float backScale = dioramaPerspBackScale(persp);
     float model[16];
     dioramaModelMatrix(pose, width, height, model);
@@ -605,7 +664,7 @@ void renderDiorama(XrCtx* ctx, const float* texMatrix, XrSpace space, XrPosef po
         glUniform2f(ctx->dio.gridUniform, (float)ctx->dio.cols, (float)ctx->dio.rows);
         setPerspUniforms(persp, ctx->dio.mobUniform, ctx->dio.pvUniform);
         glUniform4f(ctx->dio.pfUniform, persp->refR, 1.0f / (persp->tanW * persp->refR),
-                    persp->farR - s->plane * (persp->farR - persp->frontR), 0.0f);
+                    persp->farR - s->plane * (persp->farR - persp->frontR), s->filter);
         setGradeUniforms(ctx, ctx->dio.gradeOnUniform, ctx->dio.gradeUniform, ctx->gradeOn);
         glBindBuffer(GL_ARRAY_BUFFER, ctx->dio.uvBuffer);
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ctx->dio.indexBuffer);
@@ -681,7 +740,7 @@ Java_com_limelight_binding_video_XrRenderer_nativeGetDioramaLine(JNIEnv* env, jo
         return NULL;
     }
     // Round 8: the range mode's line ahead of the view's own
-    char range[512] = "";
+    char range[1024] = "";
     if (ctx->rangeOutValid) {
         RangeParams rp;
         rangeParamsFromTune(ctx->tune, (float)ctx->rangeTauMs / 1000.0f, &rp);
@@ -699,13 +758,19 @@ Java_com_limelight_binding_video_XrRenderer_nativeGetDioramaLine(JNIEnv* env, jo
         snprintf(range + n, sizeof(range) - n,
                  "Steady: filter %d%% (%.1f ms, %.0f%% passed on colour), cut hold %d%%, "
                  "ramp %d%% (now %.0f%%, maps %.0f ms apart), range lock %d%%; eye buffers "
-                 "%dx%d (recommended %dx%d)\n",
+                 "%dx%d (recommended %dx%d)\n"
+                 "Jitter probe: input moved %.2f levels a channel, %.1f%% of texels past %d; "
+                 "hold %d let %.1f%% through; model moved %.3f%% of the range; grid "
+                 "prefilter %d%%\n",
                  ctx->tune[TUNE_STEADY], ctx->steadyMs, ctx->steadyPassShare * 100.0f,
                  ctx->tune[TUNE_CUT_HOLD],
                  ctx->dio.set.on ? ctx->tune[TUNE_MESH_RAMP] : ctx->tune[TUNE_SCREEN_RAMP],
                  ctx->depthRampT * 100.0f, ctx->depthPeriodS * 1000.0f, ctx->tune[TUNE_RANGE_LOCK],
                  ctx->eyeTargetW, ctx->eyeTargetH, ctx->recommendedEyeWidth,
-                 ctx->recommendedEyeHeight);
+                 ctx->recommendedEyeHeight, ctx->probeInLevels, ctx->probeInOver * 100.0f,
+                 ctx->tune[TUNE_INPUT_HOLD] > 0 ? ctx->tune[TUNE_INPUT_HOLD] : 2,
+                 ctx->tune[TUNE_INPUT_HOLD], ctx->probeTaken * 100.0f, ctx->probeRaw * 100.0f,
+                 ctx->tune[TUNE_GRID_FILTER]);
     }
     if (!ctx->dio.set.on) {
         // The screen view: only the Diorama tab's depth filters, which run
@@ -716,7 +781,7 @@ Java_com_limelight_binding_video_XrRenderer_nativeGetDioramaLine(JNIEnv* env, jo
                  "still", ctx->depthFilterMs,
                  ctx->depthStill.frozen ? "frozen (still picture)" : "live",
                  ctx->depthMovingShare * 100.0f, ctx->depthFrozenMaps);
-        char both[760];
+        char both[1300];
         snprintf(both, sizeof(both), "%s%s", range, depth);
         return (*env)->NewStringUTF(env, both);
     }
@@ -725,7 +790,7 @@ Java_com_limelight_binding_video_XrRenderer_nativeGetDioramaLine(JNIEnv* env, jo
         ctx->dio.gpuTotalNs = 0;
         ctx->dio.gpuSamples = 0;
     }
-    char line[520];
+    char line[800];
     const DioramaSettings* s = &ctx->dio.set;
     if (!ctx->dio.active) {
         snprintf(line, sizeof(line), "Diorama: not shown (%s)",
@@ -737,7 +802,7 @@ Java_com_limelight_binding_video_XrRenderer_nativeGetDioramaLine(JNIEnv* env, jo
         // the scene (far over near, the nearest point's size against the
         // placed picture) and whether the anchor had metres to act on
         const DioramaPersp* p = &ctx->dio.persp;
-        char world[200];
+        char world[400];
         if (p->strength > 0.0f) {
             snprintf(world, sizeof(world),
                      "World: perspective %.0f%%, fov %.0f, far/near %.2f, near size %.0f%%, far "
@@ -749,6 +814,21 @@ Java_com_limelight_binding_video_XrRenderer_nativeGetDioramaLine(JNIEnv* env, jo
             snprintf(world, sizeof(world), "World: relief, anchor %s%s", anchorName(s->anchor),
                      p->metric ? "" : " (needs Learned, back used)");
         }
+        // Round 11: Abstand and the controls
+        size_t wn = strlen(world);
+        if (s->distance >= 0.0f) {
+            snprintf(world + wn, sizeof(world) - wn,
+                     "; start %.2f m from the eyes (held at %.2f), %.2f m wide, true size %.0f%%",
+                     ctx->dio.placeFrontM, s->distance, ctx->dio.placeW, s->trueScale * 100.0f);
+        }
+        else {
+            snprintf(world + wn, sizeof(world) - wn, "; distance off (on the placed picture)");
+        }
+        wn = strlen(world);
+        static const char* PLACES[] = { "on the picture", "fixed in front", "on the hand" };
+        int up = uiPlaceNow(ctx);
+        snprintf(world + wn, sizeof(world) - wn, "; controls %s%s", PLACES[up],
+                 up != s->uiPlace ? " (asked otherwise, not possible now)" : "");
         snprintf(line, sizeof(line),
                  "Diorama: grid %dx%d, %d k triangles, GPU %.2f ms, drawn %dx%d of %dx%d per eye, "
                  "relief %.0f%%, plane %.0f%%, depth filters %.1f ms, %s\n%s",
@@ -757,7 +837,7 @@ Java_com_limelight_binding_video_XrRenderer_nativeGetDioramaLine(JNIEnv* env, jo
                  ctx->dio.eyeH, s->relief * 100.0f, s->plane * 100.0f, ctx->depthFilterMs,
                  ctx->depthStill.frozen ? "depth frozen (still picture)" : "depth live", world);
     }
-    char both[1080];
+    char both[1700];
     snprintf(both, sizeof(both), "%s%s", range, line);
     return (*env)->NewStringUTF(env, both);
 }

@@ -122,6 +122,16 @@ int initDepthModel(XrCtx* ctx) {
     ctx->depthColSums = malloc((size_t)(w > h ? w : h) * sizeof(float));
     ctx->depthDilate = malloc(count * sizeof(float));
     ctx->depthGuidePrev = malloc(count * 4);
+    ctx->inputHeld = malloc(count * 4);
+    ctx->inputPrev = malloc(count * 4);
+    ctx->inputMask = malloc(count);
+    ctx->inputTmp = malloc(count);
+    ctx->rawPrev = malloc(count * sizeof(float));
+    if (ctx->inputHeld == NULL || ctx->inputPrev == NULL || ctx->inputMask == NULL
+            || ctx->inputTmp == NULL || ctx->rawPrev == NULL) {
+        LOGE("depth input hold allocation failed");
+        return 0;
+    }
     ctx->steadyX = malloc(count * sizeof(float));
     ctx->steadyDx = malloc(count * sizeof(float));
     ctx->steadyOut = malloc(count * sizeof(float));
@@ -448,8 +458,36 @@ Java_com_limelight_binding_video_XrRenderer_nativeFinishDepthCapture(JNIEnv* env
         return -1;
     }
 
-    memcpy(ctx->guideRgba[pair], pixels, (size_t)w * h * 4);
-    depthUnpackRgba(pixels, ctx->modelInput[pair], w, h);
+    // Round 11: the probe on the input (how much it moved since the last
+    // capture as it came), then the hold, which keeps what did not move
+    // past it as the model last saw it
+    const unsigned char* src = pixels;
+    int hold = ctx->tune[TUNE_INPUT_HOLD];
+    int probeThresh = hold > 0 ? hold : 2;
+    if (ctx->inputPrevW == w && ctx->inputPrevH == h) {
+        depthInputChange(pixels, ctx->inputPrev, w, h, probeThresh, &ctx->probeInLevels,
+                         &ctx->probeInOver);
+    }
+    memcpy(ctx->inputPrev, pixels, (size_t)w * h * 4);
+    ctx->inputPrevW = w;
+    ctx->inputPrevH = h;
+    if (hold > 0) {
+        // A scene cut moves nearly every texel past the hold, so only a new
+        // size starts it again
+        int seed = ctx->inputHeldW != w || ctx->inputHeldH != h;
+        int taken = depthInputHold(pixels, ctx->inputHeld, ctx->inputMask, ctx->inputTmp, w, h,
+                                   hold, DEPTH_INPUT_HOLD_RADIUS, seed);
+        ctx->inputHeldW = w;
+        ctx->inputHeldH = h;
+        ctx->probeTaken = (float)taken / (float)(w * h);
+        src = ctx->inputHeld;
+    }
+    else {
+        ctx->inputHeldW = 0;
+        ctx->probeTaken = 1.0f;
+    }
+    memcpy(ctx->guideRgba[pair], src, (size_t)w * h * 4);
+    depthUnpackRgba(src, ctx->modelInput[pair], w, h);
 
     glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
     glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
@@ -694,6 +732,18 @@ Java_com_limelight_binding_video_XrRenderer_nativeUploadDepth(JNIEnv* env, jobje
         ctx->depthRange.valid = 0;
     }
 
+    // Round 11's probe on the model: how far its raw map moved since the
+    // last, as a share of the range in force
+    {
+        const float* rawNow = ctx->modelOutput[pair];
+        if (ctx->rawPrevW == w && ctx->rawPrevH == h && ctx->rangeOutValid) {
+            float span = ctx->rangeOut.hi - ctx->rangeOut.lo;
+            ctx->probeRaw = depthRawChange(rawNow, ctx->rawPrev, w * h, span);
+        }
+        memcpy(ctx->rawPrev, rawNow, (size_t)w * h * sizeof(float));
+        ctx->rawPrevW = w;
+        ctx->rawPrevH = h;
+    }
     int frozen = 0;
     float tauDt = (float)(startNs - ctx->depthTauNs) / 1e9f;
     const float* raw = depthTauMap(ctx, pair, w, h, startNs, &frozen);

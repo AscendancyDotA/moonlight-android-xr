@@ -1054,6 +1054,8 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                     // its breadcrumbs written right before its build
                     model.setCacheCapacity(prefConfig != null ? prefConfig.vrModelCache
                             : ShapedModelPool.CAPACITY_DEFAULT);
+                    // Round 11: fp32 on the GPU when asked for, for an A/B
+                    LiteRtShapedModel.gpuFp32 = prefConfig != null && prefConfig.vrDepthFp32;
                     if (detailSteps) {
                         model.setBuildListener(new ShapedModelPool.Listener() {
                             @Override

@@ -24,7 +24,30 @@ public class TuneTest {
                 + Tune.pageRows(3) + Tune.pageRows(4));
         // Round 10: the World page
         assertEquals(XrShared.TUNE_PROJECTION, Tune.idAt(4, 0));
-        assertEquals(XrShared.TUNE_ANCHOR, Tune.idAt(4, Tune.pageRows(4) - 1));
+        assertEquals(XrShared.TUNE_ANCHOR, Tune.idAt(4,
+                XrShared.TUNE_STEADY_EXTRA_FIRST - XrShared.TUNE_PAGE4_FIRST - 1));
+        // Round 11: appended ids, shown at the end of the Steady and World pages
+        assertEquals(XrShared.TUNE_DISTANCE, Tune.idAt(4,
+                XrShared.TUNE_STEADY_EXTRA_FIRST - XrShared.TUNE_PAGE4_FIRST));
+        assertEquals(XrShared.TUNE_POINTER_DIST, Tune.idAt(4, Tune.pageRows(4) - 1));
+        assertEquals(XrShared.TUNE_GRID_FILTER, Tune.idAt(3, Tune.pageRows(3) - 1));
+        assertEquals(XrShared.TUNE_INPUT_HOLD, Tune.idAt(3, Tune.pageRows(3) - 2));
+        assertEquals("Off", Tune.format(XrShared.TUNE_DISTANCE, -10));
+        assertEquals("0 m (eyes)", Tune.format(XrShared.TUNE_DISTANCE, 0));
+        assertEquals("1 m", Tune.format(XrShared.TUNE_DISTANCE, 100));
+        assertEquals("0.5 m", Tune.format(XrShared.TUNE_DISTANCE, 50));
+        assertEquals("Fixed in front", Tune.format(XrShared.TUNE_UI_PLACE, XrShared.UI_PLACE_FIXED));
+        assertEquals("60 cm", Tune.format(XrShared.TUNE_POINTER_DIST, 60));
+        // Every id on exactly one page
+        int[] seen = new int[XrShared.TUNE_COUNT];
+        for (int page = 0; page < XrShared.TUNE_PAGES; page++) {
+            for (int row = 0; row < Tune.pageRows(page); row++) {
+                seen[Tune.idAt(page, row)]++;
+            }
+        }
+        for (int id = 0; id < XrShared.TUNE_COUNT; id++) {
+            assertEquals(1, seen[id]);
+        }
         assertEquals(-1, Tune.idAt(4, Tune.pageRows(4)));
         assertTrue(Tune.pageRows(4) <= XrShared.TUNE_PAGE_ROWS);
         assertEquals("Perspective", Tune.format(XrShared.TUNE_PROJECTION, 1));
@@ -35,7 +58,8 @@ public class TuneTest {
         assertEquals(XrShared.COG_DIO_PAGES, Tune.PAGES.length);
         assertEquals(XrShared.COG_DIO_PAGES, Tune.PAGE_CELLS.length);
         assertEquals(XrShared.TUNE_STEADY, Tune.idAt(3, 0));
-        assertEquals(XrShared.TUNE_RANGE_LOCK, Tune.idAt(3, Tune.pageRows(3) - 1));
+        assertEquals(XrShared.TUNE_RANGE_LOCK, Tune.idAt(3,
+                XrShared.TUNE_PAGE4_FIRST - XrShared.TUNE_PAGE3_FIRST - 1));
         assertTrue(Tune.pageRows(3) <= XrShared.TUNE_PAGE_ROWS);
         assertTrue(Tune.pageRows(0) <= XrShared.TUNE_PAGE_ROWS);
         assertTrue(Tune.pageRows(1) <= XrShared.TUNE_PAGE_ROWS);

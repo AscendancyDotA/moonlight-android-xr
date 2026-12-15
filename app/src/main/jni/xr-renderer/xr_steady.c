@@ -90,6 +90,12 @@ int steadyMotionMask(const unsigned char* guide, const unsigned char* prevGuide,
     return total;
 }
 
+int steadyPassRadius(int w, int h) {
+    int s = w < h ? w : h;
+    int r = (int)lroundf((float)STEADY_PASS_RADIUS * (float)s / (float)STEADY_PASS_SHORT);
+    return r > STEADY_PASS_RADIUS ? r : STEADY_PASS_RADIUS;
+}
+
 int steadyBlend(float* x, float* dx, float* out, const float* v, const unsigned char* guide,
                 const unsigned char* prevGuide, unsigned char* mask, unsigned char* tmp, int w,
                 int h, float dtSec, float span, const SteadyParams* p, int seed) {
@@ -103,7 +109,7 @@ int steadyBlend(float* x, float* dx, float* out, const float* v, const unsigned 
     int useGuide = p->guideThresh > 0 && guide != NULL && prevGuide != NULL && mask != NULL
             && tmp != NULL && !seed;
     int passed = useGuide ? steadyMotionMask(guide, prevGuide, w, h, p->guideThresh,
-                                             STEADY_PASS_RADIUS, mask, tmp) : 0;
+                                             steadyPassRadius(w, h), mask, tmp) : 0;
     for (size_t k = 0; k < (size_t)w * h; k++) {
         float val = v[k];
         if (seed || !isfinite(x[k]) || !isfinite(out[k])) {

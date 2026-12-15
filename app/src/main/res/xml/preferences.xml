@@ -228,6 +228,11 @@
             android:inputType="number"
             android:maxLength="2"
             android:defaultValue="" />
+        <CheckBoxPreference
+            android:key="checkbox_vr_depth_fp32"
+            android:title="@string/title_vr_depth_fp32"
+            android:summary="@string/summary_vr_depth_fp32"
+            android:defaultValue="false" />
         <ListPreference
             android:key="list_vr_crop"
             android:title="@string/title_vr_crop"

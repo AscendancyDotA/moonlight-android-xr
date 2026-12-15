@@ -19,6 +19,7 @@ LOCAL_SRC_FILES := xr_log.c \
                    xr_boundary.c \
                    xr_crop.c \
                    xr_kbplace.c \
+                   xr_uiplace.c \
                    xr_bars.c \
                    xr_controller.c \
                    xr_headaim.c \

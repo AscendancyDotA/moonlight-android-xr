@@ -850,6 +850,18 @@ const char* const DIORAMA_VERTEX_SRC =
     "float curved(vec2 uv) {\n"
     "    return pow(clamp(textureLod(u_depth, uv, 0.0).a, 0.0, 1.0), u_gamma);\n"
     "}\n"
+    // Round 11's grid prefilter (dioramaSampleCell): the map averaged over 3 x 3
+    // reads spread over u_pf.w of a cell, then curved, for the vertex's place
+    "float curvedCell(vec2 uv) {\n"
+    "    float acc = 0.0;\n"
+    "    for (int j = -1; j <= 1; j++) {\n"
+    "        for (int i = -1; i <= 1; i++) {\n"
+    "            vec2 o = vec2(float(i), float(j)) * (u_pf.w / 3.0) * u_cell;\n"
+    "            acc += textureLod(u_depth, clamp(uv + o, 0.0, 1.0), 0.0).a;\n"
+    "        }\n"
+    "    }\n"
+    "    return pow(clamp(acc / 9.0, 0.0, 1.0), u_gamma);\n"
+    "}\n"
     "void main() {\n"
     "    float d = curved(a_uv);\n"
     // Round 9's cut hold: the cut pass kept each vertex's flag with
@@ -869,9 +881,10 @@ const char* const DIORAMA_VERTEX_SRC =
     "    v_tex = (u_texmatrix * vec4(a_uv, 0.0, 1.0)).xy;\n"
     // Round 10: the relief (with the anchor's room in front, u_pv.z) and the
     // point out along its camera ray, mixed by the perspective's strength
-    "    vec3 p = vec3(a_uv - 0.5, (d - u_plane * (1.0 + u_pv.z)) * u_relief);\n"
+    "    float dp = u_pf.w > 0.0 ? curvedCell(a_uv) : d;\n"
+    "    vec3 p = vec3(a_uv - 0.5, (dp - u_plane * (1.0 + u_pv.z)) * u_relief);\n"
     "    if (u_pv.x > 0.0) {\n"
-    "        float zr = zrOf(d);\n"
+    "        float zr = zrOf(dp);\n"
     "        vec3 q = vec3((a_uv - 0.5) * (zr / u_pf.x), (u_pf.z - zr) * u_pf.y);\n"
     "        p = mix(p, q, u_pv.x);\n"
     "    }\n"

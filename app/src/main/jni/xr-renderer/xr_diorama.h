@@ -187,6 +187,53 @@ void dioramaVertexPersp(const float* map, int w, int h, int cols, int rows, int 
                         float gamma, float relief, float plane, const DioramaPersp* p,
                         float out[3], float* edge);
 
+// Round 11's grid prefilter: the map averaged over 3 x 3 bilinear reads
+// spread over spread of a grid cell (du, dv in uv) round u, v; spread 0 is
+// dioramaSampleDepth. What the vertex shader's curvedCell does before the
+// curve, so a map finer than the grid is averaged down to it.
+#define DIORAMA_FILTER_TAPS 3
+float dioramaSampleCell(const float* map, int w, int h, float u, float v, float du, float dv,
+                        float spread);
+
+// dioramaVertexPersp with the prefilter on the vertex's place (its edge, which
+// the cut tests, keeps the plain reads the cut pass makes)
+void dioramaVertexPerspF(const float* map, int w, int h, int cols, int rows, int col, int row,
+                         float gamma, float relief, float plane, float filter,
+                         const DioramaPersp* p, float out[3], float* edge);
+
+// Round 11: Abstand. The z of the anchor's front (zr = frontR: the nearest
+// point for Back, the camera for Camera), widths toward the viewer from the
+// screen plane, the relief's and the perspective's mixed by the strength
+float dioramaPerspAnchorZ(const DioramaPersp* p, float relief, float plane);
+
+// The width the placed picture takes at true size: the plane at refR is
+// tanW * refR nearest distances wide, nearM metres each. 0 when the
+// distances are not metres.
+float dioramaTrueWidth(const DioramaPersp* p, float nearM);
+
+// The width drawn: the placed one moved toward the true one by strength
+// 0..1, evenly in log (a half is the geometric mean); placed when the true
+// one is unknown
+float dioramaPlaceWidth(float placedW, float trueW, float strength);
+
+// How far along the picture's facing (metres toward the viewer) the scene is
+// moved so its anchor front stands distM in front of a viewer viewerAlong
+// metres in front of the screen plane: anchorZ widths of width metres
+float dioramaPlaceOffset(float viewerAlong, float distM, float anchorZ, float width);
+
+// The held offset and width: a critically damped follow of each (the width in
+// log), settling to 90 % in tauS, no jump and no overshoot; tauS 0 or a reset
+// takes the targets at once
+typedef struct {
+    float off, offV;
+    float logW, logWV;
+    int valid;
+} DioramaHold;
+
+void dioramaHoldStep(DioramaHold* h, float targetOff, float targetW, float dtSec, float tauS,
+                     int reset);
+float dioramaHoldWidth(const DioramaHold* h);
+
 // The box as a frustum: its back ±backScale/2 at zBack, its front
 // ±frontScale/2 at zFront, 24 points of three floats
 void dioramaFrustumLines(float zBack, float backScale, float zFront, float frontScale,
@@ -221,6 +268,15 @@ typedef struct {
     float size;
     float ratio;
     int anchor;
+    // Round 11: the grid prefilter (share of a cell, 0 off), Abstand in
+    // metres (below 0 off), the true size 0..1, the follow time in seconds,
+    // UI_PLACE_ and the pointer's near plane in metres
+    float filter;
+    float distance;
+    float trueScale;
+    float follow;
+    int uiPlace;
+    float pointerDist;
 } DioramaSettings;
 
 // The settings the Diorama tab's values stand for (xr_tune.h units)

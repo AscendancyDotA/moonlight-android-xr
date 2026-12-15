@@ -23,6 +23,8 @@ int tuneUnitsAt(int id, float t);
 // The rows of a page, and which value a row of it is, -1 past them
 int tunePageRows(int page);
 int tuneIdAt(int page, int row);
+// The page a value is on, -1 for none
+int tunePageOf(int id);
 
 // What the A/B button does to a value: off when it is on, back to where it
 // was (saved, or its default when nothing was saved or that was off too)

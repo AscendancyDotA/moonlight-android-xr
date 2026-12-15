@@ -668,7 +668,11 @@ static void testWorldLanes(void) {
     t[TUNE_ANCHOR] = DIORAMA_ANCHOR_CAMERA;
     CHECK(tuneLive(TUNE_DEPTH_RATIO, t, 1));
     // Their lanes: whole steps, the page in order
-    CHECK(tuneIdAt(4, 0) == TUNE_PROJECTION && tuneIdAt(4, tunePageRows(4) - 1) == TUNE_ANCHOR);
+    CHECK(tuneIdAt(4, 0) == TUNE_PROJECTION
+          && tuneIdAt(4, TUNE_STEADY_EXTRA_FIRST - TUNE_PAGE4_FIRST - 1) == TUNE_ANCHOR);
+    // Round 11's five rows after them, appended to the ids
+    CHECK(tuneIdAt(4, TUNE_STEADY_EXTRA_FIRST - TUNE_PAGE4_FIRST) == TUNE_DISTANCE);
+    CHECK(tuneIdAt(4, tunePageRows(4) - 1) == TUNE_POINTER_DIST);
     CHECK(tuneIdAt(4, tunePageRows(4)) == -1 && tunePageRows(4) <= TUNE_PAGE_ROWS);
     CHECK(tuneOff(TUNE_PROJECTION) == DIORAMA_PROJ_RELIEF && tuneOff(TUNE_ANCHOR) == 0);
     // The box: a frustum, its front the given scale of its back
@@ -701,7 +705,134 @@ static void testGridBuildTime(void) {
     }
 }
 
+// Round 11: the grid prefilter averages over the cell, and is the plain read
+// at 0
+static void testSampleCell(void) {
+    enum { W = 64, H = 36 };
+    static float map[W * H];
+    for (int i = 0; i < W * H; i++) {
+        map[i] = 0.5f;
+    }
+    CHECK_NEAR(dioramaSampleCell(map, W, H, 0.3f, 0.6f, 0.05f, 0.08f, 1.0f), 0.5f, 1e-6);
+    // Alternating texels (pixel noise): one read sees one of them, the cell
+    // average their mean
+    for (int y = 0; y < H; y++) {
+        for (int x = 0; x < W; x++) {
+            map[y * W + x] = ((x + y) & 1) ? 1.0f : 0.0f;
+        }
+    }
+    float u = (10.0f + 0.5f) / W, v = (7.0f + 0.5f) / H;
+    CHECK_NEAR(dioramaSampleCell(map, W, H, u, v, 0.05f, 0.08f, 0.0f),
+               dioramaSampleDepth(map, W, H, u, v), 1e-7);
+    CHECK(fabsf(dioramaSampleDepth(map, W, H, u, v) - 0.5f) > 0.4f);
+    CHECK(fabsf(dioramaSampleCell(map, W, H, u, v, 4.0f / W, 4.0f / H, 1.0f) - 0.5f) < 0.12f);
+    // The vertex: same place at filter 0, the averaged depth with it
+    DioramaPersp p;
+    dioramaPerspNone(&p);
+    float a[3], b[3], ea, eb;
+    dioramaVertexPersp(map, W, H, 16, 9, 5, 4, 1.0f, 0.3f, 0.5f, &p, a, &ea);
+    dioramaVertexPerspF(map, W, H, 16, 9, 5, 4, 1.0f, 0.3f, 0.5f, 0.0f, &p, b, &eb);
+    CHECK(a[2] == b[2] && ea == eb);
+    dioramaVertexPerspF(map, W, H, 16, 9, 5, 4, 1.0f, 0.3f, 0.5f, 1.0f, &p, b, &eb);
+    CHECK(ea == eb);
+    CHECK(fabsf(b[2]) < 0.3f * 0.15f);
+}
+
+// Round 11: Abstand. The anchor's front, the offset that puts it at the
+// distance from the eyes, the true size and the held follow
+static void testDistance(void) {
+    DioramaPersp p;
+    // The relief: Back's front is the nearest point, as dioramaPerspFrontZ
+    dioramaPerspNone(&p);
+    CHECK_NEAR(dioramaPerspAnchorZ(&p, 0.3f, 0.5f), dioramaPerspFrontZ(&p, 0.3f, 0.5f), 1e-6);
+    // The learned range's perspective with the camera anchor: the front is
+    // the camera, the frustum's tip, the screen plane's zr times K in front
+    dioramaPerspDistances(RANGE_MODE_LEARNED, RANGE_SCALE_DISPARITY, 0.0f, 1.0f, 0.25f, 0.0f, 0.0f,
+                          6.0f, &p);
+    dioramaPerspFinish(&p, DIORAMA_PROJ_PERSPECTIVE, 1.0f, 60.0f, -1.0f, DIORAMA_ANCHOR_CAMERA,
+                       0.5f);
+    float planeR = p.farR - 0.5f * (p.farR - p.frontR);
+    CHECK_NEAR(p.frontR, 0.0f, 1e-7);
+    CHECK_NEAR(dioramaPerspAnchorZ(&p, 0.3f, 0.5f), planeR / (p.tanW * p.refR), 1e-5);
+    // Back: the nearest point (zr 1), which is FrontZ
+    dioramaPerspFinish(&p, DIORAMA_PROJ_PERSPECTIVE, 1.0f, 60.0f, -1.0f, DIORAMA_ANCHOR_BACK, 0.5f);
+    CHECK_NEAR(dioramaPerspAnchorZ(&p, 0.3f, 0.5f), dioramaPerspFrontZ(&p, 0.3f, 0.5f), 1e-6);
+    // The offset: eyes 2 m in front of the plane, a front 0.15 widths of a
+    // 1.2 m picture out, wanted 1 m from the eyes: 2 - 1 - 0.18 = 0.82
+    CHECK_NEAR(dioramaPlaceOffset(2.0f, 1.0f, 0.15f, 1.2f), 0.82f, 1e-6);
+    // Then the front stands exactly the distance from the eyes
+    float off = dioramaPlaceOffset(2.0f, 1.0f, 0.15f, 1.2f);
+    CHECK_NEAR(2.0f - (off + 0.15f * 1.2f), 1.0f, 1e-6);
+    // 0 m: the front at the eyes
+    off = dioramaPlaceOffset(2.0f, 0.0f, 0.15f, 1.2f);
+    CHECK_NEAR(2.0f - (off + 0.15f * 1.2f), 0.0f, 1e-6);
+    // True size: the size plane is tanW * refR nearest distances wide
+    CHECK_NEAR(dioramaTrueWidth(&p, 2.0f), 2.0f * p.tanW * p.refR, 1e-5);
+    DioramaPersp none;
+    dioramaPerspNone(&none);
+    CHECK(dioramaTrueWidth(&none, 2.0f) == 0.0f);
+    CHECK_NEAR(dioramaPlaceWidth(1.0f, 4.0f, 0.5f), 2.0f, 1e-5);
+    CHECK_NEAR(dioramaPlaceWidth(1.0f, 4.0f, 0.0f), 1.0f, 1e-6);
+    CHECK_NEAR(dioramaPlaceWidth(1.0f, 4.0f, 1.0f), 4.0f, 1e-5);
+    CHECK_NEAR(dioramaPlaceWidth(1.0f, 0.0f, 1.0f), 1.0f, 1e-6);
+    // The follow: at once on a reset, 90 % after the follow time, never past
+    // the target, and a held target stays put
+    DioramaHold h;
+    memset(&h, 0, sizeof(h));
+    dioramaHoldStep(&h, 0.5f, 1.0f, 0.0f, 0.6f, 1);
+    CHECK_NEAR(h.off, 0.5f, 1e-7);
+    CHECK_NEAR(dioramaHoldWidth(&h), 1.0f, 1e-6);
+    float maxOff = 0.5f;
+    int at90 = -1;
+    for (int i = 0; i < 180; i++) {
+        dioramaHoldStep(&h, 1.5f, 2.0f, 1.0f / 90.0f, 0.6f, 0);
+        maxOff = h.off > maxOff ? h.off : maxOff;
+        if (at90 < 0 && h.off >= 0.5f + 0.9f * 1.0f) {
+            at90 = i + 1;
+        }
+    }
+    CHECK(at90 > 0 && fabsf(at90 / 90.0f - 0.6f) < 0.05f);
+    CHECK(maxOff <= 1.5f + 1e-4f);
+    CHECK_NEAR(h.off, 1.5f, 1e-3);
+    CHECK_NEAR(dioramaHoldWidth(&h), 2.0f, 1e-2);
+    // No jump: one display frame moves it a little only
+    dioramaHoldStep(&h, 3.0f, 2.0f, 1.0f / 90.0f, 0.6f, 0);
+    CHECK(h.off - 1.5f < 0.01f);
+    // A follow time of 0 is at once; a long frame does not ring
+    dioramaHoldStep(&h, -1.0f, 1.0f, 1.0f / 90.0f, 0.0f, 0);
+    CHECK_NEAR(h.off, -1.0f, 1e-7);
+    dioramaHoldStep(&h, 0.0f, 1.0f, 2.0f, 0.1f, 0);
+    CHECK(h.off <= 1e-4f && h.off > -1.0f);
+    // The lanes reach the settings
+    int tune[TUNE_COUNT];
+    for (int i = 0; i < TUNE_COUNT; i++) {
+        tune[i] = tuneDefault(i);
+    }
+    DioramaSettings s;
+    tune[TUNE_DISTANCE] = 0;
+    tune[TUNE_UI_PLACE] = UI_PLACE_HAND;
+    dioramaSettingsFromTune(tune, &s);
+    CHECK(s.distance == 0.0f && s.uiPlace == UI_PLACE_HAND);
+    CHECK_NEAR(s.pointerDist, TUNE_POINTER_DIST_DEF / 100.0f, 1e-6);
+    tune[TUNE_DISTANCE] = -10;
+    dioramaSettingsFromTune(tune, &s);
+    CHECK(s.distance < 0.0f);
+    CHECK(tuneOff(TUNE_DISTANCE) < 0 && tuneOff(TUNE_UI_PLACE) == UI_PLACE_PICTURE);
+    // True size waits on the learned range and the distance
+    tune[TUNE_RANGE_MODE] = RANGE_MODE_LEARNED;
+    CHECK(tuneLiveNeeds(TUNE_TRUE_SCALE, tune, 1) == TUNE_DISTANCE);
+    tune[TUNE_DISTANCE] = 100;
+    CHECK(tuneLive(TUNE_TRUE_SCALE, tune, 1));
+    tune[TUNE_RANGE_MODE] = RANGE_MODE_NORMALIZED;
+    CHECK(tuneLiveNeeds(TUNE_TRUE_SCALE, tune, 1) == TUNE_RANGE_MODE);
+    CHECK(tuneLive(TUNE_POINTER_DIST, tune, 1));
+    tune[TUNE_UI_PLACE] = UI_PLACE_PICTURE;
+    CHECK(tuneLiveNeeds(TUNE_POINTER_DIST, tune, 1) == TUNE_UI_PLACE);
+}
+
 int main(void) {
+    testSampleCell();
+    testDistance();
     testGridFollowsTheMap();
     testTrianglesCoverTheGrid();
     testCurveAndRelief();
