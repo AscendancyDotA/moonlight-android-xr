@@ -51,7 +51,7 @@ final class XrPageArt {
             p.text("Save to slot", x0, rowY(COG_PRESET_ROW_SAVE), 19.0f, WHITE, -1, false);
             cells(p, slots, rowY(COG_PRESET_ROW_SAVE), cellHalf, true, 18.0f);
             float y = rowY(COG_PRESET_ROWS + 1);
-            p.text("Built in: every page from its defaults, then the set's own values.",
+            p.text("Built in: every page from its defaults (round 11's best), then the set's own.",
                     COG_TEX_W * 0.5f, y, 15.0f, DIM, 0, false);
             p.text("Slots keep every value as it stands; the view stays the 3D tab's.",
                     COG_TEX_W * 0.5f, y + 22.0f, 15.0f, DIM, 0, false);
@@ -126,6 +126,9 @@ final class XrPageArt {
     static void drawStrip(XrKeyboardArt.Painter p, int[] values) {
         int page = values[0] - READOUT_TUNE;
         if (page == TUNE_PAGE_PRESETS) {
+            // Round 11: which built in set is in force, from Java's
+            // TunePresets.active in the first row's place
+            drawActivePreset(p, values.length > 2 ? values[2] : -1);
             return;
         }
         int live = values.length > 1 ? values[1] : -1;
@@ -151,6 +154,29 @@ final class XrPageArt {
             float x = (COG_RUN_L + t * (COG_RUN_R - COG_RUN_L)) * COG_TEX_W;
             p.roundRect(x - r, y - r, x + r, y + r, r, 0xF2FFFFFF, 0x60000000, 2.0f);
         }
+    }
+
+    /**
+     * Round 11: on the Presets page's strip, a ring round the built in set
+     * in force and the Active line under the rows; nothing for a negative
+     * value (not known yet).
+     */
+    static void drawActivePreset(XrKeyboardArt.Painter p, int active) {
+        if (active < 0) {
+            return;
+        }
+        float top = COG_READOUT_T * COG_TEX_H;
+        float cellHalf = COG_DIO_CELL_HALF * COG_TEX_H;
+        if (active < TUNE_BUILTINS) {
+            float l = COG_TRACK_L * COG_TEX_W;
+            float span = (COG_TRACK_R * COG_TEX_W - l) / TUNE_BUILTINS;
+            float y = rowY(COG_PRESET_ROW_BUILTIN) - top;
+            p.roundRect(l + active * span + 1.0f, y - cellHalf - 2.0f, l + (active + 1) * span - 1.0f,
+                    y + cellHalf + 2.0f, 11.0f, 0x00000000, 0xFF7FD4FF, 3.0f);
+        }
+        p.text(TunePresets.activeLine(active), COG_TEX_W * 0.5f,
+                rowY(COG_PRESET_ROWS) - top, 17.0f, active < TUNE_BUILTINS ? 0xFF7FD4FF : 0xC0FFFFFF, 0,
+                false);
     }
 
     /** The help sheet, HELP_TEX_W by HELP_TEX_H. */

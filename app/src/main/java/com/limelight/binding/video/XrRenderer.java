@@ -355,6 +355,12 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
     // loop when the frame says one has moved, and the values last drawn
     private XrPanels.Readout cogReadout;
     private XrPanels.TuneStrip cogTune;
+    // Round 11: the built in set in force for the Presets page's Active line
+    // (TunePresets.active), the values' hash it was worked out for, and the
+    // one the strip shows
+    private int activePreset = -1;
+    private int activePresetHash;
+    private int activePresetDrawn = -1;
     // Round 9: the help sheet and the row it was last drawn for
     private XrHelp.Sheet helpSheet;
     private int helpDrawnId = -1;
@@ -2270,16 +2276,36 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
             readoutWanted[i] = (int)inputState[IN_READOUT + i];
             changed |= readoutWanted[i] != readoutDrawn[i];
         }
+        // Round 11: the Presets page says which built in set is in force,
+        // worked out here from the stored values (again only when they move)
+        int active = -1;
+        if (readoutWanted[0] == READOUT_TUNE + TUNE_PAGE_PRESETS && prefConfig != null) {
+            int hash = java.util.Arrays.hashCode(prefConfig.vrTune);
+            if (hash != activePresetHash || activePreset < 0) {
+                activePreset = TunePresets.active(prefConfig.vrTune);
+                activePresetHash = hash;
+            }
+            active = activePreset;
+        }
+        changed |= active != activePresetDrawn;
         if (!changed) {
             return;
         }
         if (readoutWanted[0] >= READOUT_TUNE && readoutWanted[0] < READOUT_TUNE + COG_DIO_PAGES) {
-            nativeUploadCogTune(nativeCtx, cogTune.draw(readoutWanted), readoutWanted);
+            int[] art = readoutWanted;
+            if (active >= 0) {
+                // Drawn with the set in the first row's place; the native
+                // side still matches the strip against its own values
+                art = readoutWanted.clone();
+                art[2] = active;
+            }
+            nativeUploadCogTune(nativeCtx, cogTune.draw(art), readoutWanted);
         }
         else {
             nativeUploadCogReadout(nativeCtx, cogReadout.draw(readoutWanted), readoutWanted);
         }
         System.arraycopy(readoutWanted, 0, readoutDrawn, 0, READOUT_VALUES);
+        activePresetDrawn = active;
     }
 
     // Redraws the display tab's marks when the frame says one has moved, and
@@ -2958,7 +2984,7 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(prefsContext);
         if (row == COG_PRESET_ROW_BUILTIN && cell < TUNE_BUILTINS) {
             applyTuneValues(TunePresets.builtin(cell, prefConfig.vrTune),
-                    "preset " + TunePresets.NAMES[cell]);
+                    "preset " + TunePresets.TITLES[cell]);
             showNotice(TunePresets.notice(row, cell, true), null);
         }
         else if (row == COG_PRESET_ROW_LOAD && cell < TUNE_SLOTS) {

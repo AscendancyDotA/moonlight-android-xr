@@ -1084,11 +1084,13 @@
 #define COG_PRESET_ROW_LOAD 2
 #define COG_PRESET_ROW_SAVE 3
 #define COG_PRESET_ROWS 4
-#define TUNE_BUILTINS 4
-#define TUNE_BUILTIN_CINEMA 0
-#define TUNE_BUILTIN_DIO_SMALL 1
-#define TUNE_BUILTIN_DIO_LARGE 2
-#define TUNE_BUILTIN_SAVER 3
+// Round 11: Bestes first, round 11's measured defaults as a diorama
+#define TUNE_BUILTINS 5
+#define TUNE_BUILTIN_BEST 0
+#define TUNE_BUILTIN_CINEMA 1
+#define TUNE_BUILTIN_DIO_SMALL 2
+#define TUNE_BUILTIN_DIO_LARGE 3
+#define TUNE_BUILTIN_SAVER 4
 #define TUNE_SLOTS 4
 // The display tab's own reset, under its thirteenth row, smaller than the
 // other tabs' for the rows above it

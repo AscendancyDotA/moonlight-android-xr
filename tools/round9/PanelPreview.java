@@ -122,7 +122,21 @@ public final class PanelPreview {
         p.text(title, w * 0.5f, 0.135f * h, 15.0f, 0x90FFFFFF, 0, false);
         XrPageArt.drawPage(p, page, true);
         // The strip: values in IN_READOUT order, the live bits from tuneLive
-        if (page != XrShared.TUNE_PAGE_PRESETS) {
+        if (page == XrShared.TUNE_PAGE_PRESETS) {
+            // Round 11: the ring and the Active line, as XrRenderer hands them
+            int[] values = new int[2 + XrShared.TUNE_PAGE_ROWS];
+            java.util.Arrays.fill(values, -1);
+            values[0] = XrShared.READOUT_TUNE + page;
+            values[2] = TunePresets.active(tune);
+            BufferedImage strip = new BufferedImage(XrShared.COG_TUNE_TEX_W,
+                    XrShared.COG_TUNE_TEX_H, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D sg = strip.createGraphics();
+            XrPageArt.drawStrip(new AwtPainter(sg), values);
+            sg.dispose();
+            g.drawImage(strip, (int)(XrShared.COG_TUNE_L * w), (int)(XrShared.COG_READOUT_T * h),
+                    null);
+        }
+        else {
             int rows = Tune.pageRows(page);
             int[] values = new int[2 + XrShared.TUNE_PAGE_ROWS];
             values[0] = XrShared.READOUT_TUNE + page;
@@ -167,7 +181,7 @@ public final class PanelPreview {
         g.setColor(new Color(0x30, 0x34, 0x3c));
         g.fillRect(0, 0, image.getWidth(), image.getHeight());
         XrPageArt.drawHelp(new AwtPainter(g), parts[0],
-                parts.length > 1 ? parts[1] : "");
+                parts.length > 1 ? parts[1].replace("\\n", "\n") : "");
         g.dispose();
         return image;
     }
@@ -192,6 +206,18 @@ public final class PanelPreview {
                 "png", new File(out, "page_range_fixed.png"));
         ImageIO.write(panel(XrShared.TUNE_PAGE_PRESETS, t, 0, "Presets page"), "png",
                 new File(out, "page_presets.png"));
+        // Round 11: Bestes in force, and a moved value (custom)
+        ImageIO.write(panel(XrShared.TUNE_PAGE_PRESETS,
+                TunePresets.builtin(XrShared.TUNE_BUILTIN_BEST, null), 0, "Presets page, Bestes in force"),
+                "png", new File(out, "page_presets_best.png"));
+        int[] custom = TunePresets.builtin(XrShared.TUNE_BUILTIN_DIO_LARGE, null);
+        custom[XrShared.TUNE_STEADY] = 80;
+        ImageIO.write(panel(XrShared.TUNE_PAGE_PRESETS, custom, 0, "Presets page, a value moved"),
+                "png", new File(out, "page_presets_custom.png"));
+        ImageIO.write(help(helpText(new File(res, "values-de").getPath(), "xr_help_preset_builtin")),
+                "png", new File(out, "help_preset_builtin_de.png"));
+        ImageIO.write(help(helpText(new File(res, "values").getPath(), "xr_help_preset_builtin")),
+                "png", new File(out, "help_preset_builtin_en.png"));
         if (args.length > 6) {
             // Round 10: the World page
             ImageIO.write(panel(4, t, Integer.parseInt(args[5]), "World page, defaults, Diorama view"),
