@@ -41,8 +41,8 @@
     <string name="xr_help_room_2">Licht\nRaumlicht an oder aus.</string>
     <string name="xr_help_room_3">Lichtstärke\nWie stark das Raumlicht ist.</string>
     <string name="xr_help_room_4">Bildschirmgröße\nGröße des Bildschirms in diesem Raum. Grau, wenn der Raum das Bild ganz zeigt.</string>
-    <string name="xr_help_dio_page">Seiten\nDiorama: Aussehen des Reliefs. Tiefe: Filter für beide Ansichten. Bereich: wie Tiefe zu Relief wird. Ruhig: Beruhigung ohne Verzögerung. Presets: fertige Sätze und eigene Plätze.</string>
-    <string name="xr_help_preset_builtin">Fertige Presets\nKino: flaches 3D, ruhig. Dio klein: Tisch-Relief. Dio groß: tiefes, feines Relief. Spar: weniger GPU und Akku. Jedes startet von den Standardwerten.</string>
+    <string name="xr_help_dio_page">Seiten\nDiorama: Aussehen des Reliefs. Tiefe: Filter für beide Ansichten. Bereich: wie Tiefe zu Relief wird. Ruhig: Beruhigung ohne Verzögerung. Welt: Relief oder kleine 3D-Welt durch die Kamera des Bildes, und wo die Box beginnt. Presets: fertige Sätze und eigene Plätze.</string>
+    <string name="xr_help_preset_builtin">Fertige Presets\nKino: flaches 3D, ruhig. Dio klein: kleine 3D-Welt in der Box, nichts ragt über den Rahmen. Dio groß: ein Fenster, das Nächste auf dem Bildschirm und die Welt dahinter, feineres Gitter. Spar: weniger GPU und Akku. Jedes startet von den Standardwerten.</string>
     <string name="xr_help_preset_load">Platz laden\nSetzt die Werte eines gespeicherten Platzes. Die Ansicht (Bildschirm/Diorama) bleibt.</string>
     <string name="xr_help_preset_save">Auf Platz speichern\nSpeichert alle Werte aller Seiten auf diesen Platz. Bleibt nach Neustart erhalten.</string>
     <string name="xr_help_ab">A/B letzte Änderung\nSchaltet den zuletzt bewegten Wert zwischen Wert und Aus, zum Vergleichen.</string>
@@ -94,4 +94,10 @@
     <string name="xr_help_tune_mesh_ramp">Gitter-Übergang\nGleitet das Relief von Karte zu Karte über die Anzeigebilder statt zu springen. 50 = halbes Kartenintervall (+12 ms). Nur Diorama.</string>
     <string name="xr_help_tune_screen_ramp">Bildschirm-Übergang\nDas gleiche Gleiten für die Bildschirm-Ansicht. Standard aus; der Bildschirm verbirgt kleine Sprünge. Nur Bildschirm.</string>
     <string name="xr_help_tune_range_lock">Bereichs-Sperre\nHält den Tiefenbereich zwischen Szenenwechseln ruhig, damit das Relief nicht atmet. Üblich 40–60. Ein Szenenwechsel löst sie.</string>
+    <string name="xr_help_tune_projection">Projektion\nRelief: das Bild gerade nach hinten geschoben, jeder Teil so groß wie im Bild. Perspektive: jeder Punkt entlang seines Kamerastrahls, so behalten ferne Dinge ihre echte Größe gegenüber nahen und das Diorama wird eine kleine 3D-Welt (ein Pyramidenstumpf). Standard Perspektive.</string>
+    <string name="xr_help_tune_persp">Perspektive-Stärke\nWie weit vom Relief zur echten Perspektive, 0–100 %. 100 % = echte Proportionen (Relief dann grau). Braucht Projektion: Perspektive.</string>
+    <string name="xr_help_tune_fov">Blickwinkel\nDer waagrechte Winkel der Kamera, mit der das Bild aufgenommen wurde. Üblich 50–70° bei Filmen, 60–80° bei Spielen und Handys, ab 90° Weitwinkel. Kleiner = tiefere Welt, größer = flachere. Braucht Perspektive.</string>
+    <string name="xr_help_tune_persp_size">Größen-Ebene\nWelche Tiefe das platzierte Bild ausfüllt. Auto (Standard) = die Tiefe an der Bildebene: von einem Platz, an dem der Bildschirm den Blickwinkel füllt, sieht man das Bild wie aufgenommen; die Ferne ragt bis etwa 1,7-mal breiter als der Rahmen. Fern (0) = die ganze Welt passt in den Rahmen, Nahes klein (Welt in der Box). Nah (100) = das Nächste so groß wie das Bild.</string>
+    <string name="xr_help_tune_depth_ratio">Fern : Nah\nWie viel weiter der fernste Punkt ist als der nächste. Normalisiert, Fest und Max nehmen das als Tiefe der Szene; Gelernt nutzt eigene Meter und begrenzt sie hier nur weich (ein Himmel machte den Rest zum Punkt). Üblich 4–8.</string>
+    <string name="xr_help_tune_anchor">Anker\nWo die Box beginnt. Hinten: die Szene füllt die Box (wie bisher). Kamera: die Box-Vorderseite ist die Kamera bei 0 m, der echte leere Raum vor dem Nächsten bleibt frei. Mitte: die Hälfte davon. Braucht Bereichsmodus Gelernt (nur der kennt Meter).</string>
 </resources>

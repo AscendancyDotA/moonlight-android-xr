@@ -52,6 +52,12 @@ public final class Tune {
         KEYS[XrShared.TUNE_MESH_RAMP] = "vr_tune_mesh_ramp";
         KEYS[XrShared.TUNE_SCREEN_RAMP] = "vr_tune_screen_ramp";
         KEYS[XrShared.TUNE_RANGE_LOCK] = "vr_tune_range_lock";
+        KEYS[XrShared.TUNE_PROJECTION] = "vr_tune_projection";
+        KEYS[XrShared.TUNE_PERSP] = "vr_tune_persp";
+        KEYS[XrShared.TUNE_FOV] = "vr_tune_fov";
+        KEYS[XrShared.TUNE_PERSP_SIZE] = "vr_tune_persp_size";
+        KEYS[XrShared.TUNE_DEPTH_RATIO] = "vr_tune_depth_ratio";
+        KEYS[XrShared.TUNE_ANCHOR] = "vr_tune_anchor";
 
         LABELS[XrShared.TUNE_VIEW] = "View";
         LABELS[XrShared.TUNE_GRID] = "Grid";
@@ -94,13 +100,21 @@ public final class Tune {
         LABELS[XrShared.TUNE_MESH_RAMP] = "Mesh ramp";
         LABELS[XrShared.TUNE_SCREEN_RAMP] = "Screen ramp";
         LABELS[XrShared.TUNE_RANGE_LOCK] = "Range lock";
+        LABELS[XrShared.TUNE_PROJECTION] = "Projection";
+        LABELS[XrShared.TUNE_PERSP] = "Perspective";
+        LABELS[XrShared.TUNE_FOV] = "Field of view";
+        LABELS[XrShared.TUNE_PERSP_SIZE] = "Size plane";
+        LABELS[XrShared.TUNE_DEPTH_RATIO] = "Far : near";
+        LABELS[XrShared.TUNE_ANCHOR] = "Anchor";
     }
 
-    /** The two pages' names, page order. */
+    /** The pages' names, page order. */
     static final String[] PAGES = { "Diorama look", "Depth filters (both views)",
-                                    "Depth range (both views)", "Steady (no lag)", "Presets" };
+                                    "Depth range (both views)", "Steady (no lag)",
+                                    "World (perspective, anchor)", "Presets" };
     /** The page switch's cells. */
-    static final String[] PAGE_CELLS = { "Diorama", "Depth", "Range", "Steady", "Presets" };
+    static final String[] PAGE_CELLS = { "Diorama", "Depth", "Range", "Steady", "World",
+                                         "Presets" };
     /** The A/B button's word. */
     static final String AB = "A/B last change";
 
@@ -151,6 +165,14 @@ public final class Tune {
         { XrShared.TUNE_SCREEN_RAMP_MIN, XrShared.TUNE_SCREEN_RAMP_MAX,
           XrShared.TUNE_SCREEN_RAMP_DEF },
         { XrShared.TUNE_RANGE_LOCK_MIN, XrShared.TUNE_RANGE_LOCK_MAX, XrShared.TUNE_RANGE_LOCK_DEF },
+        { XrShared.TUNE_PROJECTION_MIN, XrShared.TUNE_PROJECTION_MAX,
+          XrShared.TUNE_PROJECTION_DEF },
+        { XrShared.TUNE_PERSP_MIN, XrShared.TUNE_PERSP_MAX, XrShared.TUNE_PERSP_DEF },
+        { XrShared.TUNE_FOV_MIN, XrShared.TUNE_FOV_MAX, XrShared.TUNE_FOV_DEF },
+        { XrShared.TUNE_PERSP_SIZE_MIN, XrShared.TUNE_PERSP_SIZE_MAX, XrShared.TUNE_PERSP_SIZE_DEF },
+        { XrShared.TUNE_DEPTH_RATIO_MIN, XrShared.TUNE_DEPTH_RATIO_MAX,
+          XrShared.TUNE_DEPTH_RATIO_DEF },
+        { XrShared.TUNE_ANCHOR_MIN, XrShared.TUNE_ANCHOR_MAX, XrShared.TUNE_ANCHOR_DEF },
     };
 
     private Tune() {
@@ -186,7 +208,8 @@ public final class Tune {
         return page == 0 ? XrShared.TUNE_PAGE0_ROWS
                 : page == 1 ? XrShared.TUNE_PAGE2_FIRST - XrShared.TUNE_PAGE0_ROWS
                 : page == 2 ? XrShared.TUNE_PAGE3_FIRST - XrShared.TUNE_PAGE2_FIRST
-                : page == 3 ? XrShared.TUNE_COUNT - XrShared.TUNE_PAGE3_FIRST : 0;
+                : page == 3 ? XrShared.TUNE_PAGE4_FIRST - XrShared.TUNE_PAGE3_FIRST
+                : page == 4 ? XrShared.TUNE_COUNT - XrShared.TUNE_PAGE4_FIRST : 0;
     }
 
     public static int idAt(int page, int row) {
@@ -194,7 +217,8 @@ public final class Tune {
             return -1;
         }
         return page == 0 ? row : page == 1 ? XrShared.TUNE_PAGE0_ROWS + row
-                : page == 2 ? XrShared.TUNE_PAGE2_FIRST + row : XrShared.TUNE_PAGE3_FIRST + row;
+                : page == 2 ? XrShared.TUNE_PAGE2_FIRST + row
+                : page == 3 ? XrShared.TUNE_PAGE3_FIRST + row : XrShared.TUNE_PAGE4_FIRST + row;
     }
 
     /**
@@ -290,6 +314,8 @@ public final class Tune {
     private static final String[] VIEWS = { "Screen", "Diorama" };
     static final String[] RANGE_MODES = { "Normalized", "Max", "Fixed scale", "Learned shift" };
     static final String[] METRIC_USES = { "Disparity", "Cap at range", "Real size" };
+    static final String[] PROJECTIONS = { "Relief", "Perspective" };
+    static final String[] ANCHORS = { "Back", "Camera", "Middle" };
 
     /** The value as the strip beside its track says it. */
     public static String format(int id, int units) {
@@ -345,6 +371,16 @@ public final class Tune {
                 return units <= 0 ? "Off" : "> " + units;
             case XrShared.TUNE_STEADY_SPEED:
                 return Integer.toString(units);
+            case XrShared.TUNE_PROJECTION:
+                return PROJECTIONS[clamp(id, units)];
+            case XrShared.TUNE_ANCHOR:
+                return ANCHORS[clamp(id, units)];
+            case XrShared.TUNE_FOV:
+                return units + "\u00b0";
+            case XrShared.TUNE_PERSP_SIZE:
+                return units < 0 ? "Auto" : units == 0 ? "Far" : units >= 100 ? "Near" : units + "%";
+            case XrShared.TUNE_DEPTH_RATIO:
+                return DepthRates.format(units / 10.0f) + " : 1";
             default:
                 return units <= 0 ? "Off" : units + "%";
         }

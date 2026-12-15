@@ -44,7 +44,8 @@ final class XrHelp {
         "bilateral", "edge_aa", "dilation", "holes", "merge", "range_mode", "fg_scale",
         "range_window", "fixed_gain", "fixed_tau", "relief_cap", "metric_scale", "cap_m", "knee",
         "real_cm", "flat", "steady", "steady_speed", "deadband", "motion_pass", "cut_hold",
-        "mesh_ramp", "screen_ramp", "range_lock"
+        "mesh_ramp", "screen_ramp", "range_lock", "projection", "persp", "fov", "persp_size",
+        "depth_ratio", "anchor"
     };
 
     private XrHelp() {

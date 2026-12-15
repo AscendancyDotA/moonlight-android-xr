@@ -563,14 +563,16 @@ final class XrPanels {
         Canvas canvas = new Canvas(bitmap);
         boolean inRoom = art >= COG_ART_ROOM && art <= COG_ART_ROOM_ABOUT
                 || art == COG_ART_ROOM_DIO_DEPTH || art == COG_ART_ROOM_DIO_RANGE
-                || art == COG_ART_ROOM_DIO_STEADY || art == COG_ART_ROOM_DIO_PRESETS;
+                || art == COG_ART_ROOM_DIO_STEADY || art == COG_ART_ROOM_DIO_WORLD
+                || art == COG_ART_ROOM_DIO_PRESETS;
         boolean aimLive = art == COG_TAB_SCREEN || art == COG_TAB_DISPLAY;
         int tab = art == COG_ART_ROOM_DISPLAY || art == COG_ART_DISPLAY_WORLD ? COG_TAB_DISPLAY
                 : art == COG_ART_ROOM_3D ? COG_TAB_3D
                 : art == COG_ART_ROOM_DIORAMA || art == COG_ART_DIO_DEPTH
                         || art == COG_ART_ROOM_DIO_DEPTH || art == COG_ART_DIO_RANGE
                         || art == COG_ART_ROOM_DIO_RANGE || art == COG_ART_DIO_STEADY
-                        || art == COG_ART_ROOM_DIO_STEADY || art == COG_ART_DIO_PRESETS
+                        || art == COG_ART_ROOM_DIO_STEADY || art == COG_ART_DIO_WORLD
+                        || art == COG_ART_ROOM_DIO_WORLD || art == COG_ART_DIO_PRESETS
                         || art == COG_ART_ROOM_DIO_PRESETS ? COG_TAB_DIORAMA
                 : art == COG_ART_ROOM_PICTURE ? COG_TAB_PICTURE
                 : art == COG_ART_ROOM_ABOUT ? COG_TAB_ABOUT
@@ -590,6 +592,7 @@ final class XrPanels {
             int page = art == COG_ART_DIO_DEPTH || art == COG_ART_ROOM_DIO_DEPTH ? 1
                     : art == COG_ART_DIO_RANGE || art == COG_ART_ROOM_DIO_RANGE ? 2
                     : art == COG_ART_DIO_STEADY || art == COG_ART_ROOM_DIO_STEADY ? 3
+                    : art == COG_ART_DIO_WORLD || art == COG_ART_ROOM_DIO_WORLD ? 4
                     : art == COG_ART_DIO_PRESETS || art == COG_ART_ROOM_DIO_PRESETS
                             ? TUNE_PAGE_PRESETS : 0;
             // Round 9: drawn through the Painter, as the desktop preview does

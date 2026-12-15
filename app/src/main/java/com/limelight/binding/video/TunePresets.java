@@ -48,6 +48,12 @@ public final class TunePresets {
                 t[XrShared.TUNE_MESH_RAMP] = 50;
                 t[XrShared.TUNE_CUT_HOLD] = 30;
                 t[XrShared.TUNE_RANGE_LOCK] = 50;
+                // Round 10: a small world in a box, the far plane the
+                // picture's size so nothing reaches past the frame
+                t[XrShared.TUNE_PROJECTION] = XrShared.DIORAMA_PROJ_PERSPECTIVE;
+                t[XrShared.TUNE_PERSP] = 100;
+                t[XrShared.TUNE_PERSP_SIZE] = 0;
+                t[XrShared.TUNE_ANCHOR] = XrShared.DIORAMA_ANCHOR_BACK;
                 break;
             case XrShared.TUNE_BUILTIN_DIO_LARGE:
                 // A room sized diorama: finer grid, deeper relief, sharper,
@@ -61,6 +67,13 @@ public final class TunePresets {
                 t[XrShared.TUNE_MESH_RAMP] = 75;
                 t[XrShared.TUNE_CUT_HOLD] = 40;
                 t[XrShared.TUNE_RANGE_LOCK] = 60;
+                // Round 10: a window into the scene: the nearest point on
+                // the screen at the picture's size (Size plane Auto follows
+                // the plane), the rest of the world behind it
+                t[XrShared.TUNE_PROJECTION] = XrShared.DIORAMA_PROJ_PERSPECTIVE;
+                t[XrShared.TUNE_PERSP] = 100;
+                t[XrShared.TUNE_PERSP_SIZE] = XrShared.TUNE_PERSP_SIZE_MIN;
+                t[XrShared.TUNE_PLANE] = 100;
                 break;
             case XrShared.TUNE_BUILTIN_SAVER:
                 // Less GPU and CPU per map: coarse grid, lower resolution,

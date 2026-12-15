@@ -21,11 +21,11 @@ static SteadyParams defaults(void) {
 static void testLanes(void) {
     // Every lane of the Steady page steps evenly to its ends, and its default
     // sits on a step
-    for (int id = TUNE_PAGE3_FIRST; id < TUNE_COUNT; id++) {
+    for (int id = TUNE_PAGE3_FIRST; id < TUNE_PAGE4_FIRST; id++) {
         CHECK(tuneSteps(id) * tuneStep(id) == tuneMax(id) - tuneMin(id));
         CHECK((tuneDefault(id) - tuneMin(id)) % tuneStep(id) == 0);
     }
-    CHECK(tunePageRows(3) == TUNE_COUNT - TUNE_PAGE3_FIRST);
+    CHECK(tunePageRows(3) == TUNE_PAGE4_FIRST - TUNE_PAGE3_FIRST);
     CHECK(tuneIdAt(3, 0) == TUNE_STEADY);
     CHECK(tuneIdAt(3, tunePageRows(3) - 1) == TUNE_RANGE_LOCK);
     CHECK(tuneIdAt(3, tunePageRows(3)) == -1);

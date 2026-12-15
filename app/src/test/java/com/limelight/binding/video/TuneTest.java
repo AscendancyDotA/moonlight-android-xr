@@ -21,7 +21,16 @@ public class TuneTest {
             assertNotNull(Tune.format(id, d[id]));
         }
         assertEquals(XrShared.TUNE_COUNT, Tune.pageRows(0) + Tune.pageRows(1) + Tune.pageRows(2)
-                + Tune.pageRows(3));
+                + Tune.pageRows(3) + Tune.pageRows(4));
+        // Round 10: the World page
+        assertEquals(XrShared.TUNE_PROJECTION, Tune.idAt(4, 0));
+        assertEquals(XrShared.TUNE_ANCHOR, Tune.idAt(4, Tune.pageRows(4) - 1));
+        assertEquals(-1, Tune.idAt(4, Tune.pageRows(4)));
+        assertTrue(Tune.pageRows(4) <= XrShared.TUNE_PAGE_ROWS);
+        assertEquals("Perspective", Tune.format(XrShared.TUNE_PROJECTION, 1));
+        assertEquals("Camera", Tune.format(XrShared.TUNE_ANCHOR, XrShared.DIORAMA_ANCHOR_CAMERA));
+        assertEquals("6 : 1", Tune.format(XrShared.TUNE_DEPTH_RATIO, 60));
+        assertEquals("Far", Tune.format(XrShared.TUNE_PERSP_SIZE, 0));
         assertEquals(0, Tune.pageRows(XrShared.TUNE_PAGE_PRESETS));
         assertEquals(XrShared.COG_DIO_PAGES, Tune.PAGES.length);
         assertEquals(XrShared.COG_DIO_PAGES, Tune.PAGE_CELLS.length);

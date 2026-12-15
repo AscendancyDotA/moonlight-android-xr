@@ -1556,6 +1556,16 @@ typedef struct {
         // for, and whether the next pass takes the plain test
         GLint holdUniform;
         GLint gridUniform;
+        // Round 10: the perspective (DioramaPersp) as the shaders take it,
+        // the one in force this frame, and the relief and cut passes' own
+        // uniforms for it
+        DioramaPersp persp;
+        GLint mobUniform;
+        GLint pvUniform;
+        GLint pfUniform;
+        GLint cutMobUniform;
+        GLint cutPvUniform;
+        GLint flatScaleUniform;
         GLuint cutProgram;
         GLint cutCellUniform;
         GLint cutGridUniform;

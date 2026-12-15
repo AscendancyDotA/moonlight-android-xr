@@ -1,6 +1,7 @@
 // The diorama's arithmetic: the grid that follows the depth map's aspect, its
 // triangles, the depth curve, the cut across depth steps, the placement in the
 // room and the time its mesh takes to build at every grid size
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -410,7 +411,8 @@ static void testTune(void) {
     CHECK(tuneUnitsAt(TUNE_CURVE, 0.5f) == 0);
     CHECK(tuneUnitsAt(TUNE_GRID, 1.0f) == 1024);
     // Pages
-    CHECK(tunePageRows(0) + tunePageRows(1) + tunePageRows(2) + tunePageRows(3) == TUNE_COUNT);
+    CHECK(tunePageRows(0) + tunePageRows(1) + tunePageRows(2) + tunePageRows(3)
+          + tunePageRows(4) == TUNE_COUNT);
     CHECK(tunePageRows(0) <= TUNE_PAGE_ROWS && tunePageRows(1) <= TUNE_PAGE_ROWS
           && tunePageRows(2) <= TUNE_PAGE_ROWS);
     CHECK(tuneIdAt(0, 0) == TUNE_VIEW && tuneIdAt(1, 0) == TUNE_TEMPORAL);
@@ -433,6 +435,251 @@ static void testTune(void) {
 
 // What the frame loop does on a grid change: the uv and the indices, once.
 // The per frame work is all on the GPU.
+// ---- Round 10: the perspective and the anchor ----
+
+static int near(float a, float b, float eps) {
+    return fabsf(a - b) <= eps;
+}
+
+static void testPerspZeroIsTheRelief(void) {
+    // Strength 0 and the back anchor: the mesh and its edges are round 9's
+    // bit for bit, whatever the range mode handed over
+    enum { W = 48, H = 27 };
+    float map[W * H];
+    srand(7);
+    for (int i = 0; i < W * H; i++) map[i] = (float)rand() / (float)RAND_MAX;
+    DioramaPersp p;
+    dioramaPerspDistances(RANGE_MODE_LEARNED, RANGE_SCALE_DISPARITY, 0, 1, 0.4f, 2, 0, 6.0f, &p);
+    dioramaPerspFinish(&p, DIORAMA_PROJ_RELIEF, 1.0f, 60.0f, 0.0f, DIORAMA_ANCHOR_BACK, 0.5f);
+    CHECK(p.strength == 0.0f && p.gap == 0.0f);
+    float gamma = dioramaGamma(0.3f);
+    for (int r = 0; r < 20; r += 3) {
+        for (int c = 0; c < 32; c += 5) {
+            float a[3], b[3], ea, eb;
+            dioramaVertex(map, W, H, 32, 20, c, r, gamma, 0.3f, 0.5f, a, &ea);
+            dioramaVertexPersp(map, W, H, 32, 20, c, r, gamma, 0.3f, 0.5f, &p, b, &eb);
+            CHECK(a[0] == b[0] && a[1] == b[1] && a[2] == b[2] && ea == eb);
+        }
+    }
+    CHECK(dioramaPerspBackZ(&p, 0.3f, 0.5f) == dioramaBackZ(0.3f, 0.5f));
+    CHECK(dioramaPerspFrontZ(&p, 0.3f, 0.5f) == dioramaZ(1.0f, 0.3f, 0.5f));
+    CHECK(dioramaPerspBackScale(&p) == 1.0f && dioramaPerspFrontScale(&p) == 1.0f);
+}
+
+static void testPerspDistances(void) {
+    DioramaPersp p;
+    // Normalized: the far plane exactly the ratio given, the nearest 1, a
+    // disparity between (no cap, no metres, so the anchor is the back's)
+    dioramaPerspDistances(RANGE_MODE_NORMALIZED, 0, 0, 1, 0, 0, 0, 4.0f, &p);
+    dioramaPerspFinish(&p, DIORAMA_PROJ_PERSPECTIVE, 1.0f, 60.0f, 0.0f, DIORAMA_ANCHOR_CAMERA, 0.5f);
+    CHECK(near(dioramaPerspR(&p, 0.0f), 4.0f, 1e-4f) && near(dioramaPerspR(&p, 1.0f), 1.0f, 1e-6f));
+    CHECK(near(p.farR, 4.0f, 1e-4f) && !p.metric && p.frontR == 1.0f && p.gap == 0.0f);
+    // 1/zr is linear in the map value: a disparity
+    float s = 1.0f / 3.0f;
+    CHECK(near(1.0f / dioramaPerspR(&p, 0.5f), (0.5f + s) / (1.0f + s), 1e-5f));
+    // Learned, disparity: zr = (1 + s) / (c + s) under the soft cap
+    dioramaPerspDistances(RANGE_MODE_LEARNED, RANGE_SCALE_DISPARITY, 0, 1, 0.8f, 2.0f, 0, 50.0f,
+                          &p);
+    CHECK(p.metric);
+    CHECK(near(dioramaPerspR(&p, 0.25f), 1.8f / 1.05f, 1e-5f));
+    // Learned, metres: linear from the capped far to the capped near
+    dioramaPerspDistances(RANGE_MODE_LEARNED, RANGE_SCALE_CAP, 0, 1, 0.8f, 2.0f, 10.0f, 50.0f, &p);
+    CHECK(near(dioramaPerspR(&p, 0.0f), 5.0f, 1e-5f) && near(dioramaPerspR(&p, 0.5f), 3.0f, 1e-5f));
+    // A sky at infinity: the cap holds the far plane under the ratio, every
+    // value still farther than a nearer one
+    dioramaPerspDistances(RANGE_MODE_LEARNED, RANGE_SCALE_DISPARITY, 0, 1, 0.0f, 3.0f, 0, 6.0f, &p);
+    dioramaPerspFinish(&p, DIORAMA_PROJ_PERSPECTIVE, 1.0f, 60.0f, 0.0f, DIORAMA_ANCHOR_BACK, 0.5f);
+    CHECK(p.farR > 5.5f && p.farR <= 6.0f);
+    float last = 1e9f;
+    for (int i = 0; i <= 100; i++) {
+        float z = dioramaPerspR(&p, i / 100.0f);
+        CHECK(z <= last && z >= 1.0f && isfinite(z));
+        last = z;
+    }
+    // The cap leaves a near scene (under half of it) alone
+    dioramaPerspDistances(RANGE_MODE_LEARNED, RANGE_SCALE_DISPARITY, 0, 1, 2.0f, 3.0f, 0, 6.0f, &p);
+    CHECK(near(dioramaPerspR(&p, 0.0f), 1.5f, 1e-5f));
+    // Max: iw3's shift free reading of the raw range
+    dioramaPerspDistances(RANGE_MODE_MAX, 0, 1.0f, 3.0f, 0, 0, 0, 50.0f, &p);
+    CHECK(near(dioramaPerspR(&p, 0.0f), 3.0f, 1e-4f) && !p.metric);
+}
+
+static void testUnprojection(void) {
+    // Every point of a column lies on its camera ray: from the camera, the
+    // apex, its sideways place over its distance is (u - 0.5) * 2 tan(fov/2)
+    DioramaPersp p;
+    dioramaPerspDistances(RANGE_MODE_NORMALIZED, 0, 0, 1, 0, 0, 0, 5.0f, &p);
+    for (int fi = 0; fi < 3; fi++) {
+        float fov = 40.0f + 30.0f * fi;
+        for (int si = 0; si < 3; si++) {
+            float plane = 0.5f * si;
+            dioramaPerspFinish(&p, DIORAMA_PROJ_PERSPECTIVE, 1.0f, fov, 0.5f * si,
+                               DIORAMA_ANCHOR_BACK, 0.5f);
+            float apexZ = (p.farR - plane * (p.farR - p.frontR)) / (p.tanW * p.refR);
+            for (int k = 0; k <= 4; k++) {
+                float c = k / 4.0f, out[3];
+                dioramaPerspPoint(&p, 0.9f, 0.3f, c, 0.3f, plane, out);
+                float dist = apexZ - out[2];
+                CHECK(dist > 0.0f);
+                float want = 2.0f * tanf(0.5f * fov * 3.14159265f / 180.0f);
+                CHECK(near(out[0] / dist, 0.4f * want, 1e-4f));
+                CHECK(near(out[1] / dist, -0.2f * want, 1e-4f));
+            }
+        }
+    }
+    // True proportions: the far plane fills the placed picture by default,
+    // the nearest point is 1 / ratio of it, and the scene is (R - 1) /
+    // (R tan) widths deep
+    dioramaPerspFinish(&p, DIORAMA_PROJ_PERSPECTIVE, 1.0f, 60.0f, 0.0f, DIORAMA_ANCHOR_BACK, 0.5f);
+    float a[3], b[3];
+    dioramaPerspPoint(&p, 1.0f, 1.0f, 0.0f, 0.3f, 0.5f, a);
+    dioramaPerspPoint(&p, 1.0f, 1.0f, 1.0f, 0.3f, 0.5f, b);
+    CHECK(near(a[0], 0.5f, 1e-6f) && near(b[0], 0.1f, 1e-6f));
+    CHECK(near(b[2] - a[2], 4.0f / (5.0f * p.tanW), 1e-5f));
+    CHECK(near(a[2], dioramaPerspBackZ(&p, 0.3f, 0.5f), 1e-6f));
+    CHECK(near(b[2], dioramaPerspFrontZ(&p, 0.3f, 0.5f), 1e-6f));
+    CHECK(near(dioramaPerspFrontScale(&p), 0.2f, 1e-6f) && dioramaPerspBackScale(&p) == 1.0f);
+    // Size plane at the nearest point: a window, the far plane R times wider
+    dioramaPerspFinish(&p, DIORAMA_PROJ_PERSPECTIVE, 1.0f, 60.0f, 1.0f, DIORAMA_ANCHOR_BACK, 0.5f);
+    CHECK(near(dioramaPerspFrontScale(&p), 1.0f, 1e-6f) && near(dioramaPerspBackScale(&p), 5.0f, 1e-5f));
+    // Auto: the depth on the screen plane fills the placed picture, so the
+    // camera sits 1 / (2 tan) widths in front of the screen plane whatever
+    // the plane and the scene, and the screen frames the picture exactly
+    for (int k = 0; k <= 4; k++) {
+        float plane = k / 4.0f;
+        dioramaPerspFinish(&p, DIORAMA_PROJ_PERSPECTIVE, 1.0f, 60.0f, -1.0f, DIORAMA_ANCHOR_BACK,
+                           plane);
+        float zp = p.farR - plane * (p.farR - p.frontR);
+        CHECK(near(p.refR, zp, 1e-5f));
+        float apexZ = zp / (p.tanW * p.refR);
+        CHECK(near(apexZ, 1.0f / p.tanW, 1e-5f));
+        // The point on the screen plane at the picture's corner is the
+        // placed picture's corner
+        float cz = (p.mob[0] - zp * p.mob[2]) / (zp * p.mob[3] - p.mob[1]);
+        float o[3];
+        dioramaPerspPoint(&p, 1.0f, 0.0f, cz, 0.3f, plane, o);
+        CHECK(near(o[0], 0.5f, 1e-4f) && near(o[1], -0.5f, 1e-4f) && near(o[2], 0.0f, 1e-5f));
+    }
+    // Half way: the mix of the two places
+    dioramaPerspFinish(&p, DIORAMA_PROJ_PERSPECTIVE, 0.5f, 60.0f, 0.0f, DIORAMA_ANCHOR_BACK, 0.5f);
+    float h[3];
+    dioramaPerspPoint(&p, 1.0f, 1.0f, 1.0f, 0.3f, 0.5f, h);
+    CHECK(near(h[0], 0.5f * (0.5f + 0.1f), 1e-6f));
+    CHECK(near(h[2], 0.5f * (dioramaZ(1.0f, 0.3f, 0.5f) + b[2]), 1e-6f));
+}
+
+static void testAnchor(void) {
+    DioramaPersp p;
+    // Learned metres, a room 2 m to 5 m: the anchor moves the scene, never
+    // its depth, and the camera's place is the box's front
+    dioramaPerspDistances(RANGE_MODE_LEARNED, RANGE_SCALE_CAP, 0, 1, 0, 2.0f, 5.0f, 50.0f, &p);
+    float depth[3];
+    for (int a = 0; a < 3; a++) {
+        dioramaPerspFinish(&p, DIORAMA_PROJ_PERSPECTIVE, 1.0f, 60.0f, 0.0f, a, 0.5f);
+        depth[a] = dioramaPerspFrontZ(&p, 0.3f, 0.5f) - dioramaPerspBackZ(&p, 0.3f, 0.5f);
+    }
+    CHECK(near(depth[0], depth[1], 1e-6f) && near(depth[0], depth[2], 1e-6f));
+    CHECK(near(depth[0], 1.5f / (2.5f * p.tanW), 1e-5f));
+    // Back: the screen plane in the middle of the scene; camera: in the
+    // middle of camera .. far, so the scene stands farther back
+    dioramaPerspFinish(&p, DIORAMA_PROJ_PERSPECTIVE, 1.0f, 60.0f, 0.0f, DIORAMA_ANCHOR_BACK, 0.5f);
+    CHECK(near(dioramaPerspFrontZ(&p, 0.3f, 0.5f), -dioramaPerspBackZ(&p, 0.3f, 0.5f), 1e-6f));
+    dioramaPerspFinish(&p, DIORAMA_PROJ_PERSPECTIVE, 1.0f, 60.0f, 0.0f, DIORAMA_ANCHOR_CAMERA, 0.5f);
+    CHECK(p.frontR == 0.0f && near(p.gap, 2.0f / 3.0f, 1e-5f));
+    float k = 1.0f / (p.tanW * p.refR);
+    // Plane 1 puts the camera itself on the screen plane: the nearest point
+    // its real 2 m (1 zr) behind it, the far one 2.5 zr
+    CHECK(near(dioramaPerspFrontZ(&p, 0.3f, 1.0f), -1.0f * k, 1e-6f));
+    CHECK(near(dioramaPerspBackZ(&p, 0.3f, 1.0f), -2.5f * k, 1e-6f));
+    dioramaPerspFinish(&p, DIORAMA_PROJ_PERSPECTIVE, 1.0f, 60.0f, 0.0f, DIORAMA_ANCHOR_MIDDLE, 0.5f);
+    CHECK(p.frontR == 0.5f && near(p.gap, 1.0f / 3.0f, 1e-5f));
+    // The relief keeps the same room in front in its own depths
+    dioramaPerspFinish(&p, DIORAMA_PROJ_RELIEF, 1.0f, 60.0f, 0.0f, DIORAMA_ANCHOR_CAMERA, 0.5f);
+    float out[3];
+    dioramaPerspPoint(&p, 0.5f, 0.5f, 1.0f, 0.3f, 1.0f, out);
+    CHECK(near(out[2], -0.3f * (2.0f / 3.0f), 1e-6f));
+    // Without metres the anchor stays at the back
+    dioramaPerspDistances(RANGE_MODE_FIXED, 0, 0, 1, 0, 0, 0, 6.0f, &p);
+    dioramaPerspFinish(&p, DIORAMA_PROJ_PERSPECTIVE, 1.0f, 60.0f, 0.0f, DIORAMA_ANCHOR_CAMERA, 0.5f);
+    CHECK(p.frontR == 1.0f && p.gap == 0.0f);
+    // A flat scene cannot open an endless room
+    dioramaPerspDistances(RANGE_MODE_LEARNED, RANGE_SCALE_CAP, 0, 1, 0, 2.0f, 2.0f, 50.0f, &p);
+    dioramaPerspFinish(&p, DIORAMA_PROJ_RELIEF, 1.0f, 60.0f, 0.0f, DIORAMA_ANCHOR_CAMERA, 0.5f);
+    CHECK(p.gap == DIORAMA_GAP_MAX);
+}
+
+static void testPerspCut(void) {
+    DioramaPersp p;
+    // Metres 1 m .. 11 m: the edge is the log of the ratio of distances, so
+    // a 20 % step cuts the same near and far
+    dioramaPerspDistances(RANGE_MODE_LEARNED, RANGE_SCALE_CAP, 0, 1, 0, 1.0f, 11.0f, 50.0f, &p);
+    dioramaPerspFinish(&p, DIORAMA_PROJ_PERSPECTIVE, 1.0f, 60.0f, 0.0f, DIORAMA_ANCHOR_BACK, 0.5f);
+    // zr = 11 - 10 c: c for zr 1.0 / 1.2 and 5.0 / 6.0
+    float eNear = dioramaPerspEdge(&p, 1.0f, 0.98f, 1.0f, 1.0f, 1.0f);
+    float eFar = dioramaPerspEdge(&p, 0.6f, 0.5f, 0.6f, 0.6f, 0.6f);
+    CHECK(near(eNear, logf(1.2f) / DIORAMA_PERSP_CUT_SCALE, 1e-5f));
+    CHECK(near(eFar, logf(1.2f) / DIORAMA_PERSP_CUT_SCALE, 1e-5f));
+    // While the relief's step in curved depth is five times as large far
+    CHECK(near(dioramaEdge(0.6f, 0.5f, 0.6f, 0.6f, 0.6f), 5.0f * dioramaEdge(1.0f, 0.98f, 1, 1, 1),
+               1e-5f));
+    // The default cut (6 %) takes a 15 % step out and leaves a 10 % one
+    float cut = (float)TUNE_CUT_DEF / 1000.0f;
+    float c15 = (11.0f - 5.0f * 1.15f) / 10.0f;
+    float c10 = (11.0f - 5.0f * 1.10f) / 10.0f;
+    CHECK(dioramaCutAway(dioramaPerspEdge(&p, 0.6f, c15, 0.6f, 0.6f, 0.6f), cut));
+    CHECK(!dioramaCutAway(dioramaPerspEdge(&p, 0.6f, c10, 0.6f, 0.6f, 0.6f), cut));
+    // Half the strength: half of each
+    dioramaPerspFinish(&p, DIORAMA_PROJ_PERSPECTIVE, 0.5f, 60.0f, 0.0f, DIORAMA_ANCHOR_BACK, 0.5f);
+    float e = dioramaPerspEdge(&p, 0.6f, 0.5f, 0.6f, 0.6f, 0.6f);
+    CHECK(near(e, 0.5f * 0.1f + 0.5f * logf(1.2f) / DIORAMA_PERSP_CUT_SCALE, 1e-5f));
+}
+
+static void testWorldLanes(void) {
+    int t[TUNE_COUNT];
+    for (int id = 0; id < TUNE_COUNT; id++) t[id] = tuneDefault(id);
+    DioramaSettings s;
+    memset(&s, 0, sizeof(s));
+    dioramaSettingsFromTune(t, &s);
+    CHECK(s.projection == TUNE_PROJECTION_DEF && near(s.persp, TUNE_PERSP_DEF / 100.0f, 1e-6f));
+    CHECK(s.fov == (float)TUNE_FOV_DEF && near(s.ratio, TUNE_DEPTH_RATIO_DEF / 10.0f, 1e-6f));
+    CHECK(s.anchor == TUNE_ANCHOR_DEF && s.size < 0.0f);
+    s.fov = NAN;
+    s.ratio = -1.0f;
+    s.anchor = 9;
+    s.projection = 7;
+    s.persp = 3.0f;
+    dioramaSettingsClamp(&s);
+    CHECK(s.fov == (float)TUNE_FOV_DEF && near(s.ratio, TUNE_DEPTH_RATIO_DEF / 10.0f, 1e-6f));
+    CHECK(s.anchor == DIORAMA_ANCHOR_BACK && s.projection == DIORAMA_PROJ_RELIEF && s.persp == 1.0f);
+    // Greying: the World page only in the diorama; the anchor only with the
+    // learned range; the relief's depth not at full perspective
+    t[TUNE_VIEW] = 1;
+    CHECK(tuneLive(TUNE_PROJECTION, t, 1) && !tuneLive(TUNE_PROJECTION, t, 0));
+    CHECK(tuneLive(TUNE_ANCHOR, t, 1));
+    CHECK(!tuneLive(TUNE_RELIEF, t, 1) && tuneLiveNeeds(TUNE_RELIEF, t, 1) == TUNE_PERSP);
+    t[TUNE_PERSP] = 50;
+    CHECK(tuneLive(TUNE_RELIEF, t, 1));
+    t[TUNE_RANGE_MODE] = RANGE_MODE_NORMALIZED;
+    CHECK(!tuneLive(TUNE_ANCHOR, t, 1) && tuneLiveNeeds(TUNE_ANCHOR, t, 1) == TUNE_RANGE_MODE);
+    t[TUNE_PROJECTION] = DIORAMA_PROJ_RELIEF;
+    CHECK(!tuneLive(TUNE_FOV, t, 1) && tuneLiveNeeds(TUNE_FOV, t, 1) == TUNE_PROJECTION);
+    CHECK(!tuneLive(TUNE_DEPTH_RATIO, t, 1) && tuneLive(TUNE_RELIEF, t, 1));
+    t[TUNE_RANGE_MODE] = RANGE_MODE_LEARNED;
+    t[TUNE_ANCHOR] = DIORAMA_ANCHOR_CAMERA;
+    CHECK(tuneLive(TUNE_DEPTH_RATIO, t, 1));
+    // Their lanes: whole steps, the page in order
+    CHECK(tuneIdAt(4, 0) == TUNE_PROJECTION && tuneIdAt(4, tunePageRows(4) - 1) == TUNE_ANCHOR);
+    CHECK(tuneIdAt(4, tunePageRows(4)) == -1 && tunePageRows(4) <= TUNE_PAGE_ROWS);
+    CHECK(tuneOff(TUNE_PROJECTION) == DIORAMA_PROJ_RELIEF && tuneOff(TUNE_ANCHOR) == 0);
+    // The box: a frustum, its front the given scale of its back
+    float lines[72];
+    dioramaFrustumLines(-0.4f, 1.0f, 0.3f, 0.2f, lines);
+    for (int i = 0; i < 24; i++) {
+        float z = lines[i * 3 + 2], x = fabsf(lines[i * 3]);
+        CHECK((z == -0.4f && x == 0.5f) || (z == 0.3f && near(x, 0.1f, 1e-7f)));
+    }
+}
+
 static void testGridBuildTime(void) {
     static const int SIZES[] = { 128, 192, 256, 384, 512, 1024 };
     for (size_t i = 0; i < sizeof(SIZES) / sizeof(SIZES[0]); i++) {
@@ -466,6 +713,12 @@ int main(void) {
     testFlatAtReliefZero();
     testTightFov();
     testTune();
+    testPerspZeroIsTheRelief();
+    testPerspDistances();
+    testUnprojection();
+    testAnchor();
+    testPerspCut();
+    testWorldLanes();
     testGridBuildTime();
     return checksDone("xr_diorama");
 }

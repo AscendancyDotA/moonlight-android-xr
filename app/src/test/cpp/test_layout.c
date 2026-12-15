@@ -571,14 +571,16 @@ static void testTheRowsFit(void) {
     CHECK(COG_ART_DIO_DEPTH == COG_ART_DISPLAY_WORLD + 1);
     CHECK(COG_ART_DIO_RANGE == COG_ART_ROOM_DIO_DEPTH + 1);
     CHECK(COG_ART_DIO_STEADY == COG_ART_ROOM_DIO_RANGE + 1);
-    CHECK(COG_ART_DIO_PRESETS == COG_ART_ROOM_DIO_STEADY + 1);
+    CHECK(COG_ART_DIO_WORLD == COG_ART_ROOM_DIO_STEADY + 1);
+    CHECK(COG_ART_DIO_PRESETS == COG_ART_ROOM_DIO_WORLD + 1);
     CHECK(COG_ART_COUNT == COG_ART_ROOM_DIO_PRESETS + 1);
     // The Diorama tab: thirteen rows clear of the tab bar and the A/B button,
     // its thumbs and cells inside a row, every value's steps whole
     for (int face = COG_TAB_DIORAMA; face != -1;
          face = face == COG_TAB_DIORAMA ? COG_FACE_DIO_DEPTH
                 : face == COG_FACE_DIO_DEPTH ? COG_FACE_DIO_RANGE
-                : face == COG_FACE_DIO_RANGE ? COG_FACE_DIO_STEADY : -1) {
+                : face == COG_FACE_DIO_RANGE ? COG_FACE_DIO_STEADY
+                : face == COG_FACE_DIO_STEADY ? COG_FACE_DIO_WORLD : -1) {
         CHECK(cogFaceIsDio(face));
         CHECK(cogRowV(face, 0) - cogRowHalf(face) >= COG_TAB_BAR_B);
         CHECK(cogRowV(face, COG_DIO_ROW_COUNT - 1) + cogRowHalf(face) < COG_RESET_T);
@@ -598,6 +600,9 @@ static void testTheRowsFit(void) {
     CHECK(cogDioTune(COG_FACE_DIO_DEPTH, 1) == TUNE_TEMPORAL);
     CHECK(!cogFaceIsDio(COG_TAB_PICTURE) && cogDioPage(COG_FACE_DIO_DEPTH) == 1);
     CHECK(cogDioPage(COG_FACE_DIO_RANGE) == 2 && cogDioTune(COG_FACE_DIO_RANGE, 1) == TUNE_RANGE_MODE);
+    // Round 10: the World page between Steady and Presets
+    CHECK(cogDioPage(COG_FACE_DIO_WORLD) == 4 && cogDioTune(COG_FACE_DIO_WORLD, 1) == TUNE_PROJECTION);
+    CHECK(cogDioPage(COG_FACE_DIO_PRESETS) == TUNE_PAGE_PRESETS && cogFaceIsDio(COG_FACE_DIO_PRESETS));
     // The strip beside the tracks reaches every Picture and Room row, and
     // head aim's two on the Screen tab
     float stripB = COG_READOUT_T + (float)COG_READOUT_TEX_H / (float)COG_TEX_H;

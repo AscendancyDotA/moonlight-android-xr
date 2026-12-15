@@ -14,6 +14,12 @@ no depth at all. render_diorama.c builds the app's own mesh (xr_diorama.c)
 from it and rasterises it in software. Writes diorama_<name>_<view>.png and a
 sheet of the three, diorama_<name>.png.
 
+Round 10: --range M,K runs the app's depth range mode M (RANGE_MODE_, 3 the
+learned shift) with metric use K on the raw map, as the stage thread does,
+and scales the relief by its share; --persp P,S,F,R,A sets the World page:
+projection (0 relief, 1 perspective), strength 0..1, field of view in
+degrees, far to near ratio and anchor (0 back, 1 camera, 2 middle).
+
 --blur instead draws one eye's view as the headset's display shows it, the
 flat screen's quad layer, round 6's diorama and round 7's, and writes crops
 of each side by side, blur_<name>.png, plus the three whole views.
@@ -36,8 +42,9 @@ STUBS = os.path.join(REPO, 'app', 'src', 'test', 'cpp', 'stubs')
 
 def build(exe):
     sources = [os.path.join(HERE, 'render_diorama.c'), os.path.join(SRC, 'xr_diorama.c'),
-               os.path.join(SRC, 'xr_depthmap.c')]
-    headers = [os.path.join(SRC, n) for n in ('xr_diorama.h', 'xr_depthmap.h', 'xr_shared.h')]
+               os.path.join(SRC, 'xr_depthmap.c'), os.path.join(SRC, 'xr_depthrange.c')]
+    headers = [os.path.join(SRC, n) for n in ('xr_diorama.h', 'xr_depthmap.h', 'xr_shared.h',
+                                              'xr_depthrange.h', 'xr_rangenet.h')]
     if os.path.exists(exe) and all(os.path.getmtime(exe) > os.path.getmtime(s)
                                    for s in sources + headers):
         return
@@ -76,6 +83,8 @@ def main():
     # and the third view looks along the object from the side
     ap.add_argument('--prenorm', action='store_true')
     ap.add_argument('--side', action='store_true')
+    ap.add_argument('--range', default=None)
+    ap.add_argument('--persp', default=None)
     a = ap.parse_args()
     name = a.name or os.path.splitext(os.path.basename(a.picture))[0]
     os.makedirs(a.out, exist_ok=True)
@@ -117,6 +126,10 @@ def main():
         env['DIORAMA_PRENORM'] = '1'
     if a.side:
         env['DIORAMA_SIDE'] = '1'
+    if a.range:
+        env['DIORAMA_RANGE'] = a.range
+    if a.persp:
+        env['DIORAMA_PERSP'] = a.persp
     out = subprocess.run(args, capture_output=True, text=True, env=env)
     sys.stdout.write(out.stdout)
     if out.returncode != 0:

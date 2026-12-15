@@ -192,6 +192,23 @@ public final class PanelPreview {
                 "png", new File(out, "page_range_fixed.png"));
         ImageIO.write(panel(XrShared.TUNE_PAGE_PRESETS, t, 0, "Presets page"), "png",
                 new File(out, "page_presets.png"));
+        if (args.length > 6) {
+            // Round 10: the World page
+            ImageIO.write(panel(4, t, Integer.parseInt(args[5]), "World page, defaults, Diorama view"),
+                    "png", new File(out, "page_world.png"));
+            int[] rel = t.clone();
+            rel[XrShared.TUNE_RANGE_MODE] = XrShared.RANGE_MODE_NORMALIZED;
+            rel[XrShared.TUNE_PROJECTION] = XrShared.DIORAMA_PROJ_RELIEF;
+            ImageIO.write(panel(4, rel, Integer.parseInt(args[6]),
+                    "World page, Relief + Normalized: perspective rows and anchor greyed"), "png",
+                    new File(out, "page_world_greyed.png"));
+            ImageIO.write(help(helpText(new File(res, "values-de").getPath(), "xr_help_tune_anchor")),
+                    "png", new File(out, "help_anchor_de.png"));
+            ImageIO.write(help(helpText(new File(res, "values-de").getPath(), "xr_help_tune_persp_size")),
+                    "png", new File(out, "help_persp_size_de.png"));
+            ImageIO.write(help(helpText(new File(res, "values").getPath(), "xr_help_tune_projection")),
+                    "png", new File(out, "help_projection_en.png"));
+        }
         ImageIO.write(help(helpText(new File(res, "values-de").getPath(), "xr_help_tune_steady")),
                 "png", new File(out, "help_steady_de.png"));
         ImageIO.write(help(helpText(new File(res, "values").getPath(), "xr_help_tune_cut_hold")),

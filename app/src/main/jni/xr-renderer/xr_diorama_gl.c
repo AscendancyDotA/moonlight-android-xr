@@ -91,6 +91,33 @@ static void growDioramaTarget(XrCtx* ctx) {
           ctx->dio.set.density * 100.0f);
 }
 
+// Round 10: the perspective's ratio of distances and its strength, cap and
+// the relief's room in front, as DIORAMA_PERSP_GLSL takes them
+static void setPerspUniforms(const DioramaPersp* p, GLint mob, GLint pv) {
+    glUniform4f(mob, p->mob[0], p->mob[1], p->mob[2], p->mob[3]);
+    glUniform4f(pv, p->strength, p->capR, p->gap, 0.0f);
+}
+
+// The perspective in force for this frame: the distances the last map's
+// range mode stands for (Normalized's when there is none yet), and the World
+// page's values
+static void dioramaPerspNow(XrCtx* ctx, DioramaPersp* p) {
+    const DioramaSettings* s = &ctx->dio.set;
+    if (ctx->rangeOutValid) {
+        RangeParams rp;
+        rangeParamsFromTune(ctx->tune, (float)ctx->rangeTauMs / 1000.0f, &rp);
+        RangeOut o = ctx->rangeOut;
+        float capNear = rangeSoftCap(o.nearM, rp.capM, rp.knee);
+        dioramaPerspDistances(o.mode, o.scaleKind, o.lo, o.hi, o.shift, capNear, o.capFarM,
+                              s->ratio, p);
+    }
+    else {
+        dioramaPerspDistances(RANGE_MODE_NORMALIZED, RANGE_SCALE_DISPARITY, 0.0f, 1.0f, 0.0f,
+                              0.0f, 0.0f, s->ratio, p);
+    }
+    dioramaPerspFinish(p, s->projection, s->persp, s->fov, s->size, s->anchor, s->plane);
+}
+
 // Round 9's cut hold: the flag of every grid vertex worked out again with
 // hysteresis against the one the last frame left, into the other of two
 // textures a texel a vertex. The depth map in force is on unit 1. Returns
@@ -139,6 +166,7 @@ static int runCutHold(XrCtx* ctx, const DioramaSettings* s, float gamma, float h
     glUniform1f(ctx->dio.cutCutUniform, s->cut);
     glUniform1f(ctx->dio.cutHoldUniform, hold);
     glUniform1f(ctx->dio.cutSeedUniform, ctx->dio.cutSeed ? 1.0f : 0.0f);
+    setPerspUniforms(&ctx->dio.persp, ctx->dio.cutMobUniform, ctx->dio.cutPvUniform);
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 16, VERTEX_DATA);
     glEnableVertexAttribArray(0);
     glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 16, VERTEX_DATA + 2);
@@ -218,6 +246,9 @@ static int initDioramaPass(XrCtx* ctx) {
     ctx->dio.gradeUniform = glGetUniformLocation(program, "u_grade");
     ctx->dio.holdUniform = glGetUniformLocation(program, "u_hold");
     ctx->dio.gridUniform = glGetUniformLocation(program, "u_grid");
+    ctx->dio.mobUniform = glGetUniformLocation(program, "u_mob");
+    ctx->dio.pvUniform = glGetUniformLocation(program, "u_pv");
+    ctx->dio.pfUniform = glGetUniformLocation(program, "u_pf");
     glUseProgram(program);
     glUniform1i(glGetUniformLocation(program, "u_texture"), 0);
     glUniform1i(glGetUniformLocation(program, "u_depth"), 1);
@@ -233,6 +264,8 @@ static int initDioramaPass(XrCtx* ctx) {
         ctx->dio.cutCutUniform = glGetUniformLocation(cut, "u_cut");
         ctx->dio.cutHoldUniform = glGetUniformLocation(cut, "u_hold");
         ctx->dio.cutSeedUniform = glGetUniformLocation(cut, "u_seed");
+        ctx->dio.cutMobUniform = glGetUniformLocation(cut, "u_mob");
+        ctx->dio.cutPvUniform = glGetUniformLocation(cut, "u_pv");
         glUseProgram(cut);
         glUniform1i(glGetUniformLocation(cut, "u_depth"), 1);
         glUniform1i(glGetUniformLocation(cut, "u_prev"), 3);
@@ -249,8 +282,10 @@ static int initDioramaPass(XrCtx* ctx) {
     ctx->dio.flatGradeOnUniform = glGetUniformLocation(flat, "u_gradeOn");
     ctx->dio.flatGradeUniform = glGetUniformLocation(flat, "u_grade");
     ctx->dio.flatColourUniform = glGetUniformLocation(flat, "u_colour");
+    ctx->dio.flatScaleUniform = glGetUniformLocation(flat, "u_scale");
     glUseProgram(flat);
     glUniform1i(glGetUniformLocation(flat, "u_texture"), 0);
+    glUniform1f(ctx->dio.flatScaleUniform, 1.0f);
 
     int eyeW;
     int eyeH;
@@ -363,6 +398,11 @@ static void collectDioramaTimer(XrCtx* ctx) {
     }
 }
 
+static const char* anchorName(int anchor) {
+    return anchor == DIORAMA_ANCHOR_CAMERA ? "camera" : anchor == DIORAMA_ANCHOR_MIDDLE ? "middle"
+            : "back";
+}
+
 static const char* backName(int back) {
     return back == DIORAMA_BACK_BLUR ? "blurred" : back == DIORAMA_BACK_DARK ? "dark" : "off";
 }
@@ -378,6 +418,10 @@ static void sayActive(XrCtx* ctx, int active) {
               "cut %.3f, curve %.2f, backdrop %s, box %.0f%%, sharpen %.0f%%, resolution %.0f%%",
               s->gridLong, s->relief, s->plane * 100.0f, s->cut, s->curve, backName(s->back),
               s->box * 100.0f, s->sharpen * 100.0f, s->density * 100.0f);
+        LOGEV("diorama world: %s, perspective %.0f%%, field of view %.0f deg, size plane %.0f%%, "
+              "far to near %.1f, anchor %s",
+              s->projection == DIORAMA_PROJ_PERSPECTIVE ? "perspective" : "relief",
+              s->persp * 100.0f, s->fov, s->size * 100.0f, s->ratio, anchorName(s->anchor));
     }
     else {
         LOGEV("diorama not shown (%s), the screen instead",
@@ -428,18 +472,32 @@ void renderDiorama(XrCtx* ctx, const float* texMatrix, XrSpace space, XrPosef po
     scaled.relief *= depthReliefShare(ctx, ctx->dio.set.relief * width);
     ctx->dio.reliefNow = scaled.relief;
     const DioramaSettings* s = &scaled;
+    // Round 10: the perspective and anchor this frame
+    DioramaPersp* persp = &ctx->dio.persp;
+    dioramaPerspNow(ctx, persp);
+    float backScale = dioramaPerspBackScale(persp);
     float model[16];
     dioramaModelMatrix(pose, width, height, model);
     // The part of each eye's view the object takes, and the pixels for it
-    float zBack = dioramaBackZ(s->relief, s->plane) - DIORAMA_BACK_GAP;
-    float zFront = dioramaZ(1.0f, s->relief, s->plane);
+    float zBack = dioramaPerspBackZ(persp, s->relief, s->plane) - DIORAMA_BACK_GAP;
+    float zFront = dioramaPerspFrontZ(persp, s->relief, s->plane);
+    // The tight view round the box: a far plane wider than the placed
+    // picture (the size plane nearer than the far one) widens it
+    float modelWide[16];
+    memcpy(modelWide, model, sizeof(modelWide));
+    if (backScale > 1.0f) {
+        for (int k = 0; k < 3; k++) {
+            modelWide[k] *= backScale;
+            modelWide[4 + k] *= backScale;
+        }
+    }
     int legacyW, legacyH;
     worldEyeSize(ctx, &legacyW, &legacyH);
     for (int eye = 0; eye < ROOM_EYES; eye++) {
         XrFovf view = ctx->dio.views[eye].fov;
         XrFovf fov = view;
         int tight = s->density > 0.0f
-                && dioramaTightFov(model, ctx->dio.views[eye].pose, view, zBack, zFront,
+                && dioramaTightFov(modelWide, ctx->dio.views[eye].pose, view, zBack, zFront,
                                    DIORAMA_FOV_MARGIN, &fov);
         int rw, rh;
         if (tight) {
@@ -506,13 +564,17 @@ void renderDiorama(XrCtx* ctx, const float* texMatrix, XrSpace space, XrPosef po
         glBindFramebuffer(GL_FRAMEBUFFER, ctx->dio.fbo);
         glEnable(GL_DEPTH_TEST);
     }
+    // Round 10: the box is the scene's own frustum, the far plane to the
+    // nearest point (a cuboid for the relief), the anchor's room left open
     float lines[72];
-    dioramaBoxLines(s->relief, s->plane, lines);
+    dioramaFrustumLines(dioramaPerspBackZ(persp, s->relief, s->plane), backScale, zFront,
+                        dioramaPerspFrontScale(persp), lines);
     // The backdrop on the far plane, which moves back with the farthest depth
-    // as the screen plane moves forward through the relief
+    // as the screen plane moves forward through the relief, as large as it
+    const float hb = 0.5f * backScale;
     const float BACK[12] = {
-        -0.5f, -0.5f, zBack, 0.5f, -0.5f, zBack,
-        -0.5f, 0.5f, zBack, 0.5f, 0.5f, zBack
+        -hb, -hb, zBack, hb, -hb, zBack,
+        -hb, hb, zBack, hb, hb, zBack
     };
     float texelX = ctx->videoWidth > 0 ? 1.0f / (float)ctx->videoWidth : 0.0f;
     float texelY = ctx->videoHeight > 0 ? 1.0f / (float)ctx->videoHeight : 0.0f;
@@ -541,6 +603,9 @@ void renderDiorama(XrCtx* ctx, const float* texMatrix, XrSpace space, XrPosef po
         glUniform2f(ctx->dio.texelUniform, texelX, texelY);
         glUniform1f(ctx->dio.holdUniform, held ? 1.0f : 0.0f);
         glUniform2f(ctx->dio.gridUniform, (float)ctx->dio.cols, (float)ctx->dio.rows);
+        setPerspUniforms(persp, ctx->dio.mobUniform, ctx->dio.pvUniform);
+        glUniform4f(ctx->dio.pfUniform, persp->refR, 1.0f / (persp->tanW * persp->refR),
+                    persp->farR - s->plane * (persp->farR - persp->frontR), 0.0f);
         setGradeUniforms(ctx, ctx->dio.gradeOnUniform, ctx->dio.gradeUniform, ctx->gradeOn);
         glBindBuffer(GL_ARRAY_BUFFER, ctx->dio.uvBuffer);
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ctx->dio.indexBuffer);
@@ -562,8 +627,10 @@ void renderDiorama(XrCtx* ctx, const float* texMatrix, XrSpace space, XrPosef po
                              ctx->gradeOn);
             if (s->back != DIORAMA_BACK_OFF) {
                 glUniform1i(ctx->dio.flatModeUniform, s->back);
+                glUniform1f(ctx->dio.flatScaleUniform, backScale);
                 glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 0, BACK);
                 glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+                glUniform1f(ctx->dio.flatScaleUniform, 1.0f);
             }
             if (s->box > 0.0f) {
                 // Premultiplied over what is drawn, the layer's own blend
@@ -658,7 +725,7 @@ Java_com_limelight_binding_video_XrRenderer_nativeGetDioramaLine(JNIEnv* env, jo
         ctx->dio.gpuTotalNs = 0;
         ctx->dio.gpuSamples = 0;
     }
-    char line[320];
+    char line[520];
     const DioramaSettings* s = &ctx->dio.set;
     if (!ctx->dio.active) {
         snprintf(line, sizeof(line), "Diorama: not shown (%s)",
@@ -666,15 +733,31 @@ Java_com_limelight_binding_video_XrRenderer_nativeGetDioramaLine(JNIEnv* env, jo
                  : !ctx->stereoLive ? "3D off" : "waiting for depth");
     }
     else {
+        // Round 10: the World page in force: what the perspective made of
+        // the scene (far over near, the nearest point's size against the
+        // placed picture) and whether the anchor had metres to act on
+        const DioramaPersp* p = &ctx->dio.persp;
+        char world[200];
+        if (p->strength > 0.0f) {
+            snprintf(world, sizeof(world),
+                     "World: perspective %.0f%%, fov %.0f, far/near %.2f, near size %.0f%%, far "
+                     "size %.0f%%, anchor %s%s", p->strength * 100.0f, s->fov, p->farR,
+                     dioramaPerspFrontScale(p) * 100.0f, dioramaPerspBackScale(p) * 100.0f,
+                     anchorName(s->anchor), p->metric ? "" : " (needs Learned, back used)");
+        }
+        else {
+            snprintf(world, sizeof(world), "World: relief, anchor %s%s", anchorName(s->anchor),
+                     p->metric ? "" : " (needs Learned, back used)");
+        }
         snprintf(line, sizeof(line),
                  "Diorama: grid %dx%d, %d k triangles, GPU %.2f ms, drawn %dx%d of %dx%d per eye, "
-                 "relief %.0f%%, plane %.0f%%, depth filters %.1f ms, %s",
+                 "relief %.0f%%, plane %.0f%%, depth filters %.1f ms, %s\n%s",
                  ctx->dio.cols, ctx->dio.rows, (int)(ctx->dio.indexCount / 3000),
                  ctx->dio.gpuMs, ctx->dio.rectW[0], ctx->dio.rectH[0], ctx->dio.eyeW,
                  ctx->dio.eyeH, s->relief * 100.0f, s->plane * 100.0f, ctx->depthFilterMs,
-                 ctx->depthStill.frozen ? "depth frozen (still picture)" : "depth live");
+                 ctx->depthStill.frozen ? "depth frozen (still picture)" : "depth live", world);
     }
-    char both[880];
+    char both[1080];
     snprintf(both, sizeof(both), "%s%s", range, line);
     return (*env)->NewStringUTF(env, both);
 }

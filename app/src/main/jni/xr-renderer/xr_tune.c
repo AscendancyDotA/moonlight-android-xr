@@ -74,6 +74,17 @@ static const Lane LANES[TUNE_COUNT] = {
       "screen ramp" },
     { TUNE_RANGE_LOCK_MIN, TUNE_RANGE_LOCK_MAX, TUNE_RANGE_LOCK_DEF, TUNE_RANGE_LOCK_STEP, 0,
       "range lock" },
+    // Round 10's World page; off is round 9's relief, the box filled
+    { TUNE_PROJECTION_MIN, TUNE_PROJECTION_MAX, TUNE_PROJECTION_DEF, TUNE_PROJECTION_STEP,
+      DIORAMA_PROJ_RELIEF, "projection" },
+    { TUNE_PERSP_MIN, TUNE_PERSP_MAX, TUNE_PERSP_DEF, TUNE_PERSP_STEP, 0, "perspective" },
+    { TUNE_FOV_MIN, TUNE_FOV_MAX, TUNE_FOV_DEF, TUNE_FOV_STEP, TUNE_FOV_DEF, "field of view" },
+    { TUNE_PERSP_SIZE_MIN, TUNE_PERSP_SIZE_MAX, TUNE_PERSP_SIZE_DEF, TUNE_PERSP_SIZE_STEP,
+      TUNE_PERSP_SIZE_DEF, "size plane" },
+    { TUNE_DEPTH_RATIO_MIN, TUNE_DEPTH_RATIO_MAX, TUNE_DEPTH_RATIO_DEF, TUNE_DEPTH_RATIO_STEP,
+      TUNE_DEPTH_RATIO_DEF, "far to near" },
+    { TUNE_ANCHOR_MIN, TUNE_ANCHOR_MAX, TUNE_ANCHOR_DEF, TUNE_ANCHOR_STEP, DIORAMA_ANCHOR_BACK,
+      "anchor" },
 };
 
 static int ok(int id) {
@@ -147,7 +158,10 @@ int tunePageRows(int page) {
         return TUNE_PAGE3_FIRST - TUNE_PAGE2_FIRST;
     }
     if (page == 3) {
-        return TUNE_COUNT - TUNE_PAGE3_FIRST;
+        return TUNE_PAGE4_FIRST - TUNE_PAGE3_FIRST;
+    }
+    if (page == 4) {
+        return TUNE_COUNT - TUNE_PAGE4_FIRST;
     }
     return 0;
 }
@@ -157,15 +171,38 @@ int tuneIdAt(int page, int row) {
         return -1;
     }
     return page == 0 ? row : page == 1 ? TUNE_PAGE0_ROWS + row
-            : page == 2 ? TUNE_PAGE2_FIRST + row : TUNE_PAGE3_FIRST + row;
+            : page == 2 ? TUNE_PAGE2_FIRST + row : page == 3 ? TUNE_PAGE3_FIRST + row
+            : TUNE_PAGE4_FIRST + row;
 }
 
 int tuneLiveNeeds(int id, const int* tune, int dioramaOn) {
     int learned = tune[TUNE_RANGE_MODE] == RANGE_MODE_LEARNED;
+    int persp = tune[TUNE_PROJECTION] == DIORAMA_PROJ_PERSPECTIVE && tune[TUNE_PERSP] > 0;
     switch (id) {
+        // Round 10: the relief's depth has no say in a full perspective,
+        // whose depth is the camera's (Field of view sets it)
+        case TUNE_RELIEF:
+            return !dioramaOn ? TUNE_VIEW
+                    : persp && tune[TUNE_PERSP] >= TUNE_PERSP_MAX ? TUNE_PERSP : -1;
+        // The World page: the perspective's own, and the anchor, which only
+        // the learned range's metres give a meaning
+        case TUNE_PROJECTION:
+            return dioramaOn ? -1 : TUNE_VIEW;
+        case TUNE_PERSP:
+        case TUNE_FOV:
+        case TUNE_PERSP_SIZE:
+            return !dioramaOn ? TUNE_VIEW
+                    : tune[TUNE_PROJECTION] == DIORAMA_PROJ_PERSPECTIVE ? -1 : TUNE_PROJECTION;
+        case TUNE_ANCHOR:
+            return !dioramaOn ? TUNE_VIEW : learned ? -1 : TUNE_RANGE_MODE;
+        case TUNE_DEPTH_RATIO:
+            // The frustum's depth, or the empty space the anchor keeps
+            return !dioramaOn ? TUNE_VIEW
+                    : persp || (learned && tune[TUNE_ANCHOR] != DIORAMA_ANCHOR_BACK) ? -1
+                    : tune[TUNE_PROJECTION] == DIORAMA_PROJ_PERSPECTIVE ? TUNE_PERSP
+                    : TUNE_PROJECTION;
         // The diorama's look, only in its view
         case TUNE_GRID:
-        case TUNE_RELIEF:
         case TUNE_PLANE:
         case TUNE_CUT:
         case TUNE_CURVE:

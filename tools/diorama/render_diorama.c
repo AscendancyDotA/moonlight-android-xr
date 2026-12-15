@@ -29,6 +29,7 @@
 #include <time.h>
 
 #include "xr_depthmap.h"
+#include "xr_depthrange.h"
 #include "xr_diorama.h"
 
 #ifndef M_PI
@@ -300,6 +301,8 @@ typedef struct {
     size_t nv, ni;
     int cols, rows;
     DioramaSettings set;
+    // Round 10: the perspective and anchor the mesh was built with
+    DioramaPersp persp;
     ClipVert* cv;
 } Scene;
 
@@ -329,16 +332,16 @@ static Shade drawScene(const Scene* sc, const float* mvp, int clearGrey) {
     if (sc->set.back != DIORAMA_BACK_OFF) {
         // On the far plane, after the relief as on the GPU, so the depth
         // test leaves it only where the relief was cut or is missing
-        float z = dioramaBackZ(sc->set.relief, sc->set.plane) - DIORAMA_BACK_GAP;
-        float corners[4][3] = { { -0.5f, -0.5f, z }, { 0.5f, -0.5f, z }, { 0.5f, 0.5f, z },
-                                { -0.5f, 0.5f, z } };
+        float z = dioramaPerspBackZ(&sc->persp, sc->set.relief, sc->set.plane) - DIORAMA_BACK_GAP;
+        float hb = 0.5f * dioramaPerspBackScale(&sc->persp);
+        float corners[4][3] = { { -hb, -hb, z }, { hb, -hb, z }, { hb, hb, z }, { -hb, hb, z } };
         ClipVert q[4];
         for (int k = 0; k < 4; k++) {
             float clip[4];
             xform(mvp, corners[k], clip);
             q[k].x = clip[0]; q[k].y = clip[1]; q[k].z = clip[2]; q[k].w = clip[3];
-            q[k].u = corners[k][0] + 0.5f;
-            q[k].v = corners[k][1] + 0.5f;
+            q[k].u = (k == 1 || k == 2) ? 1.0f : 0.0f;
+            q[k].v = (k >= 2) ? 1.0f : 0.0f;
             q[k].edge = 0;
         }
         Shade b = { sc->pic, sc->w, sc->h, 0, sc->set.back, 0, 0 };
@@ -347,7 +350,12 @@ static Shade drawScene(const Scene* sc, const float* mvp, int clearGrey) {
     }
     if (sc->set.box > 0.0f) {
         float lines[72];
-        dioramaBoxLines(sc->set.relief, sc->set.plane, lines);
+        // Round 10: a frustum, the box's front as small as the
+        // perspective makes the nearest point's (or the camera's) plane
+        dioramaFrustumLines(dioramaPerspBackZ(&sc->persp, sc->set.relief, sc->set.plane),
+                            dioramaPerspBackScale(&sc->persp),
+                            dioramaPerspFrontZ(&sc->persp, sc->set.relief, sc->set.plane),
+                            dioramaPerspFrontScale(&sc->persp), lines);
         boxAlpha = sc->set.box;
         boxWidth = sc->set.boxWidth;
         for (int e = 0; e < 12; e++) {
@@ -439,6 +447,61 @@ int main(int argc, char** argv) {
             map[(size_t)(dh - 1 - y) * dw + x] = n < 0 ? 0 : n > 1 ? 1 : n;
         }
     }
+    // Round 10: DIORAMA_RANGE="mode,kind" runs the app's range modes
+    // (xr_depthrange.c, settled over 30 maps of a still picture) on the raw
+    // map instead of the plain robust range, the relief scaled by its share
+    // as the app does, and DIORAMA_PERSP="projection,strength,fov,ratio,anchor"
+    // the World page's values
+    const float objWidth = 1.2f;
+    DioramaPersp persp;
+    {
+        const char* pv = getenv("DIORAMA_PERSP");
+        if (pv != NULL) {
+            float pr = 0, ps = 1, pf = 60, pq = 6, pa = 0, pz = -1;
+            sscanf(pv, "%f,%f,%f,%f,%f,%f", &pr, &ps, &pf, &pq, &pa, &pz);
+            set.projection = (int)pr;
+            set.persp = ps;
+            set.fov = pf;
+            set.ratio = pq;
+            set.anchor = (int)pa;
+            set.size = pz;
+            dioramaSettingsClamp(&set);
+        }
+        const char* rv = getenv("DIORAMA_RANGE");
+        if (rv != NULL) {
+            int mode = RANGE_MODE_LEARNED, kind = RANGE_SCALE_DISPARITY;
+            sscanf(rv, "%d,%d", &mode, &kind);
+            RangeParams rp;
+            rangeParamsDefault(&rp);
+            rp.mode = mode;
+            rp.scaleKind = kind;
+            static RangeState rs;
+            rangeReset(&rs);
+            RangeOut o;
+            for (int i = 0; i < 30; i++) {
+                rangeStep(&rs, &rp, raw, dw * dh, NULL, 0, 0, 0.1f, 0, &o);
+            }
+            rangeApply(&o, &rp, raw, map, dw, dh);
+            float share = rangeRelief(&o, &rp, set.relief * objWidth);
+            set.relief *= share;
+            float capNear = rangeSoftCap(o.nearM, rp.capM, rp.knee);
+            dioramaPerspDistances(mode, kind, o.lo, o.hi, o.shift, capNear, o.capFarM, set.ratio,
+                                  &persp);
+            printf("range %s: share %.3f, near %.2f m, far %.2f m, shift %.3f, capped far %.2f m\n",
+                   rangeModeName(mode), share, o.nearM, o.farM, o.shift, o.capFarM);
+        }
+        else {
+            dioramaPerspDistances(RANGE_MODE_NORMALIZED, 0, 0, 1, 0, 0, 0, set.ratio, &persp);
+        }
+        dioramaPerspFinish(&persp, set.projection, set.persp, set.fov, set.size, set.anchor,
+                           set.plane);
+        printf("perspective %.0f%%, fov %.0f, far/near %.2f (cap %.1f), front at %.2f, gap %.2f, "
+               "metric %d, box back %.3f front %.3f widths, front scale %.3f, back scale %.3f\n",
+               persp.strength * 100, set.fov, persp.farR, persp.capR, persp.frontR, persp.gap,
+               persp.metric, dioramaPerspBackZ(&persp, set.relief, set.plane),
+               dioramaPerspFrontZ(&persp, set.relief, set.plane), dioramaPerspFrontScale(&persp),
+               dioramaPerspBackScale(&persp));
+    }
     if (flatten > 0.0f) {
         float coef[6];
         depthFlatten(map, dw, dh, flatten, coef);
@@ -447,7 +510,7 @@ int main(int argc, char** argv) {
     }
 
     Scene sc;
-    sc.pic = pic; sc.w = w; sc.h = h; sc.set = set;
+    sc.pic = pic; sc.w = w; sc.h = h; sc.set = set; sc.persp = persp;
     dioramaGridFor(set.gridLong, dw, dh, &sc.cols, &sc.rows);
     sc.nv = dioramaVertexCount(sc.cols, sc.rows);
     sc.ni = dioramaIndexCount(sc.cols, sc.rows);
@@ -463,13 +526,18 @@ int main(int argc, char** argv) {
     for (int r = 0; r < sc.rows; r++) {
         for (int c = 0; c < sc.cols; c++) {
             size_t i = (size_t)r * sc.cols + c;
-            dioramaVertex(map, dw, dh, sc.cols, sc.rows, c, r, gamma, set.relief, set.plane,
-                          &local[i * 3], &edges[i]);
+            dioramaVertexPersp(map, dw, dh, sc.cols, sc.rows, c, r, gamma, set.relief, set.plane,
+                               &persp, &local[i * 3], &edges[i]);
             float z = fabsf(local[i * 3 + 2]);
             flatWorst = z > flatWorst ? z : flatWorst;
         }
     }
     double vertMs = msSince(t0);
+    {
+        size_t over = 0;
+        for (size_t i = 0; i < sc.nv; i++) over += dioramaCutAway(edges[i], set.cut);
+        printf("vertices past the cut: %.2f%%\n", 100.0 * over / (double)sc.nv);
+    }
     printf("mesh: relief %.3f widths, plane %.2f, largest distance from the screen plane %.4f "
            "widths\n", set.relief, set.plane, flatWorst);
     sc.local = local;
@@ -556,7 +624,7 @@ int main(int argc, char** argv) {
     }
 
     // An object 1.2 m wide on a stand, 1.6 m in front of where the head starts
-    float width = 1.2f, height = width * h / (float)w;
+    float width = objWidth, height = width * h / (float)w;
     XrPosef pose = { { 0, 0, 0, 1 }, { 0.0f, 1.3f, -1.6f } };
     float model[16];
     dioramaModelMatrix(pose, width, height, model);

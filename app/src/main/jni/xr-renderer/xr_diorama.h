@@ -101,6 +101,97 @@ void dioramaRenderSize(XrFovf fov, XrFovf view, int displayW, float objTanW, int
 // farthest of the relief never fights it for a pixel
 #define DIORAMA_BACK_GAP 0.003f
 
+// Round 10: the scene through the picture's camera. Each grid vertex goes out
+// along its own camera ray to its distance, so far things keep their true
+// size against near ones and the object is a frustum rather than a relief.
+// All distances are over the nearest's (zr, 1 the nearest point), so only
+// the learned range's metres make them real; the other modes take the far to
+// near ratio as given. The frustum is scaled so the plane at refR fills the
+// placed picture's width and height: the far plane (a small world in a box,
+// the near things smaller than the picture), the nearest point (a window,
+// the far things larger) or between.
+//
+// zr of a curved map value c (1 near, 0 far) is mob[0..3] as
+// (m0 + m1 c) / (m2 + m3 c): a shift free disparity (c + s) / (1 + s) gives
+// (1 + s, 0, s, 1), a map linear in metres from far F to near N gives
+// (F / N, -(F - N) / N, 1, 0); then soft capped at capR (0 for none).
+typedef struct {
+    float mob[4];
+    float capR;
+    // zr of the far plane (c = 0, after the cap), of the box's front for the
+    // anchor (1 the nearest point, 0 the camera, DIORAMA_ANCHOR_) and of the
+    // plane the placed size fits
+    float farR, frontR, refR;
+    // 2 tan(fov / 2): the frustum's width over its distance
+    float tanW;
+    // 0 the relief .. 1 the perspective
+    float strength;
+    // The relief's own room in front of the nearest point for the anchor,
+    // in shares of its depth (0 for the back anchor)
+    float gap;
+    // Whether the distances are the learned range's (the anchor applies)
+    int metric;
+} DioramaPersp;
+
+// The perspective's cut: a step of ln(zr) this many times the cut is cut,
+// mixed with the relief's step in curved depth by the strength
+#define DIORAMA_PERSP_CUT_SCALE 2.0f
+// The relief's room in front at most, in its depths
+#define DIORAMA_GAP_MAX 3.0f
+
+// The distances a range mode stands for (RANGE_MODE_, RANGE_SCALE_), from
+// what it fitted: lo, hi its raw range, shift the learned one, capNearM and
+// capFarM the metres after Cap at range's knee; ratio the World page's far
+// to near (TUNE_DEPTH_RATIO / 10)
+void dioramaPerspDistances(int rangeMode, int scaleKind, float lo, float hi, float shift,
+                           float capNearM, float capFarM, float ratio, DioramaPersp* p);
+
+// The rest from the World page: projection (DIORAMA_PROJ_), strength 0..1,
+// horizontal field of view in degrees, size 0..1 (0 the far plane fills the
+// placed picture, 1 the nearest point, below 0 Auto: the depth on the screen
+// plane, plane as dioramaPerspPoint takes it) and the anchor
+// (DIORAMA_ANCHOR_, the back one unless the distances are metric)
+void dioramaPerspFinish(DioramaPersp* p, int projection, float strength, float fovDeg,
+                        float size, int anchor, float plane);
+
+// A relief with no perspective and no room in front: round 9's diorama
+void dioramaPerspNone(DioramaPersp* p);
+
+// zr of a curved value, capped
+float dioramaPerspR(const DioramaPersp* p, float curved);
+
+// A grid vertex's place (x, y in widths and heights, z in widths toward the
+// viewer from the screen plane) for a curved value at u, v: the relief's
+// place and the perspective's mixed by strength. The screen plane sits at
+// plane of the way from the far plane to the anchor's front. With strength
+// 0 and no gap it is dioramaZ's relief exactly.
+void dioramaPerspPoint(const DioramaPersp* p, float u, float v, float curved, float relief,
+                       float plane, float out[3]);
+
+// The far plane's z and size against the placed picture's (the backdrop and
+// the box's back), and the nearest point's (the box's front): the box is the
+// scene's own frustum, the anchor's empty room in front of it left open
+float dioramaPerspBackZ(const DioramaPersp* p, float relief, float plane);
+float dioramaPerspFrontZ(const DioramaPersp* p, float relief, float plane);
+float dioramaPerspBackScale(const DioramaPersp* p);
+float dioramaPerspFrontScale(const DioramaPersp* p);
+
+// The edge the cut tests: the relief's step in curved depth mixed with the
+// perspective's largest |ln| of the ratio of distances to a neighbour over
+// DIORAMA_PERSP_CUT_SCALE, so a cut holds the same for near and far steps
+float dioramaPerspEdge(const DioramaPersp* p, float center, float left, float right, float down,
+                       float up);
+
+// dioramaVertex with the perspective
+void dioramaVertexPersp(const float* map, int w, int h, int cols, int rows, int col, int row,
+                        float gamma, float relief, float plane, const DioramaPersp* p,
+                        float out[3], float* edge);
+
+// The box as a frustum: its back ±backScale/2 at zBack, its front
+// ±frontScale/2 at zFront, 24 points of three floats
+void dioramaFrustumLines(float zBack, float backScale, float zFront, float frontScale,
+                         float out[72]);
+
 // The values a session runs with, kept in range
 typedef struct {
     int on;
@@ -119,6 +210,17 @@ typedef struct {
     // Pixels drawn per stream pixel on the object; 0 is round 6's render,
     // the whole view at the room's eye size
     float density;
+    // Round 10: DIORAMA_PROJ_, the perspective's strength 0..1, the
+    // camera's horizontal field of view in degrees, the size reference, the
+    // far to near ratio and DIORAMA_ANCHOR_
+    int projection;
+    float persp;
+    float fov;
+    // 0 the far plane fills the placed picture .. 1 the nearest point, -1
+    // Auto (the screen plane's depth)
+    float size;
+    float ratio;
+    int anchor;
 } DioramaSettings;
 
 // The settings the Diorama tab's values stand for (xr_tune.h units)

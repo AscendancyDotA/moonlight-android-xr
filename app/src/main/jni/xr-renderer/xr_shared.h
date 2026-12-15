@@ -232,17 +232,26 @@
 #define TUNE_MESH_RAMP 38
 #define TUNE_SCREEN_RAMP 39
 #define TUNE_RANGE_LOCK 40
-#define TUNE_COUNT 41
+// Round 10's World page: the diorama as a small 3D world seen through the
+// picture's camera rather than a relief (xr_diorama.h, DioramaPersp)
+#define TUNE_PROJECTION 41
+#define TUNE_PERSP 42
+#define TUNE_FOV 43
+#define TUNE_PERSP_SIZE 44
+#define TUNE_DEPTH_RATIO 45
+#define TUNE_ANCHOR 46
+#define TUNE_COUNT 47
 #define TUNE_PAGE0_ROWS 12
-// Page 1 (Depth filters) ends where the Range page begins, and the Range
-// page where the Steady page does
+// Page 1 (Depth filters) ends where the Range page begins, the Range page
+// where the Steady page does and the Steady page where the World page does
 #define TUNE_PAGE2_FIRST TUNE_RANGE_MODE
 #define TUNE_PAGE3_FIRST TUNE_STEADY
-#define TUNE_PAGES 4
-// The tab's pages: the four of values, then Presets, which has rows of
+#define TUNE_PAGE4_FIRST TUNE_PROJECTION
+#define TUNE_PAGES 5
+// The tab's pages: the five of values, then Presets, which has rows of
 // cells of its own (COG_PRESET_ROW_)
-#define TUNE_PAGE_PRESETS 4
-#define COG_DIO_PAGES 5
+#define TUNE_PAGE_PRESETS 5
+#define COG_DIO_PAGES 6
 // The most rows a page has
 #define TUNE_PAGE_ROWS 12
 // The lanes, in whole units: min, max, default, and the units one step of
@@ -472,6 +481,52 @@
 #define TUNE_RANGE_LOCK_MAX 100
 #define TUNE_RANGE_LOCK_DEF 50
 #define TUNE_RANGE_LOCK_STEP 5
+// Round 10. How the picture stands in the room, DIORAMA_PROJ_ order: a
+// relief (the picture pushed straight back, rounds 6 to 9) or the scene
+// through the picture's camera, every point out along its own ray, so far
+// things keep their true size against near ones and the object is a frustum
+#define DIORAMA_PROJ_RELIEF 0
+#define DIORAMA_PROJ_PERSPECTIVE 1
+#define TUNE_PROJECTION_MIN 0
+#define TUNE_PROJECTION_MAX 1
+#define TUNE_PROJECTION_DEF DIORAMA_PROJ_PERSPECTIVE
+#define TUNE_PROJECTION_STEP 1
+// How far the geometry goes from the relief to the perspective, percent
+#define TUNE_PERSP_MIN 0
+#define TUNE_PERSP_MAX 100
+#define TUNE_PERSP_DEF 100
+#define TUNE_PERSP_STEP 5
+// The camera's horizontal field of view across the picture, degrees
+#define TUNE_FOV_MIN 30
+#define TUNE_FOV_MAX 110
+#define TUNE_FOV_DEF 60
+#define TUNE_FOV_STEP 5
+// Which plane of the frustum fills the placed picture, percent of the way
+// from the far plane (0: a small world in a box) to the nearest point (100:
+// a window, the far scene wider than the frame), or below 0 Auto: the depth
+// on the screen plane, so the screen frames the picture as the camera did
+#define TUNE_PERSP_SIZE_MIN -5
+#define TUNE_PERSP_SIZE_MAX 100
+#define TUNE_PERSP_SIZE_DEF -5
+#define TUNE_PERSP_SIZE_STEP 5
+// The farthest over the nearest distance, tenths: what Normalized, Fixed
+// and Max take the scene to span, and the soft cap of the learned range's
+// (a sky at infinity would leave the near scene a dot at the frustum's tip)
+#define TUNE_DEPTH_RATIO_MIN 15
+#define TUNE_DEPTH_RATIO_MAX 500
+#define TUNE_DEPTH_RATIO_DEF 60
+#define TUNE_DEPTH_RATIO_STEP 5
+// Where the box's front is, DIORAMA_ANCHOR_ order: at the nearest point
+// (the scene fills the box, as before), at the camera (the box starts at 0 m
+// and the real empty space before the nearest point stays) or halfway.
+// Needs the learned range's metres.
+#define DIORAMA_ANCHOR_BACK 0
+#define DIORAMA_ANCHOR_CAMERA 1
+#define DIORAMA_ANCHOR_MIDDLE 2
+#define TUNE_ANCHOR_MIN 0
+#define TUNE_ANCHOR_MAX 2
+#define TUNE_ANCHOR_DEF DIORAMA_ANCHOR_BACK
+#define TUNE_ANCHOR_STEP 1
 // The bar's 3D button cycles Off, 3D on the screen and the diorama
 #define STEREO_BUTTON_OFF 0
 #define STEREO_BUTTON_3D 1
@@ -923,12 +978,14 @@
 // Its third page, Depth range (round 8), outside a room and in one
 #define COG_ART_DIO_RANGE    17
 #define COG_ART_ROOM_DIO_RANGE 18
-// Round 9: its fourth page, Steady, and its fifth, Presets
+// Round 9: its fourth page, Steady; round 10: its fifth, World; then Presets
 #define COG_ART_DIO_STEADY   19
 #define COG_ART_ROOM_DIO_STEADY 20
-#define COG_ART_DIO_PRESETS  21
-#define COG_ART_ROOM_DIO_PRESETS 22
-#define COG_ART_COUNT        23
+#define COG_ART_DIO_WORLD    21
+#define COG_ART_ROOM_DIO_WORLD 22
+#define COG_ART_DIO_PRESETS  23
+#define COG_ART_ROOM_DIO_PRESETS 24
+#define COG_ART_COUNT        25
 // The Diorama tab's rows: the page switch, then the page's TUNE_ values in
 // their order, each a track, over the A/B button in the reset button's place.
 // Thirteen rows, so closer than the other tabs' with shallower cells; the

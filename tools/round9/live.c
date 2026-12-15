@@ -21,6 +21,13 @@ int main(void) {
     for (int i = 0; i < TUNE_COUNT; i++) t[i] = tuneDefault(i);
     t[TUNE_RANGE_MODE] = RANGE_MODE_FIXED;
     int c = mask(2, t, 1);
-    printf("%d %d %d\n", a, b, c);
+    // Round 10: the World page out of the box, and with the relief and the
+    // normalised range, where the perspective's rows and the anchor wait
+    for (int i = 0; i < TUNE_COUNT; i++) t[i] = tuneDefault(i);
+    int d = mask(4, t, 1);
+    t[TUNE_RANGE_MODE] = RANGE_MODE_NORMALIZED;
+    t[TUNE_PROJECTION] = DIORAMA_PROJ_RELIEF;
+    int e = mask(4, t, 1);
+    printf("%d %d %d %d %d\n", a, b, c, d, e);
     return 0;
 }

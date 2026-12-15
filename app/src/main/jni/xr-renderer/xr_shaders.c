@@ -794,6 +794,39 @@ const char* const MODEL_FRAGMENT_SRC =
 // depth to the four vertices a grid cell away, which the fragment shader cuts
 // against, so the triangles across a near edge go rather than stretch over
 // the background.
+// Round 10: the distance along the camera's ray of a curved value over the
+// nearest's (dioramaPerspR): u_mob's ratio, soft capped at u_pv.y with a knee
+// of a half. u_pv = strength, cap, the relief's gap in front for the anchor;
+// u_pf = the plane that fills the placed size, widths per unit of distance,
+// the distance on the screen plane.
+#define DIORAMA_PERSP_GLSL \
+    "uniform vec4 u_mob;\n" \
+    "uniform vec4 u_pv;\n" \
+    "float zrOf(float c) {\n" \
+    "    float z = (u_mob.x + u_mob.y * c) / max(u_mob.z + u_mob.w * c, 1e-6);\n" \
+    "    z = clamp(z, 1e-3, 1e6);\n" \
+    "    if (u_pv.y > 1.0) {\n" \
+    "        float a = (u_pv.y - 1.0) * 0.5;\n" \
+    "        float t = z - 1.0;\n" \
+    "        if (t > a) {\n" \
+    "            t = a + a * (1.0 - exp(-(t - a) / a));\n" \
+    "        }\n" \
+    "        z = 1.0 + t;\n" \
+    "    }\n" \
+    "    return z;\n" \
+    "}\n" \
+    "float perspEdge(float er, float d, float l, float r, float b, float t) {\n" \
+    "    if (u_pv.x <= 0.0) {\n" \
+    "        return er;\n" \
+    "    }\n" \
+    "    float c = log(zrOf(d));\n" \
+    "    float ep = max(max(abs(log(zrOf(l)) - c), abs(log(zrOf(r)) - c)),\n" \
+    "                   max(abs(log(zrOf(b)) - c), abs(log(zrOf(t)) - c)));\n" \
+    "    return mix(er, ep * " DIORAMA_PERSP_CUT_INV ", u_pv.x);\n" \
+    "}\n"
+// 1 / DIORAMA_PERSP_CUT_SCALE, as GLSL reads it
+#define DIORAMA_PERSP_CUT_INV "0.5"
+
 const char* const DIORAMA_VERTEX_SRC =
     "#version 300 es\n"
     "precision highp float;\n"
@@ -810,6 +843,8 @@ const char* const DIORAMA_VERTEX_SRC =
     "uniform float u_hold;\n"
     "uniform vec2 u_grid;\n"
     "uniform sampler2D u_cutMask;\n"
+    "uniform vec4 u_pf;\n"
+    DIORAMA_PERSP_GLSL
     "out vec2 v_tex;\n"
     "out float v_edge;\n"
     "float curved(vec2 uv) {\n"
@@ -829,9 +864,18 @@ const char* const DIORAMA_VERTEX_SRC =
     "        float b = curved(a_uv - vec2(0.0, u_cell.y));\n"
     "        float t = curved(a_uv + vec2(0.0, u_cell.y));\n"
     "        v_edge = max(max(abs(l - d), abs(r - d)), max(abs(b - d), abs(t - d)));\n"
+    "        v_edge = perspEdge(v_edge, d, l, r, b, t);\n"
     "    }\n"
     "    v_tex = (u_texmatrix * vec4(a_uv, 0.0, 1.0)).xy;\n"
-    "    gl_Position = u_viewproj * (u_model * vec4(a_uv - 0.5, (d - u_plane) * u_relief, 1.0));\n"
+    // Round 10: the relief (with the anchor's room in front, u_pv.z) and the
+    // point out along its camera ray, mixed by the perspective's strength
+    "    vec3 p = vec3(a_uv - 0.5, (d - u_plane * (1.0 + u_pv.z)) * u_relief);\n"
+    "    if (u_pv.x > 0.0) {\n"
+    "        float zr = zrOf(d);\n"
+    "        vec3 q = vec3((a_uv - 0.5) * (zr / u_pf.x), (u_pf.z - zr) * u_pf.y);\n"
+    "        p = mix(p, q, u_pv.x);\n"
+    "    }\n"
+    "    gl_Position = u_viewproj * (u_model * vec4(p, 1.0));\n"
     "}\n";
 
 // Round 9's cut hold, once a display frame at one texel per grid vertex: the
@@ -851,6 +895,7 @@ const char* const DIORAMA_CUT_FRAGMENT_SRC =
     "uniform float u_cut;\n"
     "uniform float u_hold;\n"
     "uniform float u_seed;\n"
+    DIORAMA_PERSP_GLSL
     "out vec4 fragColor;\n"
     "float curved(vec2 uv) {\n"
     "    return pow(clamp(textureLod(u_depth, uv, 0.0).a, 0.0, 1.0), u_gamma);\n"
@@ -864,6 +909,7 @@ const char* const DIORAMA_CUT_FRAGMENT_SRC =
     "    float b = curved(uv - vec2(0.0, u_cell.y));\n"
     "    float t = curved(uv + vec2(0.0, u_cell.y));\n"
     "    float e = max(max(abs(l - d), abs(r - d)), max(abs(b - d), abs(t - d)));\n"
+    "    e = perspEdge(e, d, l, r, b, t);\n"
     "    bool was = u_seed > 0.5 ? e > u_cut : texelFetch(u_prev, c, 0).r > 0.5;\n"
     "    bool cut = was ? e > u_cut * (1.0 - u_hold) : e > u_cut * (1.0 + u_hold);\n"
     "    fragColor = vec4(cut ? 1.0 : 0.0, 0.0, 0.0, 1.0);\n"
@@ -927,9 +973,12 @@ const char* const DIORAMA_FLAT_VERTEX_SRC =
     "in vec3 a_position;\n"
     "uniform mat4 u_viewproj;\n"
     "uniform mat4 u_model;\n"
+    // Round 10: the backdrop of a perspective is as large as its far plane,
+    // the picture still across it
+    "uniform float u_scale;\n"
     "out vec2 v_plain;\n"
     "void main() {\n"
-    "    v_plain = a_position.xy + 0.5;\n"
+    "    v_plain = a_position.xy / max(u_scale, 1e-3) + 0.5;\n"
     "    gl_Position = u_viewproj * (u_model * vec4(a_position, 1.0));\n"
     "}\n";
 

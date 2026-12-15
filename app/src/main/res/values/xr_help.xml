@@ -41,8 +41,8 @@
     <string name="xr_help_room_2">Light\nThe room\'s light on or off.</string>
     <string name="xr_help_room_3">Light level\nHow strong the room\'s light is.</string>
     <string name="xr_help_room_4">Screen size\nThe screen\'s size in this room. Greyed where the room keeps the picture whole.</string>
-    <string name="xr_help_dio_page">Pages\nDiorama: the relief\'s look. Depth: filters for both views. Range: how depth becomes relief. Steady: lag free calm. Presets: named sets and your slots.</string>
-    <string name="xr_help_preset_builtin">Built in presets\nKino: flat 3D, steady. Dio klein: tabletop relief. Dio groß: deep, fine relief. Spar: less GPU and battery. Each starts from the defaults.</string>
+    <string name="xr_help_dio_page">Pages\nDiorama: the relief\'s look. Depth: filters for both views. Range: how depth becomes relief. Steady: lag free calm. World: relief or a small 3D world through the picture\'s camera, and where the box starts. Presets: named sets and your slots.</string>
+    <string name="xr_help_preset_builtin">Built in presets\nKino: flat 3D, steady. Dio klein: a small 3D world in a box, nothing past the frame. Dio groß: a window, the nearest thing on the screen and the world behind it, finer grid. Spar: less GPU and battery. Each starts from the defaults.</string>
     <string name="xr_help_preset_load">Load slot\nPuts a saved slot\'s values back. The view (Screen/Diorama) stays.</string>
     <string name="xr_help_preset_save">Save to slot\nSaves every value of every page to this slot. Kept across restarts.</string>
     <string name="xr_help_ab">A/B last change\nFlips the last value you moved between its value and off, to compare.</string>
@@ -94,4 +94,10 @@
     <string name="xr_help_tune_mesh_ramp">Mesh ramp\nGlides the relief from one map to the next over the display frames instead of jumping. 50 = half a map interval (+12 ms). Diorama only.</string>
     <string name="xr_help_tune_screen_ramp">Screen ramp\nThe same glide for the Screen view. Default off; the screen hides small steps. Screen only.</string>
     <string name="xr_help_tune_range_lock">Range lock\nHolds the depth range steady between scene cuts, so the whole relief does not breathe. Typical 40–60. A scene cut lets it go.</string>
+    <string name="xr_help_tune_projection">Projection\nRelief: the picture pushed straight back, every part as big as in the picture. Perspective: every point out along its camera ray, so far things keep their true size against near ones and the diorama is a small 3D world (a frustum). Default Perspective.</string>
+    <string name="xr_help_tune_persp">Perspective strength\nHow far from the relief toward the true perspective, 0–100 %. 100 % = true proportions (Relief then greyed). Needs Projection: Perspective.</string>
+    <string name="xr_help_tune_fov">Field of view\nThe camera\'s horizontal angle the picture was taken with. Typical 50–70° for film, 60–80° for games and phones, 90°+ wide angle. Smaller = deeper world, larger = flatter. Needs Perspective.</string>
+    <string name="xr_help_tune_persp_size">Size plane\nWhich depth fills the placed picture. Auto (default) = the depth on the screen plane, so from a seat where the screen fills the field of view you see the picture as it was taken; the far scene reaches up to about 1.7 times wider than the frame. Far (0) = the whole world fits in the frame, near things small (a world in a box). Near (100) = the nearest thing as big as the picture.</string>
+    <string name="xr_help_tune_depth_ratio">Far : near\nHow many times farther the farthest point is than the nearest. Normalized, Fixed and Max take it as the scene\'s depth; Learned uses its own metres and only softly caps them here (a sky would make the rest a dot). Typical 4–8.</string>
+    <string name="xr_help_tune_anchor">Anchor\nWhere the box starts. Back: the scene fills the box (as before). Camera: the box front is the camera at 0 m, the real empty space before the nearest thing stays. Middle: half of it. Needs Range mode Learned (only it knows metres).</string>
 </resources>

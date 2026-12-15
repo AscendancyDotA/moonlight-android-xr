@@ -141,7 +141,8 @@ public class CogRowsTest {
         assertEquals(COG_ART_ROOM_DIO_DEPTH + 1, COG_ART_DIO_RANGE);
         // And its Steady and Presets pages (round 9)
         assertEquals(COG_ART_ROOM_DIO_RANGE + 1, COG_ART_DIO_STEADY);
-        assertEquals(COG_ART_ROOM_DIO_STEADY + 1, COG_ART_DIO_PRESETS);
+        assertEquals(COG_ART_ROOM_DIO_STEADY + 1, COG_ART_DIO_WORLD);
+        assertEquals(COG_ART_ROOM_DIO_WORLD + 1, COG_ART_DIO_PRESETS);
         assertEquals(COG_ART_ROOM_DIO_PRESETS + 1, COG_ART_COUNT);
     }
 

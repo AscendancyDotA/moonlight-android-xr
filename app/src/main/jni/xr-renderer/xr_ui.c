@@ -101,6 +101,7 @@ int cogFace(XrCtx* ctx) {
         return ctx->tunePage == 1 ? COG_FACE_DIO_DEPTH
                 : ctx->tunePage == 2 ? COG_FACE_DIO_RANGE
                 : ctx->tunePage == 3 ? COG_FACE_DIO_STEADY
+                : ctx->tunePage == 4 ? COG_FACE_DIO_WORLD
                 : ctx->tunePage == TUNE_PAGE_PRESETS ? COG_FACE_DIO_PRESETS : COG_TAB_DIORAMA;
     }
     return ctx->cogTab == COG_TAB_SCREEN && roomEffective(ctx) > 0 ? COG_FACE_ROOM
@@ -118,12 +119,12 @@ int cogArt(XrCtx* ctx) {
         int page = ctx->tunePage;
         if (style <= 0) {
             return page == 1 ? COG_ART_DIO_DEPTH : page == 2 ? COG_ART_DIO_RANGE
-                    : page == 3 ? COG_ART_DIO_STEADY
+                    : page == 3 ? COG_ART_DIO_STEADY : page == 4 ? COG_ART_DIO_WORLD
                     : page == TUNE_PAGE_PRESETS ? COG_ART_DIO_PRESETS : COG_TAB_DIORAMA;
         }
         return page == 1 ? COG_ART_ROOM_DIO_DEPTH
                 : page == 2 ? COG_ART_ROOM_DIO_RANGE
-                : page == 3 ? COG_ART_ROOM_DIO_STEADY
+                : page == 3 ? COG_ART_ROOM_DIO_STEADY : page == 4 ? COG_ART_ROOM_DIO_WORLD
                 : page == TUNE_PAGE_PRESETS ? COG_ART_ROOM_DIO_PRESETS : COG_ART_ROOM_DIORAMA;
     }
     if (style <= 0) {
@@ -1659,6 +1660,13 @@ void tuneSet(XrCtx* ctx, int id, int units) {
     }
     units = tuneClamp(id, units);
     ctx->tune[id] = units;
+    if (id >= TUNE_PAGE4_FIRST) {
+        // Round 10's World page: the diorama's geometry, on its next frame
+        int on = ctx->dio.set.on;
+        dioramaSettingsFromTune(ctx->tune, &ctx->dio.set);
+        ctx->dio.set.on = on;
+        return;
+    }
     if (id >= TUNE_PAGE2_FIRST) {
         // A still picture's frozen map is made again under the new range,
         // and the screen drawn again with the new share of the relief

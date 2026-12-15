@@ -210,6 +210,208 @@ void dioramaBoxLines(float relief, float plane, float out[72]) {
     }
 }
 
+// ---- Round 10: the perspective ----
+
+static float clamp01(float v) {
+    return !(v >= 0.0f) ? 0.0f : v > 1.0f ? 1.0f : v;
+}
+
+void dioramaPerspNone(DioramaPersp* p) {
+    p->mob[0] = 1.0f;
+    p->mob[1] = 0.0f;
+    p->mob[2] = 1.0f;
+    p->mob[3] = 0.0f;
+    p->capR = 0.0f;
+    p->farR = 1.0f;
+    p->frontR = 1.0f;
+    p->refR = 1.0f;
+    p->tanW = 2.0f * tanf(0.5f * (float)TUNE_FOV_DEF * 3.14159265f / 180.0f);
+    p->strength = 0.0f;
+    p->gap = 0.0f;
+    p->metric = 0;
+}
+
+void dioramaPerspDistances(int rangeMode, int scaleKind, float lo, float hi, float shift,
+                           float capNearM, float capFarM, float ratio, DioramaPersp* p) {
+    dioramaPerspNone(p);
+    ratio = !(ratio >= 1.05f) ? 1.05f : ratio > 1000.0f ? 1000.0f : ratio;
+    p->capR = ratio;
+    float s;
+    if (rangeMode == RANGE_MODE_LEARNED && scaleKind != RANGE_SCALE_DISPARITY) {
+        // The map is linear in the capped metres, far at 0 and near at 1
+        p->metric = 1;
+        if (capNearM > 1e-4f && capFarM > capNearM && isfinite(capFarM)) {
+            p->mob[0] = capFarM / capNearM;
+            p->mob[1] = -(capFarM - capNearM) / capNearM;
+        }
+        return;
+    }
+    if (rangeMode == RANGE_MODE_LEARNED) {
+        // A shift free disparity over its top: (c + s) / (1 + s)
+        s = shift;
+        p->metric = 1;
+    }
+    else if (rangeMode == RANGE_MODE_MAX) {
+        // iw3's reading: the raw map a shift free disparity, its bottom
+        // where it is
+        s = lo > 0.0f && hi > lo ? lo / (hi - lo) : 0.0f;
+    }
+    else {
+        // Normalized and Fixed: no distance at all, so the far end is the
+        // ratio given, exactly
+        s = 1.0f / (ratio - 1.0f);
+        p->capR = 0.0f;
+    }
+    s = !(s >= 1e-4f) ? 1e-4f : s > 1e6f ? 1e6f : s;
+    p->mob[0] = 1.0f + s;
+    p->mob[1] = 0.0f;
+    p->mob[2] = s;
+    p->mob[3] = 1.0f;
+}
+
+float dioramaPerspR(const DioramaPersp* p, float curved) {
+    float c = clamp01(curved);
+    float den = p->mob[2] + p->mob[3] * c;
+    float z = den > 1e-6f ? (p->mob[0] + p->mob[1] * c) / den : 1e6f;
+    z = !(z >= 1e-3f) ? 1e-3f : z > 1e6f ? 1e6f : z;
+    if (p->capR > 1.0f) {
+        // rangeSoftCap with a knee of a half, on the distance past the nearest
+        float cap = p->capR - 1.0f;
+        float a = cap * 0.5f;
+        float t = z - 1.0f;
+        if (t > a) {
+            float room = cap - a;
+            t = a + room * (1.0f - expf(-(t - a) / room));
+        }
+        z = 1.0f + t;
+    }
+    return z;
+}
+
+void dioramaPerspFinish(DioramaPersp* p, int projection, float strength, float fovDeg,
+                        float size, int anchor, float plane) {
+    p->strength = projection == DIORAMA_PROJ_PERSPECTIVE ? clamp01(strength) : 0.0f;
+    float fov = !(fovDeg >= 1.0f) ? (float)TUNE_FOV_DEF : fovDeg > 170.0f ? 170.0f : fovDeg;
+    p->tanW = 2.0f * tanf(0.5f * fov * 3.14159265f / 180.0f);
+    float far = dioramaPerspR(p, 0.0f);
+    p->farR = far > 1.0f ? far : 1.0f;
+    int a = p->metric ? anchor : DIORAMA_ANCHOR_BACK;
+    p->frontR = a == DIORAMA_ANCHOR_CAMERA ? 0.0f : a == DIORAMA_ANCHOR_MIDDLE ? 0.5f : 1.0f;
+    // Auto (below 0): the plane on the screen fills the placed picture, so
+    // the screen is the camera's own frame there and the camera sits
+    // 1 / (2 tan(fov / 2)) widths in front of it, where a viewer the screen
+    // fills that field of view for sees the picture as it was taken
+    float ref = !(size >= 0.0f) ? p->farR - clamp01(plane) * (p->farR - p->frontR)
+            : p->farR - clamp01(size) * (p->farR - 1.0f);
+    p->refR = ref < 1.0f ? 1.0f : ref > p->farR ? p->farR : ref;
+    if (p->frontR >= 1.0f) {
+        p->gap = 0.0f;
+    }
+    else {
+        float g = p->farR > 1.0001f ? (1.0f - p->frontR) / (p->farR - 1.0f) : DIORAMA_GAP_MAX;
+        p->gap = g > DIORAMA_GAP_MAX ? DIORAMA_GAP_MAX : g;
+    }
+}
+
+// The perspective's widths per unit of zr, and zr on the screen plane
+static float perspK(const DioramaPersp* p) {
+    return 1.0f / (p->tanW * p->refR);
+}
+
+static float perspPlaneR(const DioramaPersp* p, float plane) {
+    return p->farR - plane * (p->farR - p->frontR);
+}
+
+void dioramaPerspPoint(const DioramaPersp* p, float u, float v, float curved, float relief,
+                       float plane, float out[3]) {
+    float g1 = 1.0f + p->gap;
+    out[0] = u - 0.5f;
+    out[1] = v - 0.5f;
+    out[2] = (curved - plane * g1) * relief;
+    if (!(p->strength > 0.0f)) {
+        return;
+    }
+    float zr = dioramaPerspR(p, curved);
+    float lateral = zr / p->refR;
+    float s = p->strength;
+    out[0] += s * ((u - 0.5f) * lateral - out[0]);
+    out[1] += s * ((v - 0.5f) * lateral - out[1]);
+    out[2] += s * ((perspPlaneR(p, plane) - zr) * perspK(p) - out[2]);
+}
+
+float dioramaPerspBackZ(const DioramaPersp* p, float relief, float plane) {
+    float r = -plane * (1.0f + p->gap) * relief;
+    float q = (perspPlaneR(p, plane) - p->farR) * perspK(p);
+    return r + p->strength * (q - r);
+}
+
+float dioramaPerspFrontZ(const DioramaPersp* p, float relief, float plane) {
+    float r = (1.0f - plane * (1.0f + p->gap)) * relief;
+    float q = (perspPlaneR(p, plane) - 1.0f) * perspK(p);
+    return r + p->strength * (q - r);
+}
+
+float dioramaPerspBackScale(const DioramaPersp* p) {
+    return 1.0f + p->strength * (p->farR / p->refR - 1.0f);
+}
+
+float dioramaPerspFrontScale(const DioramaPersp* p) {
+    return 1.0f + p->strength * (1.0f / p->refR - 1.0f);
+}
+
+float dioramaPerspEdge(const DioramaPersp* p, float center, float left, float right, float down,
+                       float up) {
+    float er = dioramaEdge(center, left, right, down, up);
+    if (!(p->strength > 0.0f)) {
+        return er;
+    }
+    float c = logf(dioramaPerspR(p, center));
+    float ep = dioramaEdge(c, logf(dioramaPerspR(p, left)), logf(dioramaPerspR(p, right)),
+                           logf(dioramaPerspR(p, down)), logf(dioramaPerspR(p, up)));
+    return er + p->strength * (ep / DIORAMA_PERSP_CUT_SCALE - er);
+}
+
+void dioramaVertexPersp(const float* map, int w, int h, int cols, int rows, int col, int row,
+                        float gamma, float relief, float plane, const DioramaPersp* p,
+                        float out[3], float* edge) {
+    float u = (float)col / (float)(cols - 1);
+    float v = (float)row / (float)(rows - 1);
+    float du = 1.0f / (float)(cols - 1);
+    float dv = 1.0f / (float)(rows - 1);
+    float d = dioramaCurved(dioramaSampleDepth(map, w, h, u, v), gamma);
+    if (edge != NULL) {
+        *edge = dioramaPerspEdge(p, d,
+                                 dioramaCurved(dioramaSampleDepth(map, w, h, u - du, v), gamma),
+                                 dioramaCurved(dioramaSampleDepth(map, w, h, u + du, v), gamma),
+                                 dioramaCurved(dioramaSampleDepth(map, w, h, u, v - dv), gamma),
+                                 dioramaCurved(dioramaSampleDepth(map, w, h, u, v + dv), gamma));
+    }
+    dioramaPerspPoint(p, u, v, d, relief, plane, out);
+}
+
+void dioramaFrustumLines(float zBack, float backScale, float zFront, float frontScale,
+                         float out[72]) {
+    float c[8][3];
+    for (int i = 0; i < 8; i++) {
+        float s = 0.5f * ((i & 4) ? frontScale : backScale);
+        c[i][0] = (i & 1) ? s : -s;
+        c[i][1] = (i & 2) ? s : -s;
+        c[i][2] = (i & 4) ? zFront : zBack;
+    }
+    static const int EDGES[12][2] = {
+        { 0, 1 }, { 2, 3 }, { 0, 2 }, { 1, 3 },
+        { 4, 5 }, { 6, 7 }, { 4, 6 }, { 5, 7 },
+        { 0, 4 }, { 1, 5 }, { 2, 6 }, { 3, 7 }
+    };
+    for (int e = 0; e < 12; e++) {
+        for (int k = 0; k < 2; k++) {
+            for (int a = 0; a < 3; a++) {
+                out[e * 6 + k * 3 + a] = c[EDGES[e][k]][a];
+            }
+        }
+    }
+}
+
 void dioramaSettingsClamp(DioramaSettings* s) {
     s->on = s->on ? 1 : 0;
     s->gridLong = dioramaGridClamp(s->gridLong);
@@ -227,6 +429,16 @@ void dioramaSettingsClamp(DioramaSettings* s) {
     s->plane = !(s->plane >= 0.0f) ? 0.0f : s->plane > 1.0f ? 1.0f : s->plane;
     s->sharpen = !(s->sharpen >= 0.0f) ? 0.0f : s->sharpen > 1.0f ? 1.0f : s->sharpen;
     s->density = !(s->density >= 0.0f) ? 1.0f : s->density > 2.0f ? 2.0f : s->density;
+    s->projection = s->projection == DIORAMA_PROJ_PERSPECTIVE ? DIORAMA_PROJ_PERSPECTIVE
+            : DIORAMA_PROJ_RELIEF;
+    s->persp = clamp01(s->persp);
+    s->size = !(s->size >= 0.0f) ? -1.0f : s->size > 1.0f ? 1.0f : s->size;
+    s->fov = !(s->fov >= (float)TUNE_FOV_MIN) ? (float)TUNE_FOV_DEF
+            : s->fov > (float)TUNE_FOV_MAX ? (float)TUNE_FOV_MAX : s->fov;
+    s->ratio = !(s->ratio >= TUNE_DEPTH_RATIO_MIN / 10.0f) ? TUNE_DEPTH_RATIO_DEF / 10.0f
+            : s->ratio > TUNE_DEPTH_RATIO_MAX / 10.0f ? TUNE_DEPTH_RATIO_MAX / 10.0f : s->ratio;
+    s->anchor = s->anchor >= DIORAMA_ANCHOR_BACK && s->anchor <= DIORAMA_ANCHOR_MIDDLE
+            ? s->anchor : DIORAMA_ANCHOR_BACK;
 }
 
 void dioramaSettingsFromTune(const int tune[TUNE_COUNT], DioramaSettings* s) {
@@ -241,6 +453,12 @@ void dioramaSettingsFromTune(const int tune[TUNE_COUNT], DioramaSettings* s) {
     s->boxWidth = tune[TUNE_BOX_WIDTH];
     s->sharpen = (float)tune[TUNE_SHARPEN] / 100.0f;
     s->density = (float)tune[TUNE_RES] / 100.0f;
+    s->projection = tune[TUNE_PROJECTION];
+    s->persp = (float)tune[TUNE_PERSP] / 100.0f;
+    s->fov = (float)tune[TUNE_FOV];
+    s->size = (float)tune[TUNE_PERSP_SIZE] / 100.0f;
+    s->ratio = (float)tune[TUNE_DEPTH_RATIO] / 10.0f;
+    s->anchor = tune[TUNE_ANCHOR];
     dioramaSettingsClamp(s);
 }
 

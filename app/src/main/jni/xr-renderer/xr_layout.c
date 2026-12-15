@@ -268,12 +268,14 @@ void eyeSizeFor(int mode, int value, int recW, int recH, int maxW, int maxH, int
 
 int cogFaceIsDio(int face) {
     return face == COG_TAB_DIORAMA || face == COG_FACE_DIO_DEPTH || face == COG_FACE_DIO_RANGE
-            || face == COG_FACE_DIO_STEADY || face == COG_FACE_DIO_PRESETS;
+            || face == COG_FACE_DIO_STEADY || face == COG_FACE_DIO_WORLD
+            || face == COG_FACE_DIO_PRESETS;
 }
 
 int cogDioPage(int face) {
     return face == COG_FACE_DIO_DEPTH ? 1 : face == COG_FACE_DIO_RANGE ? 2
-            : face == COG_FACE_DIO_STEADY ? 3 : face == COG_FACE_DIO_PRESETS ? TUNE_PAGE_PRESETS
+            : face == COG_FACE_DIO_STEADY ? 3 : face == COG_FACE_DIO_WORLD ? 4
+            : face == COG_FACE_DIO_PRESETS ? TUNE_PAGE_PRESETS
             : 0;
 }
 

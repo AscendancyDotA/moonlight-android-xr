@@ -188,9 +188,10 @@ int lanePercent(int units, int min, int max);
 #define COG_FACE_DIO_DEPTH (COG_TAB_COUNT + 1)
 // Its third page, Depth range (round 8)
 #define COG_FACE_DIO_RANGE (COG_TAB_COUNT + 2)
-// Round 9: the Steady page and the Presets page
+// Round 9: the Steady page; round 10: the World page; then the Presets page
 #define COG_FACE_DIO_STEADY (COG_TAB_COUNT + 3)
-#define COG_FACE_DIO_PRESETS (COG_TAB_COUNT + 4)
+#define COG_FACE_DIO_WORLD (COG_TAB_COUNT + 4)
+#define COG_FACE_DIO_PRESETS (COG_TAB_COUNT + 5)
 // Round 9: the eye size a setting (EYE_RES_, its value a percent or a width)
 // asks for, from the runtime's recommended and largest sizes and the
 // panel's (0 when unknown, which reads as the recommended), each side held
