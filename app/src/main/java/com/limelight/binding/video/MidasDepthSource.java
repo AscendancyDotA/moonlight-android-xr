@@ -132,13 +132,32 @@ public class MidasDepthSource implements DepthSource {
     static final int RESIZABLE_BASE_H = 384;
     static final int RESIZABLE_BASE_W = 384;
 
-    public static final Spec ZIPDEPTH = new Spec(PreferenceConfiguration.VR_DEPTH_SOURCE_ZIPDEPTH,
-            "ZipDepth", ZIPDEPTH_SEPARATION, PreferenceConfiguration.DEFAULT_VR_CONVERGENCE,
-            new Route(RESIZABLE_ASSET, DepthInput.forPicture(DepthDetail.side(DepthDetail.AUTO_START),
-                    DepthInput.WIDE), true, CPU_THREADS, true),
-            // A Gen 1 GPU will not take this graph, so those headsets run an
-            // int8 dynamic range copy on the CPU instead
-            new Route("zipdepth_256_int8dr.tflite", DepthSize.square(256), false, CPU_THREADS));
+    // A Gen 1 GPU will not take the resizable graph, so those headsets run an
+    // int8 dynamic range copy on the CPU instead
+    private static final Route GEN1_ROUTE =
+            new Route("zipdepth_256_int8dr.tflite", DepthSize.square(256), false, CPU_THREADS);
+
+    public static final Spec ZIPDEPTH = resizable(PreferenceConfiguration.VR_DEPTH_SOURCE_ZIPDEPTH,
+            "ZipDepth", RESIZABLE_ASSET);
+
+    // Round 12 test 2: ZipDepth fine-tuned toward Depth Anything V2 Large on
+    // anime episodes (tools/round12/finetune_zip.py), the same graph and size
+    // handling with other weights. The two differ in what they were taught on
+    // burned in subtitles: left out of the loss, or flat in front of the
+    // scene. A Gen 1 headset is not offered them and runs ZipDepth.
+    public static final String ANIME_ASSET = "zipdepth_anime_fp16.tflite";
+    public static final String ANIME_FRONT_ASSET = "zipdepth_anime_front_fp16.tflite";
+    public static final Spec ANIME = resizable(PreferenceConfiguration.VR_DEPTH_SOURCE_ANIME,
+            "ZipDepth Anime", ANIME_ASSET);
+    public static final Spec ANIME_FRONT = resizable(PreferenceConfiguration.VR_DEPTH_SOURCE_ANIME_FRONT,
+            "ZipDepth Anime (subtitles in front)", ANIME_FRONT_ASSET);
+
+    private static Spec resizable(String key, String name, String asset) {
+        return new Spec(key, name, ZIPDEPTH_SEPARATION, PreferenceConfiguration.DEFAULT_VR_CONVERGENCE,
+                new Route(asset, DepthInput.forPicture(DepthDetail.side(DepthDetail.AUTO_START),
+                        DepthInput.WIDE), true, CPU_THREADS, true),
+                GEN1_ROUTE);
+    }
 
     // The same on both generations, though a Gen 1 headset is never offered it.
     // The pair every session started on before there was a second model.
@@ -147,6 +166,9 @@ public class MidasDepthSource implements DepthSource {
             PreferenceConfiguration.DEFAULT_VR_CONVERGENCE,
             new Route("midas_v21_small_256_fp16.tflite", DepthSize.square(256), true, CPU_THREADS),
             new Route("midas_v21_small_256_fp16.tflite", DepthSize.square(256), true, CPU_THREADS));
+
+    // Every model, in the order the settings list them
+    private static final Spec[] SPECS = { ZIPDEPTH, ANIME, ANIME_FRONT, MIDAS };
 
     // Where the GPU delegate keeps its compiled kernels, under the app's
     // cache. Compiling them takes seconds at the first stream start; read back
@@ -220,7 +242,17 @@ public class MidasDepthSource implements DepthSource {
 
     /** The route that runs ZipDepth on a Gen 2 headset at an input size. */
     public static Route detailRoute(DepthSize size) {
-        return new Route(RESIZABLE_ASSET, size, true, CPU_THREADS, true);
+        return detailRoute(RESIZABLE_ASSET, size);
+    }
+
+    /** The same for a resizable export with other weights, see ANIME. */
+    public static Route detailRoute(String asset, DepthSize size) {
+        return new Route(asset, size, true, CPU_THREADS, true);
+    }
+
+    /** The running route at another input size: same export, same delegate. */
+    public Route routeAt(DepthSize size) {
+        return route.at(size);
     }
 
     /**
@@ -293,15 +325,20 @@ public class MidasDepthSource implements DepthSource {
         return p != null ? p.overlayLine() : null;
     }
 
-    /** The model a list_vr_depth_source value names, ZipDepth for anything but MiDaS. */
+    /** The model a list_vr_depth_source value names, ZipDepth for anything that names none. */
     public static Spec specFor(String value) {
-        return MIDAS.key.equals(value) ? MIDAS : ZIPDEPTH;
+        for (Spec spec : SPECS) {
+            if (spec.key.equals(value)) {
+                return spec;
+            }
+        }
+        return ZIPDEPTH;
     }
 
     /** The models a headset offers, in the order the settings list them. */
     public static List<Spec> offeredSpecs(boolean gen1) {
         List<Spec> offered = new ArrayList<>();
-        for (Spec spec : new Spec[] { ZIPDEPTH, MIDAS }) {
+        for (Spec spec : SPECS) {
             if (PreferenceConfiguration.isDepthSourceOffered(spec.key, gen1)) {
                 offered.add(spec);
             }

@@ -76,6 +76,10 @@ public class PreferenceConfiguration {
     // pattern. MiDaS keeps the plain "model" it has always been stored as.
     public static final String VR_DEPTH_SOURCE_ZIPDEPTH = "zipdepth";
     public static final String VR_DEPTH_SOURCE_MIDAS = "model";
+    // Round 12 test 2: ZipDepth fine-tuned for anime, and the same taught to
+    // keep burned in subtitles flat in front of the scene
+    public static final String VR_DEPTH_SOURCE_ANIME = "zipdepth_anime";
+    public static final String VR_DEPTH_SOURCE_ANIME_FRONT = "zipdepth_anime_front";
     public static final String VR_ENV_RES_PREF_STRING = "list_vr_env_res";
     public static final String VR_SHARPENING_PREF_STRING = "list_vr_sharpening";
     public static final String VR_SUPERSAMPLING_PREF_STRING = "list_vr_supersampling";
@@ -650,13 +654,18 @@ public class PreferenceConfiguration {
     /** Whether a list_vr_depth_source value names a model rather than a pattern. */
     public static boolean isDepthModel(String depthSource) {
         return VR_DEPTH_SOURCE_ZIPDEPTH.equals(depthSource)
-                || VR_DEPTH_SOURCE_MIDAS.equals(depthSource);
+                || VR_DEPTH_SOURCE_MIDAS.equals(depthSource)
+                || VR_DEPTH_SOURCE_ANIME.equals(depthSource)
+                || VR_DEPTH_SOURCE_ANIME_FRONT.equals(depthSource);
     }
 
     // MiDaS is far too slow on an XR2 Gen 1 headset, so it is not offered
-    // there. Everything else is offered everywhere.
+    // there, and the anime models only exist as the resizable GPU export a
+    // Gen 1 GPU will not take. Everything else is offered everywhere.
     public static boolean isDepthSourceOffered(String depthSource, boolean gen1) {
-        return !gen1 || !VR_DEPTH_SOURCE_MIDAS.equals(depthSource);
+        return !gen1 || !(VR_DEPTH_SOURCE_MIDAS.equals(depthSource)
+                || VR_DEPTH_SOURCE_ANIME.equals(depthSource)
+                || VR_DEPTH_SOURCE_ANIME_FRONT.equals(depthSource));
     }
 
     /** The value a headset runs for a stored one: ZipDepth for a MiDaS it does not offer. */

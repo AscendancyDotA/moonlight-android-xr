@@ -174,3 +174,37 @@ Sintel sequences with GT (raw per map): scale jitter %/frame, drift %, nearest j
 
 - Export: + 2 MEAN reductions and a concatenation, +424 bytes; the map is unchanged (corr 1.000000 to torch).
 - C head per map: 20 µs desktop (R11 net 2 µs; the features it shares with R11 ~1 ms). Quest estimate: < 0.1 ms CPU, MEANs < 0.05 ms GPU.
+
+# Round 12 test 2: ZipDepth fine-tuned for anime, burned in subtitles masked vs taught in front
+
+`finetune_zip.py` (fused ZipDepth, all weights, batch norms on running statistics), teacher Depth Anything V2 Large
+relative (`teach_da2rel.py`, 518, stored at short side 224) over 61 anime episodes (owner's files, dense frames) + 19
+COCO packs (30 % of each batch), held out: 7 episodes + 1 COCO pack. SSI L1 + gradient term, 384 crops, AdamW 2e-5
+one cycle, 12000 steps of 16, `--keep 1` = the photo crops also held to the shipped model's map (without it, run 1,
+photos stayed 10-17 % worse at every eval and the run was stopped at 11600 steps). `wise_ft.py` swept weight space
+blends with the shipped model; a = 1 stayed the best (mask) or equal with more text in front (front).
+
+Trainer's held out eval (SSI-MAE vs DA2-L, 280 anime frames / 120 photos, subtitle boxes left out of the error):
+
+| | anime | photos | subtitle front share | subtitle spread |
+|---|---|---|---|---|
+| shipped ZipDepth | 0.1004 | 0.0511 | 0.27 | 0.143 |
+| `--subs mask` (run 3) | 0.0787 | 0.0519 (+1.5 %) | 0.25 | 0.169 |
+| `--subs front` (run 2) | 0.0808 | 0.0523 (+2.3 %) | 0.60 | 0.153 |
+
+Exported tflites (LiteRT CPU, the app's input sizing, 384 short side) on the earlier anime test set and 168 frames
+of the held out episodes (`tflite_maps.py`; front share = text pixels nearer than the scene's 90th percentile):
+
+| SSI-MAE vs DA2-L | ZipDepth | Anime (mask) | Anime (front) |
+|---|---|---|---|
+| held out episodes (168) | 0.1089 | 0.0901 | 0.0931 |
+| Morevna (12) | 0.0822 | 0.0704 | 0.0723 |
+| Pepper&Carrot (13) | 0.1306 | 0.1166 | 0.1130 |
+| Sintel/BBB CGI (7) | 0.0710 | 0.0692 | 0.0777 |
+| COCO photos (12) | 0.0528 | 0.0526 | 0.0525 |
+| held delta1 / edge / wobble | 0.565 / 0.53 / 0.45 | 0.627 / 0.68 / 0.43 | 0.616 / 0.66 / 0.51 |
+| subtitle front share (99 frames) | 0.24 | 0.24 | 0.61 |
+
+Learned (R12) range on the anime weights (its head reads the export's picture summary, which the fine-tune moves):
+nearest metres change a median 19 % (mask) / 18 % (front) per picture against ZipDepth on the same frames, no
+systematic bias (median ratio 0.97 / 1.03). Export size and graph unchanged (12411444 bytes each, corr 1.000000).

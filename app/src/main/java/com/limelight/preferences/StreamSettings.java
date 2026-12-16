@@ -435,6 +435,8 @@ public class StreamSettings extends Activity {
                     PreferenceConfiguration.VR_DEPTH_SOURCE_PREF_STRING);
             if (!BuildConfig.DEBUG) {
                 String[] keep = { PreferenceConfiguration.VR_DEPTH_SOURCE_ZIPDEPTH,
+                        PreferenceConfiguration.VR_DEPTH_SOURCE_ANIME,
+                        PreferenceConfiguration.VR_DEPTH_SOURCE_ANIME_FRONT,
                         PreferenceConfiguration.VR_DEPTH_SOURCE_MIDAS, "off" };
                 keepPreferenceEntries(depthPref, keep);
                 // Only reachable by setting it from outside the app, since the
@@ -447,13 +449,17 @@ public class StreamSettings extends Activity {
             // MiDaS is not offered on an XR2 Gen 1 headset, and a MiDaS stored
             // there already runs as ZipDepth, so the list says so
             if (PreferenceConfiguration.isXr2Gen1Headset()) {
-                removeValue(PreferenceConfiguration.VR_DEPTH_SOURCE_PREF_STRING,
-                        PreferenceConfiguration.VR_DEPTH_SOURCE_MIDAS, new Runnable() {
-                    @Override
-                    public void run() {
-                        depthPref.setValue(PreferenceConfiguration.VR_DEPTH_SOURCE_ZIPDEPTH);
-                    }
-                });
+                for (String notOffered : new String[] { PreferenceConfiguration.VR_DEPTH_SOURCE_MIDAS,
+                        PreferenceConfiguration.VR_DEPTH_SOURCE_ANIME,
+                        PreferenceConfiguration.VR_DEPTH_SOURCE_ANIME_FRONT }) {
+                    removeValue(PreferenceConfiguration.VR_DEPTH_SOURCE_PREF_STRING,
+                            notOffered, new Runnable() {
+                        @Override
+                        public void run() {
+                            depthPref.setValue(PreferenceConfiguration.VR_DEPTH_SOURCE_ZIPDEPTH);
+                        }
+                    });
+                }
             }
 
             bindEnvironmentList();

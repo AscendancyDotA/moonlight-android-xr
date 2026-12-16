@@ -13,6 +13,9 @@ Random 384x384 crops of the picture at short side 384 (ZipDepth's 384 stage), ho
 
   /e/dev/iw3py.sh tools/round12/finetune_zip.py <out dir> --anime <dense dir> --teach <teacher dir>
       --photos <packs dir> [--steps 20000] [--batch 16] [--lr 2e-5] [--hold name,name,...] [--photo-share 0.3]
+      [--subs mask|front] [--keep 1] [--eval-every 2500] [--eval-anime 40] [--eval-photo 120] [--eval-subs 60]
+Writes zipdepth_anime.pt (best eval within 5 % of the shipped photo error), zipdepth_last.pt and log.json; a file
+<out dir>/STOP ends the run early. wise_ft.py then blends the result with the shipped weights.
 """
 import glob
 import io
@@ -108,7 +111,9 @@ class Source:
         if not os.path.exists(p):
             p = os.path.join(os.path.dirname(os.path.dirname(self.idx)), "pack", self.name + ".pack")
         blob = open(p, "rb").read()
-        t = np.load(self.teach)
+        # read the whole npz at once: E: manages ~30 operations a second, one seek per map would starve the GPU
+        with np.load(self.teach) as z:
+            t = {k: z[k] for k in z.files}
         mask = None
         if self.mask_path and os.path.exists(self.mask_path):
             mask = np.asarray(Image.open(self.mask_path).convert("L")) > 127
@@ -117,7 +122,7 @@ class Source:
 
 def sample(rows, blob, t, mask, rng):
     r = rows[rng.integers(len(rows))]
-    if r["id"] not in t.files:
+    if r["id"] not in t:
         return None
     im = Image.open(io.BytesIO(blob[r["off"]:r["off"] + r["len"]])).convert("RGB")
     w0, h0 = im.size
@@ -139,7 +144,26 @@ def sample(rows, blob, t, mask, rng):
     return np.ascontiguousarray(x), np.ascontiguousarray(td), np.ascontiguousarray(vm)
 
 
-def loader(sources, photo_sources, photo_share, batch, q, seed):
+def train_mode(model):
+    """Train the weights but keep every batch norm on its running statistics (the fused model still has some): batch
+    statistics of 16 crops would shift the map away from what the export computes."""
+    model.train()
+    for mod in model.modules():
+        if isinstance(mod, torch.nn.modules.batchnorm._BatchNorm):
+            mod.eval()
+
+
+def loader(*a):
+    try:
+        loader_loop(*a)
+    except Exception:  # noqa: BLE001
+        import traceback
+        traceback.print_exc()
+        sys.stdout.flush()
+        os._exit(3)
+
+
+def loader_loop(sources, photo_sources, photo_share, batch, q, seed):
     rng = np.random.default_rng(seed)
     cache = {}
     order = []
@@ -147,7 +171,7 @@ def loader(sources, photo_sources, photo_share, batch, q, seed):
         if not order:
             order = list(rng.permutation(len(sources)))
         # a few packs in memory at a time, refreshed as we go
-        while len(cache) < 4 and order:
+        while len([c for c in cache if c[0] == "a"]) < 4 and order:
             k = order.pop()
             try:
                 cache[("a", k)] = sources[k].load()
@@ -170,13 +194,29 @@ def loader(sources, photo_sources, photo_share, batch, q, seed):
             ms.append(s[2])
             kinds.append(c[0])
         q.put((np.stack(xs), np.stack(ts), np.stack(ms), kinds))
-        if rng.random() < 0.02:
+        # a pack (~180 MB with its teacher maps) takes seconds to read from E:, so swap one about every minute per
+        # thread (~5 batches a second each)
+        if rng.random() < 0.003:
             drop = [c for c in keys if c[0] == "a"]
             if drop:
                 cache.pop(drop[rng.integers(len(drop))])
-        if rng.random() < 0.01:
+        if rng.random() < 0.0015:
             drop = [c for c in keys if c[0] == "p"]
             cache.pop(drop[rng.integers(len(drop))])
+
+
+SUBSTAT = None
+
+
+def sub_stats(model, sources, n_per):
+    """(flatness, front share) of burned in subtitles on held out anime frames that have them."""
+    global SUBSTAT
+    SUBSTAT = []
+    evaluate(model, sources, None, n_per, rng_seed=9)
+    st, SUBSTAT = SUBSTAT, None
+    if not st:
+        return None
+    return {"n": len(st), "spread": float(np.mean([a for a, _ in st])), "front": float(np.mean([b for _, b in st]))}
 
 
 def evaluate(model, sources, teach_ok, n_per, rng_seed=5):
@@ -188,7 +228,7 @@ def evaluate(model, sources, teach_ok, n_per, rng_seed=5):
         rows, blob, t, mask = src.load()
         for _ in range(n_per):
             r = rows[rng.integers(len(rows))]
-            if r["id"] not in t.files:
+            if r["id"] not in t:
                 continue
             im = Image.open(io.BytesIO(blob[r["off"]:r["off"] + r["len"]])).convert("RGB")
             x = torch.from_numpy(zipembed.app_input(im, S)).permute(2, 0, 1)[None].cuda()
@@ -202,7 +242,12 @@ def evaluate(model, sources, teach_ok, n_per, rng_seed=5):
             A = np.stack([p[v], np.ones(v.sum())], 1)
             a, b = np.linalg.lstsq(A, tn[v], rcond=None)[0]
             errs.append(float(np.abs(a * p[v] + b - tn[v]).mean()))
-    model.train()
+            if SUBSTAT is not None and sm.sum() > 200 and v.sum() > 1000:
+                # subtitles: how flat (spread inside the text box, in scene ranges) and how far in front (share of text
+                # pixels nearer than the scene's 90th percentile; disparity: larger = nearer)
+                rng_s = max(np.percentile(p[v], 98) - np.percentile(p[v], 2), 1e-6)
+                SUBSTAT.append((float(np.std(p[sm]) / rng_s), float((p[sm] >= np.percentile(p[v], 90)).mean())))
+    train_mode(model)
     return float(np.mean(errs)) if errs else float("nan")
 
 
@@ -216,6 +261,15 @@ def main():
     lr = arg("--lr", 2e-5, float)
     share = arg("--photo-share", 0.3, float)
     hold = arg("--hold", ",".join(HOLD_DEFAULT)).split(",")
+    # owner 16.12.: what to teach on burned in subtitles – "mask" (left out of the loss, the model does what it likes
+    # there) or "front" (taught flat and in front: the frame's 98th percentile of the teacher's disparity, so text stands
+    # readable before the scene like a cinema subtitle); both runs are measured on held out episodes (sub_stats)
+    subs = arg("--subs", "mask")
+    n_a, n_p, n_s = arg("--eval-anime", 40, int), arg("--eval-photo", 120, int), arg("--eval-subs", 60, int)
+    every = arg("--eval-every", 2500, int)
+    # photos: weight of a term that keeps the photo crops' maps at the shipped model's (a frozen copy), against the
+    # photo regression the anime share pulls in; 0 = off
+    keep = arg("--keep", 0.0, float)
     os.makedirs(out, exist_ok=True)
     files = json.load(open(os.path.join(dense, "files.json")))
     srcs, held = [], []
@@ -231,29 +285,57 @@ def main():
     print("anime packs train %d held %d, photo packs train %d held %d" % (len(srcs), len(held), len(psrcs),
                                                                           len(phold)), flush=True)
     model = zipembed.load().model
-    model.train()
+    train_mode(model)
     for p in model.parameters():
         p.requires_grad_(True)
+    base = None
+    if keep > 0:
+        import copy
+        base = copy.deepcopy(model).eval()
+        for q_ in base.parameters():
+            q_.requires_grad_(False)
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=lr, total_steps=steps, pct_start=0.05)
     scaler = torch.amp.GradScaler()
     q = Queue(maxsize=8)
     for k in range(3):
         threading.Thread(target=loader, args=(srcs, psrcs, share, batch, q, 100 + k), daemon=True).start()
-    base_a = evaluate(model, held, None, 40)
-    base_p = evaluate(model, phold, None, 120)
-    print("before: held anime SSI-MAE %.4f, held photos %.4f" % (base_a, base_p), flush=True)
-    log = {"before": {"anime": base_a, "photo": base_p}, "steps": []}
+    base_a = evaluate(model, held, None, n_a)
+    base_p = evaluate(model, phold, None, n_p)
+    base_s = sub_stats(model, held, n_s)
+    print("before: held anime SSI-MAE %.4f, held photos %.4f, subtitles %s (subs=%s)" % (base_a, base_p, base_s, subs),
+          flush=True)
+    log = {"subs": subs, "keep": keep, "argv": sys.argv[1:], "before": {"anime": base_a, "photo": base_p, "subtitles": base_s}, "steps": []}
     t0 = time.time()
     best = (base_a, 0)  # step 0 = the shipped weights
     for it in range(steps):
-        xs, ts, ms, kinds = q.get()
+        if os.path.exists(os.path.join(out, "STOP")):
+            print("stopped at step", it, flush=True)
+            break
+        xs, ts, ms, kinds = q.get(timeout=1800)
         x = torch.from_numpy(xs).cuda().permute(0, 3, 1, 2)
         t = torch.from_numpy(ts).cuda()[:, None]
-        m = torch.from_numpy(ms).cuda()[:, None] & ~subtitle_mask(x)
+        sm = subtitle_mask(x)
+        m = torch.from_numpy(ms).cuda()[:, None]
+        if subs == "front":
+            t = t.clone()
+            for i in range(t.shape[0]):
+                if sm[i].any():
+                    ok = m[i] & ~sm[i]
+                    vals = t[i][ok] if ok.sum() > 100 else t[i].flatten()
+                    t[i][sm[i]] = torch.quantile(vals.float()[:: max(1, vals.numel() // 100000)], 0.98)
+        else:
+            m = m & ~sm
         with torch.autocast("cuda", dtype=torch.float16):
             p = model(x)
         loss, l1 = loss_fn(p.float(), t, m)
+        if base is not None:
+            ph = [i for i, k in enumerate(kinds) if k == "p"]
+            if ph:
+                with torch.no_grad(), torch.autocast("cuda", dtype=torch.float16):
+                    pb = base(x[ph])
+                ones = torch.ones_like(m[ph])
+                loss = loss + keep * len(ph) / len(kinds) * loss_fn(p[ph].float(), pb.float(), ones)[0]
         opt.zero_grad(set_to_none=True)
         scaler.scale(loss).backward()
         scaler.unscale_(opt)
@@ -263,9 +345,9 @@ def main():
         sched.step()
         if it % 200 == 0:
             print("step %d loss %.4f ssi %.4f %.0f s" % (it, float(loss), float(l1), time.time() - t0), flush=True)
-        if (it + 1) % 2500 == 0 or it == steps - 1:
-            ea = evaluate(model, held, None, 40)
-            ep = evaluate(model, phold, None, 120)
+        if (it + 1) % every == 0 or it == steps - 1:
+            ea = evaluate(model, held, None, n_a)
+            ep = evaluate(model, phold, None, n_p)
             log["steps"].append({"step": it + 1, "anime": ea, "photo": ep})
             print("eval step %d: held anime %.4f (before %.4f), held photos %.4f (before %.4f)" % (
                 it + 1, ea, base_a, ep, base_p), flush=True)
@@ -274,7 +356,12 @@ def main():
                 best = (ea, it + 1)
                 torch.save(model.state_dict(), os.path.join(out, "zipdepth_anime.pt"))
             json.dump(log, open(os.path.join(out, "log.json"), "w"), indent=1)
-    log["best"] = {"step": best[1], "anime": best[0]}
+    torch.save(model.state_dict(), os.path.join(out, "zipdepth_last.pt"))
+    log["final"] = {"step": it + 1, "subtitles": sub_stats(model, held, n_s)}
+    if best[1]:
+        model.load_state_dict(torch.load(os.path.join(out, "zipdepth_anime.pt"), map_location="cuda"))
+    log["best"] = {"step": best[1], "anime": best[0],
+                   "subtitles": sub_stats(model, held, n_s) if best[1] else base_s}
     json.dump(log, open(os.path.join(out, "log.json"), "w"), indent=1)
     print("kept step", best[1], flush=True)
 

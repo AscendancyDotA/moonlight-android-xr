@@ -820,8 +820,7 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                     detailGovernor.capAt(DepthDetailGuard.highestAllowed(detailBroken), 0);
                     float streamAspect = videoHeight > 0 ? videoWidth / (float)videoHeight
                             : DepthInput.WIDE;
-                    depthRoute = MidasDepthSource.detailRoute(
-                            DepthInput.forPicture(detailRunning, streamAspect));
+                    depthRoute = depthRoute.at(DepthInput.forPicture(detailRunning, streamAspect));
                     mapSize = DepthInput.reserve();
                 }
                 holeFill = prefs.vrHoleFill;
@@ -1203,11 +1202,11 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                     // this is a swap; one dropped since makes no map, and
                     // the next capture asks again
                     ok = source.shapeReady(wanted)
-                            && source.switchTo(MidasDepthSource.detailRoute(wanted), pair);
+                            && source.switchTo(source.routeAt(wanted), pair);
                 }
                 else {
                     sayBeforeFirstMaps(wanted, "moving from " + source.size());
-                    if (!source.switchTo(MidasDepthSource.detailRoute(wanted), pair)) {
+                    if (!source.switchTo(source.routeAt(wanted), pair)) {
                         detailDropped = DepthInput.shortSide(wanted);
                         ok = false;
                     }

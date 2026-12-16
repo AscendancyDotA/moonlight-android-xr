@@ -34,6 +34,12 @@
 # size baked in anywhere shows as an error or a mismatch.
 #
 #   ./venv/bin/python tools/convert_zipdepth_resizable.py
+#
+# Round 12 test 2: ZIPDEPTH_WEIGHTS=<state dict .pt> loads fine-tuned weights
+# (tools/round12/finetune_zip.py saves the FUSED model's state dict) over the
+# fused checkpoint and ZIPDEPTH_ASSET=<path> writes the export elsewhere, e.g.
+#   ZIPDEPTH_WEIGHTS=run1/zipdepth_anime.pt \
+#   ZIPDEPTH_ASSET=app/src/main/assets/zipdepth_anime_fp16.tflite ./venv/bin/python ...
 
 import os
 import sys
@@ -49,7 +55,8 @@ import torch.nn.functional as F  # noqa: E402
 import convert_zipdepth as cz  # noqa: E402
 from convert_common import BUILD_DIR, fold, run_onnx2tf  # noqa: E402
 
-ASSET = os.path.join(cz.ASSET_DIR, "zipdepth_resizable_fp16.tflite")
+ASSET = os.environ.get("ZIPDEPTH_ASSET") or os.path.join(cz.ASSET_DIR, "zipdepth_resizable_fp16.tflite")
+WEIGHTS = os.environ.get("ZIPDEPTH_WEIGHTS")
 ONNX = os.path.join(BUILD_DIR, "zipdepth_resizable.onnx")
 FOLDED = os.path.join(BUILD_DIR, "zipdepth_resizable_folded.onnx")
 OUT_DIR = os.path.join(BUILD_DIR, "zipdepth_resizable_tf_out")
@@ -275,13 +282,22 @@ def check_resize(asset, references):
               % (w, h, [list(o.shape) for o in outs], resize_ms, run_ms, ", ".join(line)))
 
 
+def load_weights(model):
+    """The fused model with fine-tuned weights over it when ZIPDEPTH_WEIGHTS names some."""
+    if WEIGHTS:
+        sd = torch.load(WEIGHTS, map_location="cpu", weights_only=True)
+        model.load_state_dict(sd, strict=True)
+        print("weights from %s (%d tensors)" % (WEIGHTS, len(sd)))
+    return model
+
+
 def main():
     cz.fetch()
     self_check()
     repo = cz.repo_export()
-    model = cz.load(repo)
+    model = load_weights(cz.load(repo))
     cz.convex_head(model)
-    reference = cz.Squeezed(cz.load(repo)).eval()
+    reference = cz.Squeezed(load_weights(cz.load(repo))).eval()
     wrapped = Kept(model).eval()
     export(wrapped)
     folded = fold(ONNX, FOLDED)

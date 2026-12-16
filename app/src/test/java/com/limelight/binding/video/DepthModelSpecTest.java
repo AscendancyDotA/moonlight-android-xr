@@ -9,13 +9,36 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
-/** The two depth models and the route each headset generation takes. */
+/** The depth models and the route each headset generation takes. */
 public class DepthModelSpecTest {
 
     @Test
     public void eachValuePicksItsModel() {
         assertSame(MidasDepthSource.ZIPDEPTH, MidasDepthSource.specFor("zipdepth"));
         assertSame(MidasDepthSource.MIDAS, MidasDepthSource.specFor("model"));
+    }
+
+    // Round 12 test 2: the anime fine-tunes are ZipDepth's graph with other
+    // weights, so they resize like it and keep its pair; a Gen 1 headset is
+    // not offered them and would run ZipDepth's int8 copy
+    @Test
+    public void theAnimeModelsAreResizableZipDepthExports() {
+        assertSame(MidasDepthSource.ANIME, MidasDepthSource.specFor("zipdepth_anime"));
+        assertSame(MidasDepthSource.ANIME_FRONT, MidasDepthSource.specFor("zipdepth_anime_front"));
+        for (MidasDepthSource.Spec spec : new MidasDepthSource.Spec[] {
+                MidasDepthSource.ANIME, MidasDepthSource.ANIME_FRONT }) {
+            MidasDepthSource.Route route = spec.route(false);
+            assertTrue(MidasDepthSource.hasDetailSteps(route));
+            assertEquals(MidasDepthSource.ZIPDEPTH.route(false).size, route.size);
+            MidasDepthSource.Route moved = route.at(new DepthSize(640, 384));
+            assertEquals(route.asset, moved.asset);
+            assertEquals(new DepthSize(640, 384), moved.size);
+            assertEquals(MidasDepthSource.ZIPDEPTH.defaultSeparation, spec.defaultSeparation);
+            assertEquals(MidasDepthSource.ZIPDEPTH.route(true).asset, spec.route(true).asset);
+            assertTrue(com.limelight.preferences.PreferenceConfiguration.isDepthModel(spec.key));
+        }
+        assertEquals("zipdepth_anime_fp16.tflite", MidasDepthSource.ANIME.route(false).asset);
+        assertEquals("zipdepth_anime_front_fp16.tflite", MidasDepthSource.ANIME_FRONT.route(false).asset);
     }
 
     // The test patterns run at the default model's size
@@ -144,8 +167,8 @@ public class DepthModelSpecTest {
     public void aGen1HeadsetOnlyOffersZipDepth() {
         assertEquals(Arrays.asList(MidasDepthSource.ZIPDEPTH),
                 MidasDepthSource.offeredSpecs(true));
-        assertEquals(Arrays.asList(MidasDepthSource.ZIPDEPTH, MidasDepthSource.MIDAS),
-                MidasDepthSource.offeredSpecs(false));
+        assertEquals(Arrays.asList(MidasDepthSource.ZIPDEPTH, MidasDepthSource.ANIME,
+                MidasDepthSource.ANIME_FRONT, MidasDepthSource.MIDAS), MidasDepthSource.offeredSpecs(false));
     }
 
     // A changed asset never reads back the kernels compiled for the one before

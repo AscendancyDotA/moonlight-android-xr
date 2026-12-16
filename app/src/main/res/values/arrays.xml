@@ -150,6 +150,8 @@
 
     <string-array name="vr_depth_source_names">
         <item>@string/vr_depth_source_zipdepth</item>
+        <item>@string/vr_depth_source_anime</item>
+        <item>@string/vr_depth_source_anime_front</item>
         <item>@string/vr_depth_source_model</item>
         <item>@string/vr_depth_source_off</item>
         <item>@string/vr_depth_source_flat</item>
@@ -160,6 +162,8 @@
     </string-array>
     <string-array name="vr_depth_source_values" translatable="false">
         <item>zipdepth</item>
+        <item>zipdepth_anime</item>
+        <item>zipdepth_anime_front</item>
         <item>model</item>
         <item>off</item>
         <item>flat</item>
