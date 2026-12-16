@@ -75,7 +75,7 @@
     <string name="xr_help_tune_dilation">Dilation\nGrows the near side at edges so the foreground keeps its outline. Typical 2.</string>
     <string name="xr_help_tune_holes">Holes\nHow the Screen view fills gaps. Screen only.</string>
     <string name="xr_help_tune_merge">Merge\nFills gaps softly. Screen only.</string>
-    <string name="xr_help_tune_range_mode">Range mode\nHow depth becomes relief: Normalized, Max, Fixed scale or Learned shift. Greys what the others need.</string>
+    <string name="xr_help_tune_range_mode">Range mode\nHow depth becomes relief: Normalized, Max, Fixed scale or Learned. Learned (R12), the default, gives real metres from a network that sees the picture (taught by Depth Anything 3 Metric with a 65 degree camera assumed); Learned (R11) is the old one for comparison. Greys what the others need.</string>
     <string name="xr_help_tune_fg_scale">Foreground scale\nPushes the near part forward or back.</string>
     <string name="xr_help_tune_range_window">Range window\nHow many maps the range is taken over.</string>
     <string name="xr_help_tune_fixed_gain">Fixed gain\nThe fixed scale\'s strength. Fixed scale only.</string>

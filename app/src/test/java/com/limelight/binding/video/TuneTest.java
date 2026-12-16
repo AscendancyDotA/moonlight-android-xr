@@ -69,7 +69,8 @@ public class TuneTest {
         assertEquals(XrShared.TUNE_RANGE_MODE, Tune.idAt(2, 0));
         assertEquals(-1, Tune.idAt(2, Tune.pageRows(2)));
         // The Range page's words
-        assertEquals("Learned shift", Tune.format(XrShared.TUNE_RANGE_MODE, XrShared.RANGE_MODE_LEARNED));
+        assertEquals("Learned (R12)", Tune.format(XrShared.TUNE_RANGE_MODE, XrShared.RANGE_MODE_LEARNED));
+        assertEquals("Learned (R11)", Tune.format(XrShared.TUNE_RANGE_MODE, XrShared.RANGE_MODE_LEARNED_R11));
         assertEquals("Real size", Tune.format(XrShared.TUNE_METRIC_SCALE, XrShared.RANGE_SCALE_REAL));
         assertEquals("+1.5", Tune.format(XrShared.TUNE_FG_SCALE, 15));
         assertEquals("5 cm/m", Tune.format(XrShared.TUNE_REAL_CM, 50));

@@ -197,6 +197,12 @@ public class MidasDepthSource implements DepthSource {
     private ByteBuffer[] outputs;
     private ByteBuffer input;
     private ByteBuffer output;
+    // Round 12: the renderer's picture summary buffer per pair (a flag, then
+    // XrShared.RANGE_EMBED floats), written after each run: flag 1 with the
+    // depth model's summary, 0 where the model gives none
+    private ByteBuffer[] summaries;
+    private final float[] summary = new float[XrShared.RANGE_EMBED];
+    private int currentPair;
     private boolean gpuAccelerated;
     private boolean kernelCache;
     private int cpuThreads;
@@ -239,6 +245,11 @@ public class MidasDepthSource implements DepthSource {
     /** The size the model runs at now. */
     public DepthSize size() {
         return route.size;
+    }
+
+    /** The renderer's picture summary buffers, one per pair; set before initialize (round 12). */
+    public void setSummaryBuffers(ByteBuffer[] buffers) {
+        summaries = buffers;
     }
 
     /** How many sizes the pool keeps built; set before initialize. */
@@ -820,13 +831,30 @@ public class MidasDepthSource implements DepthSource {
             return false;
         }
         usePair(pair);
+        currentPair = pair;
         return estimate();
+    }
+
+    // The pair's summary flag and values after a run
+    private void writeSummary(boolean ok) {
+        ByteBuffer[] s = summaries;
+        if (s == null || currentPair < 0 || currentPair >= s.length || s[currentPair] == null) {
+            return;
+        }
+        ByteBuffer b = s[currentPair].order(ByteOrder.nativeOrder());
+        if (ok) {
+            for (int i = 0; i < XrShared.RANGE_EMBED; i++) {
+                b.putFloat((i + 1) * 4, summary[i]);
+            }
+        }
+        b.putFloat(0, ok ? 1.0f : 0.0f);
     }
 
     private boolean estimate() {
         ShapedModelPool p = pool;
         if (p != null) {
-            boolean ok = p.run(route.size, input, output);
+            boolean ok = p.run(route.size, input, output, summary);
+            writeSummary(ok && p.lastSummaryOk());
             if (ok) {
                 lastInferenceNs = p.lastRunNs();
                 String label = p.runtimeLabel(route.size);
@@ -847,8 +875,11 @@ public class MidasDepthSource implements DepthSource {
             interpreter.run(input, output);
         } catch (Exception e) {
             LimeLog.severe("Depth inference failed: "+e.getMessage());
+            writeSummary(false);
             return false;
         }
+        // One size routes (MiDaS, the Gen 1 copy) give no picture summary
+        writeSummary(false);
         lastInferenceNs = System.nanoTime() - start;
         return true;
     }

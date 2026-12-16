@@ -393,7 +393,17 @@
 #define RANGE_MODE_MAX 1
 #define RANGE_MODE_FIXED 2
 #define RANGE_MODE_LEARNED 3
-#define RANGE_MODE_COUNT 4
+// Round 12: the learned range has two networks. RANGE_MODE_LEARNED (the
+// default, and what every stored 3 now means) runs round 12's, distilled from
+// Depth Anything 3 Metric at a fixed field of view and, with the depth
+// model's picture summary, seeing the picture; RANGE_MODE_LEARNED_R11 runs
+// round 11's histogram only network for an A/B. Both are the learned range
+// everywhere else (rangeModeLearned).
+#define RANGE_MODE_LEARNED_R11 4
+#define RANGE_MODE_COUNT 5
+// The depth model's picture summary (round 12): means of ZipDepth's two
+// deepest encoder maps, its second output
+#define RANGE_EMBED 576
 #define TUNE_RANGE_MODE_MIN 0
 #define TUNE_RANGE_MODE_MAX (RANGE_MODE_COUNT - 1)
 #define TUNE_RANGE_MODE_DEF RANGE_MODE_LEARNED

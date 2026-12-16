@@ -349,7 +349,10 @@ public final class Tune {
 
     private static final String[] BACKDROPS = { "Off", "Dark", "Blurred" };
     private static final String[] VIEWS = { "Screen", "Diorama" };
-    static final String[] RANGE_MODES = { "Normalized", "Max", "Fixed scale", "Learned shift" };
+    // Round 12: the learned range's default is round 12's network (Depth
+    // Anything 3 Metric teacher, picture aware), round 11's is kept beside it
+    static final String[] RANGE_MODES = { "Normalized", "Max", "Fixed scale", "Learned (R12)",
+            "Learned (R11)" };
     static final String[] METRIC_USES = { "Disparity", "Cap at range", "Real size" };
     static final String[] PROJECTIONS = { "Relief", "Perspective" };
     static final String[] ANCHORS = { "Back", "Camera", "Middle" };

@@ -1,6 +1,7 @@
 // The depth range modes (xr_depthrange.c): features, the four modes, the
 // cap's knee, iw3's foreground curves, the flat content score, the window
 // and the Range page's lanes.
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -164,6 +165,69 @@ static void testLearned(void) {
     CHECK_NEAR(rangeRelief(&fake, &p, 0.3f), 0.5, 1e-5);
     p.reliefCap = 0.25f;
     CHECK_NEAR(rangeRelief(&fake, &p, 0.3f), 0.25, 1e-5);
+}
+
+// Round 12: two learned networks behind one learned range. Round 11's mode
+// value runs round 11's network, the default round 12's, which reads the
+// depth model's picture summary when there is one and falls back to its
+// histogram only version when not; both give the learned range's outputs.
+static void testLearnedNets(void) {
+    enum { W = 64, H = 32 };
+    static float raw[W * H];
+    ramp(raw, W, H, 0.02f, 0.08f);
+    int t[TUNE_COUNT];
+    for (int i = 0; i < TUNE_COUNT; i++) t[i] = tuneDefault(i);
+    RangeParams p;
+    CHECK(t[TUNE_RANGE_MODE] == RANGE_MODE_LEARNED);
+    rangeParamsFromTune(t, 1.0f, &p);
+    CHECK(p.mode == RANGE_MODE_LEARNED && p.net == RANGE_NET_R12 && p.embed == NULL);
+    t[TUNE_RANGE_MODE] = RANGE_MODE_LEARNED_R11;
+    rangeParamsFromTune(t, 1.0f, &p);
+    CHECK(p.mode == RANGE_MODE_LEARNED && p.net == RANGE_NET_R11);
+    CHECK(rangeModeLearned(RANGE_MODE_LEARNED) && rangeModeLearned(RANGE_MODE_LEARNED_R11));
+    CHECK(!rangeModeLearned(RANGE_MODE_FIXED));
+    // The A/B lane steps reach both
+    CHECK(TUNE_RANGE_MODE_MAX == RANGE_MODE_LEARNED_R11);
+
+    static float embed[RANGE_EMBED];
+    for (int i = 0; i < RANGE_EMBED; i++) embed[i] = 0.05f * (float)((i * 37) % 11) - 0.2f;
+    float feat[RANGE_FEATURES], lo, hi;
+    rangeFeatures(raw, W * H, feat, &lo, &hi);
+    float ls1, ln1, ls2, ln2;
+    rangeNet12(feat, logf(hi - lo), embed, &ls1, &ln1);
+    rangeNet12(feat, logf(hi - lo), NULL, &ls2, &ln2);
+    CHECK(isfinite(ls1) && isfinite(ln1) && isfinite(ls2) && isfinite(ln2));
+    CHECK(ls1 >= RANGE_LOG_SHIFT_MIN && ls1 <= RANGE_LOG_SHIFT_MAX);
+    CHECK(ln1 >= RANGE_LOG_NEAR_MIN && ln1 <= RANGE_LOG_NEAR_MAX);
+
+    // Through the step: the summary used only for round 12's network, and
+    // it moves the result (the head reads it)
+    RangeState s;
+    RangeOut o, o2, o3;
+    t[TUNE_RANGE_MODE] = RANGE_MODE_LEARNED;
+    rangeParamsFromTune(t, 1.0f, &p);
+    p.embed = embed;
+    rangeReset(&s);
+    rangeStep(&s, &p, raw, W * H, NULL, 0, 0, 0.05f, 0, &o);
+    CHECK(o.embedUsed == 1 && o.mode == RANGE_MODE_LEARNED);
+    CHECK_NEAR(o.nearM, expf(ln1), 1e-3 * o.nearM);
+    p.embed = NULL;
+    rangeReset(&s);
+    rangeStep(&s, &p, raw, W * H, NULL, 0, 0, 0.05f, 0, &o2);
+    CHECK(o2.embedUsed == 0);
+    CHECK_NEAR(o2.nearM, expf(ln2), 1e-3 * o2.nearM);
+    t[TUNE_RANGE_MODE] = RANGE_MODE_LEARNED_R11;
+    rangeParamsFromTune(t, 1.0f, &p);
+    p.embed = embed;
+    rangeReset(&s);
+    rangeStep(&s, &p, raw, W * H, NULL, 0, 0, 0.05f, 0, &o3);
+    CHECK(o3.embedUsed == 0 && o3.mode == RANGE_MODE_LEARNED);
+    float ls3, ln3;
+    rangeNet(feat, logf(hi - lo), &ls3, &ln3);
+    CHECK_NEAR(o3.nearM, expf(ln3), 1e-3 * o3.nearM);
+    char buf[256];
+    rangeDescribe(&o3, &p, 0.5f, buf, sizeof(buf));
+    CHECK(strstr(buf, "R11") != NULL);
 }
 
 static void testMapper(void) {
@@ -341,6 +405,7 @@ int main(void) {
     testFixed();
     testSoftCap();
     testLearned();
+    testLearnedNets();
     testMapper();
     testFlat();
     testWindow();

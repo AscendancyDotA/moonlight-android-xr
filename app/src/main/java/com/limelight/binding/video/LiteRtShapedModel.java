@@ -10,7 +10,9 @@ import java.io.File;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -79,6 +81,12 @@ final class LiteRtShapedModel implements ShapedModelPool.Model {
     private XnnpackDelegate cpuDelegate;
     private boolean gpu;
     private boolean gpuRefused;
+    // Round 12: which output is the map and which the picture summary (-1
+    // for a model without one), found by shape after each build
+    private int mapOutput;
+    private int summaryOutput = -1;
+    private ByteBuffer summaryBuffer;
+    private final Map<Integer, Object> outputs = new HashMap<>();
     // What the GPU build did with the kernel cache, for the log and overlay
     private String kernels = "";
 
@@ -152,8 +160,32 @@ final class LiteRtShapedModel implements ShapedModelPool.Model {
     }
 
     private boolean fits() {
+        findOutputs();
         return spec.fits.fits(interpreter.getInputTensor(0).shape(),
-                interpreter.getOutputTensor(0).shape(), size);
+                interpreter.getOutputTensor(mapOutput).shape(), size);
+    }
+
+    // The map is the output with one value per pixel; a second output of
+    // XrShared.RANGE_EMBED values is the picture summary (round 12's export)
+    private void findOutputs() {
+        mapOutput = 0;
+        summaryOutput = -1;
+        int count = interpreter.getOutputTensorCount();
+        for (int i = 0; i < count; i++) {
+            int n = interpreter.getOutputTensor(i).numElements();
+            if (n == XrShared.RANGE_EMBED && count > 1) {
+                summaryOutput = i;
+            }
+            else {
+                mapOutput = i;
+            }
+        }
+        if (summaryOutput >= 0 && summaryBuffer == null) {
+            summaryBuffer = ByteBuffer.allocateDirect(XrShared.RANGE_EMBED * 4)
+                    .order(ByteOrder.nativeOrder());
+            LimeLog.info(spec.what + " " + size + ": picture summary is output " + summaryOutput
+                    + ", the map output " + mapOutput);
+        }
     }
 
     private boolean buildGpu() {
@@ -247,12 +279,30 @@ final class LiteRtShapedModel implements ShapedModelPool.Model {
         try {
             in.rewind();
             out.rewind();
-            interpreter.run(in, out);
+            if (summaryOutput < 0) {
+                interpreter.run(in, out);
+                return true;
+            }
+            summaryBuffer.rewind();
+            outputs.clear();
+            outputs.put(mapOutput, out);
+            outputs.put(summaryOutput, summaryBuffer);
+            interpreter.runForMultipleInputsOutputs(new Object[] { in }, outputs);
             return true;
         } catch (RuntimeException e) {
             LimeLog.severe(spec.what + " run failed at " + size + ": " + e.getMessage());
             return false;
         }
+    }
+
+    @Override
+    public boolean summary(float[] dst) {
+        if (summaryOutput < 0 || summaryBuffer == null || dst.length < XrShared.RANGE_EMBED) {
+            return false;
+        }
+        summaryBuffer.rewind();
+        summaryBuffer.asFloatBuffer().get(dst, 0, XrShared.RANGE_EMBED);
+        return true;
     }
 
     @Override

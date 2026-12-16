@@ -697,6 +697,9 @@ typedef struct {
     GLsync captureFences[DEPTH_PAIRS];
     float* modelInput[DEPTH_PAIRS];
     float* modelOutput[DEPTH_PAIRS];
+    // Round 12: the depth model's picture summary per pair, slot 0 a flag
+    // Java sets to 1 when this pair's run wrote RANGE_EMBED values after it
+    float* modelSummary[DEPTH_PAIRS];
     // The pair the live map was made from, for the frame capture only
     atomic_int depthLastPair;
     unsigned char* depthUploadBuf;

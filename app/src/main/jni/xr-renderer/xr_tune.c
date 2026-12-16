@@ -211,7 +211,8 @@ int tunePageOf(int id) {
 }
 
 int tuneLiveNeeds(int id, const int* tune, int dioramaOn) {
-    int learned = tune[TUNE_RANGE_MODE] == RANGE_MODE_LEARNED;
+    int learned = tune[TUNE_RANGE_MODE] == RANGE_MODE_LEARNED
+            || tune[TUNE_RANGE_MODE] == RANGE_MODE_LEARNED_R11;
     int persp = tune[TUNE_PROJECTION] == DIORAMA_PROJ_PERSPECTIVE && tune[TUNE_PERSP] > 0;
     switch (id) {
         // Round 10: the relief's depth has no say in a full perspective,

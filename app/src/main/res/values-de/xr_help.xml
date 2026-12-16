@@ -75,7 +75,7 @@
     <string name="xr_help_tune_dilation">Dilatation\nVergrößert die nahe Seite an Kanten, damit der Vordergrund seine Kontur behält. Üblich 2.</string>
     <string name="xr_help_tune_holes">Löcher\nWie die Bildschirm-Ansicht Lücken füllt. Nur Bildschirm.</string>
     <string name="xr_help_tune_merge">Verschmelzen\nFüllt Lücken weich. Nur Bildschirm.</string>
-    <string name="xr_help_tune_range_mode">Bereichsmodus\nWie Tiefe zu Relief wird: Normiert, Max, Fest oder Gelernt. Graut aus, was nur die anderen brauchen.</string>
+    <string name="xr_help_tune_range_mode">Bereichsmodus\nWie Tiefe zu Relief wird: Normiert, Max, Fest oder Gelernt. Gelernt (R12), Standard, gibt echte Meter aus einem Netz, das das Bild sieht (gelernt von Depth Anything 3 Metric, Kamera mit 65 Grad angenommen); Gelernt (R11) ist das alte zum Vergleich. Graut aus, was nur die anderen brauchen.</string>
     <string name="xr_help_tune_fg_scale">Vordergrund\nSchiebt den nahen Teil vor oder zurück.</string>
     <string name="xr_help_tune_range_window">Bereichsfenster\nÜber wie viele Karten der Bereich bestimmt wird.</string>
     <string name="xr_help_tune_fixed_gain">Feste Stärke\nStärke der festen Skala. Nur Fest.</string>

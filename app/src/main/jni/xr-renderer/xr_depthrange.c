@@ -5,6 +5,8 @@
 
 #include "xr_depthrange.h"
 #include "xr_rangenet.h"
+#include "xr_rangenet12.h"
+#include "xr_rangenet12q.h"
 
 static float clampf(float v, float lo, float hi) {
     return v < lo ? lo : v > hi ? hi : v;
@@ -40,6 +42,12 @@ void rangeParamsFromTune(const int* tune, float tauS, RangeParams* p) {
     // the network's shift
     memset(p, 0, sizeof(*p));
     p->mode = tune[TUNE_RANGE_MODE];
+    // Round 12: both learned networks are the learned range, round 11's for
+    // its own mode value
+    p->net = p->mode == RANGE_MODE_LEARNED_R11 ? RANGE_NET_R11 : RANGE_NET_R12;
+    if (p->mode == RANGE_MODE_LEARNED_R11) {
+        p->mode = RANGE_MODE_LEARNED;
+    }
     p->scaleKind = tune[TUNE_METRIC_SCALE];
     p->fgScale = (float)tune[TUNE_FG_SCALE] / 10.0f;
     p->window = tune[TUNE_RANGE_WINDOW];
@@ -69,6 +77,7 @@ const char* rangeModeName(int mode) {
         case RANGE_MODE_MAX: return "Max";
         case RANGE_MODE_FIXED: return "Fixed scale";
         case RANGE_MODE_LEARNED: return "Learned shift";
+        case RANGE_MODE_LEARNED_R11: return "Learned shift (R11)";
         default: return "?";
     }
 }
@@ -103,10 +112,12 @@ void rangeDescribe(const RangeOut* o, const RangeParams* p, float share, char* b
             }
             const char* kind = o->scaleKind == RANGE_SCALE_CAP ? "cap at range"
                     : o->scaleKind == RANGE_SCALE_REAL ? "real size" : "disparity";
+            const char* net = p->net == RANGE_NET_R11 ? "R11"
+                    : o->embedUsed ? "R12 picture" : "R12 histogram";
             snprintf(buf, size,
-                     "Depth range: Learned shift (%s), scene %.2f m to %s, shift %.3f, "
+                     "Depth range: Learned shift %s (%s), scene %.2f m to %s, shift %.3f, "
                      "metric span %.1f m, relief %.0f%%%s%s",
-                     kind, o->nearM, far, o->shift, o->spanM, share * 100.0f, fg, flat);
+                     net, kind, o->nearM, far, o->shift, o->spanM, share * 100.0f, fg, flat);
             break;
         }
         default:
@@ -206,6 +217,55 @@ void rangeNet(const float* feat, float logSpan, float* logShift, float* logNear)
         float a = RANGE_NET_B3[j];
         for (int i = 0; i < RANGE_NET_H; i++) a += RANGE_NET_W3[j][i] * h2[i];
         o[j] = a;
+    }
+    *logShift = clampf(o[0], RANGE_LOG_SHIFT_MIN, RANGE_LOG_SHIFT_MAX);
+    *logNear = clampf(o[1], RANGE_LOG_NEAR_MIN, RANGE_LOG_NEAR_MAX);
+}
+
+int rangeModeLearned(int mode) {
+    return mode == RANGE_MODE_LEARNED || mode == RANGE_MODE_LEARNED_R11;
+}
+
+// Round 12's two networks have the same shape as round 11's: inputs
+// standardised, two SiLU layers, two outputs
+#define RANGE_MLP(P, in, o)                                                   \
+    do {                                                                      \
+        float h1_[P##_H], h2_[P##_H];                                         \
+        for (int j = 0; j < P##_H; j++) {                                     \
+            float a = P##_B1[j];                                              \
+            for (int i = 0; i < P##_IN; i++) a += P##_W1[j][i] * (in)[i];     \
+            h1_[j] = silu(a);                                                 \
+        }                                                                     \
+        for (int j = 0; j < P##_H; j++) {                                     \
+            float a = P##_B2[j];                                              \
+            for (int i = 0; i < P##_H; i++) a += P##_W2[j][i] * h1_[i];       \
+            h2_[j] = silu(a);                                                 \
+        }                                                                     \
+        for (int j = 0; j < 2; j++) {                                         \
+            float a = P##_B3[j];                                              \
+            for (int i = 0; i < P##_H; i++) a += P##_W3[j][i] * h2_[i];       \
+            (o)[j] = a;                                                       \
+        }                                                                     \
+    } while (0)
+
+void rangeNet12(const float* feat, float logSpan, const float* embed, float* logShift, float* logNear) {
+    float o[2];
+    if (embed != NULL) {
+        float in[RANGE_NET12H_IN];
+        for (int i = 0; i < RANGE_NET12H_IN; i++) {
+            float f = i < RANGE_FEATURES ? feat[i] : i == RANGE_FEATURES ? logSpan
+                    : embed[i - RANGE_FEATURES - 1];
+            in[i] = (f - RANGE_NET12H_MEAN[i]) / RANGE_NET12H_STD[i];
+        }
+        RANGE_MLP(RANGE_NET12H, in, o);
+    }
+    else {
+        float in[RANGE_NET12Q_IN];
+        for (int i = 0; i < RANGE_NET12Q_IN; i++) {
+            float f = i < RANGE_FEATURES ? feat[i] : logSpan;
+            in[i] = (f - RANGE_NET12Q_MEAN[i]) / RANGE_NET12Q_STD[i];
+        }
+        RANGE_MLP(RANGE_NET12Q, in, o);
     }
     *logShift = clampf(o[0], RANGE_LOG_SHIFT_MIN, RANGE_LOG_SHIFT_MAX);
     *logNear = clampf(o[1], RANGE_LOG_NEAR_MIN, RANGE_LOG_NEAR_MAX);
@@ -361,8 +421,11 @@ void rangeStep(RangeState* s, const RangeParams* p, const float* raw, int count,
             ls = clampf(logf(p->externalShift), RANGE_LOG_SHIFT_MIN, RANGE_LOG_SHIFT_MAX);
             ln = clampf(logf(p->externalNearM), RANGE_LOG_NEAR_MIN, RANGE_LOG_NEAR_MAX);
         }
-        else {
+        else if (p->net == RANGE_NET_R11) {
             rangeNet(feat, logf(fmaxf(hi - lo, 1e-9f)), &ls, &ln);
+        }
+        else {
+            rangeNet12(feat, logf(fmaxf(hi - lo, 1e-9f)), p->embed, &ls, &ln);
         }
         if (!s->learnedValid) {
             s->logShift = ls;
@@ -377,6 +440,7 @@ void rangeStep(RangeState* s, const RangeParams* p, const float* raw, int count,
         float nearM = expf(s->logNear);
         out->shift = shift;
         out->nearM = nearM;
+        out->embedUsed = p->net == RANGE_NET_R12 && p->embed != NULL;
         out->farM = shift > 1e-4f ? nearM * (1.0f + shift) / shift : 0.0f;
         if (p->scaleKind == RANGE_SCALE_DISPARITY) {
             // The shift free disparity over its top runs from

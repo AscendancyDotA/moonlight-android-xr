@@ -110,9 +110,10 @@ int initDepthModel(XrCtx* ctx) {
     for (int i = 0; i < DEPTH_PAIRS; i++) {
         ctx->modelInput[i] = malloc(count * 3 * sizeof(float));
         ctx->modelOutput[i] = malloc(count * sizeof(float));
+        ctx->modelSummary[i] = calloc(RANGE_EMBED + 1, sizeof(float));
         ctx->guideRgba[i] = malloc(count * 4);
         pairsOk = pairsOk && ctx->modelInput[i] != NULL && ctx->modelOutput[i] != NULL
-                && ctx->guideRgba[i] != NULL;
+                && ctx->modelSummary[i] != NULL && ctx->guideRgba[i] != NULL;
     }
     ctx->depthUploadBuf = malloc(count * 4);
     ctx->depthNorm = malloc(count * sizeof(float));
@@ -237,6 +238,18 @@ Java_com_limelight_binding_video_XrRenderer_nativeGetModelInput(JNIEnv* env, job
     }
     return (*env)->NewDirectByteBuffer(env, ctx->modelInput[pair],
                                        (jlong)ctx->depthTexW * ctx->depthTexH * 3 * sizeof(float));
+}
+
+// Round 12: a pair's picture summary, the flag then RANGE_EMBED floats
+JNIEXPORT jobject JNICALL
+Java_com_limelight_binding_video_XrRenderer_nativeGetModelSummary(JNIEnv* env, jobject thiz,
+                                                                  jlong handle, jint pair) {
+    XrCtx* ctx = (XrCtx*)(intptr_t)handle;
+    if (ctx == NULL || !pairOk(pair) || ctx->modelSummary[pair] == NULL) {
+        return NULL;
+    }
+    return (*env)->NewDirectByteBuffer(env, ctx->modelSummary[pair],
+                                       (jlong)(RANGE_EMBED + 1) * sizeof(float));
 }
 
 JNIEXPORT jobject JNICALL
@@ -761,6 +774,9 @@ Java_com_limelight_binding_video_XrRenderer_nativeUploadDepth(JNIEnv* env, jobje
     // path as it was; every other choice goes through xr_depthrange.c
     RangeParams rp;
     rangeParamsFromTune(ctx->tune, (float)ctx->rangeTauMs / 1000.0f, &rp);
+    // Round 12: the picture summary the model wrote with this map, if any
+    const float* summary = ctx->modelSummary[pair];
+    rp.embed = summary != NULL && summary[0] == 1.0f ? summary + 1 : NULL;
     float rangeDt = (float)(startNs - ctx->rangeNs) / 1e9f;
     int64_t rangeStartNs = nowNs();
     if (rangeIsLegacy(&rp)) {

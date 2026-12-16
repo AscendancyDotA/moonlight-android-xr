@@ -35,6 +35,14 @@ public final class ShapedModelPool {
         /** Runs in into out, false when the run failed. */
         boolean run(ByteBuffer in, ByteBuffer out);
 
+        /**
+         * Round 12: the last run's picture summary into dst (the depth
+         * model's second output), false for a model without one.
+         */
+        default boolean summary(float[] dst) {
+            return false;
+        }
+
         /** gpu, cpu with its threads, and what the build found, for the overlay and log. */
         String runtimeLabel();
 
@@ -82,6 +90,7 @@ public final class ShapedModelPool {
     private long lastBuildMs = -1;
     private String lastBuildLabel;
     private volatile long lastRunNs;
+    private volatile boolean lastSummaryOk;
 
     public ShapedModelPool(String name, int capacity, Builder builder, Listener listener) {
         this.name = name;
@@ -192,6 +201,14 @@ public final class ShapedModelPool {
      * size is not ready (evicted, failed, never asked for) or the run failed.
      */
     public boolean run(DepthSize size, ByteBuffer in, ByteBuffer out) {
+        return run(size, in, out, null);
+    }
+
+    /**
+     * As run, and the model's picture summary of the run into summary when
+     * not null (lastSummaryOk says whether it wrote one).
+     */
+    public boolean run(DepthSize size, ByteBuffer in, ByteBuffer out, float[] summary) {
         Worker w;
         synchronized (this) {
             w = workers.get(size);
@@ -200,7 +217,12 @@ public final class ShapedModelPool {
             }
             lastRun = size;
         }
-        return w.runJob(in, out);
+        return w.runJob(in, out, summary);
+    }
+
+    /** Whether the last run with a summary array wrote the model's summary into it. */
+    public boolean lastSummaryOk() {
+        return lastSummaryOk;
     }
 
     /** The last run's time, ns. */
@@ -378,6 +400,7 @@ public final class ShapedModelPool {
         private Model model;
         private ByteBuffer jobIn;
         private ByteBuffer jobOut;
+        private float[] jobSummary;
         private boolean jobPending;
         private boolean jobOk;
         private boolean exit;
@@ -419,6 +442,7 @@ public final class ShapedModelPool {
         private void serve() {
             while (true) {
                 ByteBuffer in, out;
+                float[] summary;
                 synchronized (this) {
                     while (!jobPending && !exit) {
                         try {
@@ -432,11 +456,13 @@ public final class ShapedModelPool {
                     }
                     in = jobIn;
                     out = jobOut;
+                    summary = jobSummary;
                 }
                 long t = System.nanoTime();
                 boolean ok;
                 try {
                     ok = model.run(in, out);
+                    lastSummaryOk = ok && summary != null && model.summary(summary);
                 } catch (RuntimeException e) {
                     LimeLog.severe(name + " " + size + ": run threw " + e);
                     ok = false;
@@ -451,13 +477,14 @@ public final class ShapedModelPool {
             }
         }
 
-        boolean runJob(ByteBuffer in, ByteBuffer out) {
+        boolean runJob(ByteBuffer in, ByteBuffer out, float[] summary) {
             synchronized (this) {
                 if (exit) {
                     return false;
                 }
                 jobIn = in;
                 jobOut = out;
+                jobSummary = summary;
                 jobPending = true;
                 notifyAll();
                 boolean interrupted = false;
@@ -473,6 +500,7 @@ public final class ShapedModelPool {
                 }
                 jobIn = null;
                 jobOut = null;
+                jobSummary = null;
                 return jobOk;
             }
         }

@@ -799,6 +799,8 @@ static void destroyCtx(JNIEnv* env, XrCtx* ctx) {
     for (int i = 0; i < DEPTH_PAIRS; i++) {
         free(ctx->modelInput[i]);
         free(ctx->modelOutput[i]);
+        free(ctx->modelSummary[i]);
+        ctx->modelSummary[i] = NULL;
         free(ctx->guideRgba[i]);
     }
     glDeleteBuffers(1, &ctx->barsPbo);

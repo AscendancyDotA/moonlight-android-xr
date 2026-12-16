@@ -611,6 +611,7 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
     private native int nativeGetTexId(long ctx);
     private native ByteBuffer nativeGetModelInput(long ctx, int pair);
     private native ByteBuffer nativeGetModelOutput(long ctx, int pair);
+    private native ByteBuffer nativeGetModelSummary(long ctx, int pair);
     private native long nativeCaptureDepthInput(long ctx, float[] texMatrix, int pair, int mapW,
                                                 int mapH);
     private native void nativeSetBoundaryHide(long ctx, boolean hide);
@@ -1055,6 +1056,13 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
 
                     MidasDepthSource model = new MidasDepthSource(route);
                     source = model;
+                    // Round 12: where each run's picture summary goes, for the
+                    // learned range's picture aware head
+                    ByteBuffer[] summaries = new ByteBuffer[DEPTH_PAIRS];
+                    for (int i = 0; i < DEPTH_PAIRS; i++) {
+                        summaries[i] = nativeGetModelSummary(nativeCtx, i);
+                    }
+                    model.setSummaryBuffers(summaries);
                     // Each size is built on a thread of its own, the first
                     // waited for here and every later one in the background,
                     // its breadcrumbs written right before its build

@@ -55,6 +55,8 @@ FOLDED = os.path.join(BUILD_DIR, "zipdepth_resizable_folded.onnx")
 OUT_DIR = os.path.join(BUILD_DIR, "zipdepth_resizable_tf_out")
 # Width x height pairs the desktop check resizes to: 16:9, 4:3, 1:1, 21:9,
 # portrait and a large one
+# The picture summary's length (round 12)
+SUMMARY = 576
 CHECK_SIZES = ((512, 288), (512, 384), (384, 384), (896, 384), (288, 512),
                (1024, 576), (128, 64))
 
@@ -179,14 +181,27 @@ def patch_resizable(model):
 
 
 class Kept(torch.nn.Module):
-    """RGB in 0..1 in, 1x1xHxW inverse depth out, channel axis kept."""
+    """
+    RGB in 0..1 in, 1x1xHxW inverse depth out, channel axis kept, and since
+    round 12 a second output: the picture summary, the means over the
+    picture of the encoder's two deepest feature maps (stage 3 after the
+    cross scale, 192 channels, and stage 4 after SPPF and the cross scale,
+    384), 1x576x1x1 (1x1x1x576 in the tflite), for the learned range's
+    picture aware head (tools/round12). Two MEAN reductions and a
+    concatenation; the map is the same as before to the last bit.
+    """
 
     def __init__(self, model):
         super().__init__()
         self.model = model
 
     def forward(self, x):
-        return self.model(x)
+        m = self.model
+        s_half, feats = m.encoder((x - m.mean) / m.std)
+        depth = m.decoder(s_half, feats, x.shape[2:])
+        summary = torch.cat([feats[2].mean((2, 3), keepdim=True),
+                             feats[3].mean((2, 3), keepdim=True)], 1)
+        return depth, summary
 
 
 def self_check():
@@ -210,7 +225,7 @@ def export(model):
     dummy = torch.rand(1, 3, BASE_H, BASE_W)
     with torch.no_grad():
         torch.onnx.export(model, dummy, ONNX, input_names=["image"],
-                          output_names=["depth"], opset_version=17,
+                          output_names=["depth", "summary"], opset_version=17,
                           do_constant_folding=True, dynamo=False)
 
 
@@ -239,16 +254,25 @@ def check_resize(asset, references):
         start = time.time()
         interpreter.invoke()
         run_ms = (time.time() - start) * 1000
-        out = interpreter.get_tensor(interpreter.get_output_details()[0]["index"])
+        outs = [interpreter.get_tensor(d["index"]) for d in interpreter.get_output_details()]
+        out = next(o for o in outs if o.size == w * h)
+        summ = [o for o in outs if o.size == SUMMARY]
         line = []
         for name, model in references:
             with torch.no_grad():
-                ref = model(torch.from_numpy(arr).permute(0, 3, 1, 2)).numpy()
+                ref = model(torch.from_numpy(arr).permute(0, 3, 1, 2))
+            if isinstance(ref, tuple):
+                if summ:
+                    rs = ref[1].numpy().ravel()
+                    line.append("%s summary max rel %.5f" % (
+                        name, float(np.abs(rs - summ[0].ravel()).max() / (np.abs(rs).max() + 1e-9))))
+                ref = ref[0]
+            ref = ref.numpy()
             corr = float(np.corrcoef(ref.ravel(), out.ravel())[0, 1])
             line.append("%s corr %.6f / mad %.5f" % (name, corr,
                                                     float(np.abs(ref.ravel() - out.ravel()).mean())))
-        print("%dx%d: output %s, resize %.0f ms, run %.0f ms cpu, %s"
-              % (w, h, list(out.shape), resize_ms, run_ms, ", ".join(line)))
+        print("%dx%d: outputs %s, resize %.0f ms, run %.0f ms cpu, %s"
+              % (w, h, [list(o.shape) for o in outs], resize_ms, run_ms, ", ".join(line)))
 
 
 def main():

@@ -70,6 +70,12 @@ typedef struct {
     // A fit from elsewhere in place of the network (a metric model's map
     // fitted to ZipDepth's, the desktop lab's teachers): used when > 0
     float externalShift, externalNearM;
+    // Round 12: which learned network (RANGE_NET_), and the depth model's
+    // picture summary for this map (RANGE_EMBED floats) or NULL when the
+    // model gives none, where round 12's network falls back to its
+    // histogram only version
+    int net;
+    const float* embed;
 } RangeParams;
 
 typedef struct {
@@ -108,6 +114,8 @@ typedef struct {
     float span, refSpan;
     float flat;
     int mode, scaleKind;
+    // Round 12: whether the picture aware head ran on this map
+    int embedUsed;
 } RangeOut;
 
 void rangeParamsDefault(RangeParams* p);
@@ -128,6 +136,18 @@ void rangeFeatures(const float* raw, int count, float* feat, float* lo, float* h
 // in (the spread only where the trained network takes it), log shift and log
 // nearest metres out
 void rangeNet(const float* feat, float logSpan, float* logShift, float* logNear);
+
+// The learned networks (RangeParams.net)
+#define RANGE_NET_R12 0
+#define RANGE_NET_R11 1
+
+// Round 12's: the picture aware head with the picture summary (embed, NULL
+// for none), else its histogram only version, both distilled from Depth
+// Anything 3 Metric at a fixed field of view
+void rangeNet12(const float* feat, float logSpan, const float* embed, float* logShift, float* logNear);
+
+// Whether a Range mode value is the learned range (either network)
+int rangeModeLearned(int mode);
 
 // The flat content score of a guide (RGBA bytes, w by h): 0 a natural
 // picture, 1 a desktop or UI (large exactly uniform areas with hard edges)
