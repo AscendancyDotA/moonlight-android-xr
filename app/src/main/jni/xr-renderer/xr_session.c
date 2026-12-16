@@ -1082,6 +1082,8 @@ Java_com_limelight_binding_video_XrRenderer_nativeInit(JNIEnv* env, jobject thiz
     ctx->padDeadzone = PAD_STICK_DEADZONE_DEFAULT;
     ctx->padShortcut = PAD_SHORTCUT_MENU_GRIP;
     padToggleReset(&ctx->padToggle);
+    menuPressReset(&ctx->menuPress);
+    ctx->hotkeyPrev[0] = ctx->hotkeyPrev[1] = 0;
     padChordReset(&ctx->padChord, 0);
     padRest(&ctx->pad);
     ctx->padResting = 1;

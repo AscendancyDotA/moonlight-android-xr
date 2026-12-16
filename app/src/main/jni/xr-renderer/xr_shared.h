@@ -676,6 +676,8 @@
 // The keyboard's pin: tethered to the picture, or free to set down anywhere
 #define TOAST_KB_TETHERED 10
 #define TOAST_KB_FREE 11
+// Round 11 test 3: the menu button held, everything back by the picture
+#define TOAST_ALL_BACK 12
 
 // Slots in the float array handed back to Java each frame
 #define IN_HIT      0

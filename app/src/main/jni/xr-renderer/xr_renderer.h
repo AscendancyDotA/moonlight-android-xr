@@ -46,6 +46,7 @@
 #include "xr_boundary.h"
 #include "xr_crop.h"
 #include "xr_kbplace.h"
+#include "xr_recall.h"
 #include "xr_diorama.h"
 #include "xr_tune.h"
 
@@ -1521,6 +1522,10 @@ typedef struct {
     float padDeadzone;
     int padShortcut;
     PadToggle padToggle;
+    // Round 11 test 3: the left menu button outside gamepad mode (short =
+    // settings panel, long = everything back) and the left X and Y edges
+    MenuPress menuPress;
+    int hotkeyPrev[2];
     PadChord padChord;
     int padGrip[HAND_COUNT];
     PadHand padRead[HAND_COUNT];

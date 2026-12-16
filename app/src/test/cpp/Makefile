@@ -16,7 +16,8 @@ TESTS := $(OUT)/test_math $(OUT)/test_depthmap $(OUT)/test_atlas $(OUT)/test_roo
          $(OUT)/test_keys $(OUT)/test_controller $(OUT)/test_headaim $(OUT)/test_gamepad \
          $(OUT)/test_crop $(OUT)/test_boundary $(OUT)/test_stagecost $(OUT)/test_kbplace \
          $(OUT)/test_netfill $(OUT)/test_diorama $(OUT)/test_depthrange \
-         $(OUT)/test_steady $(OUT)/test_panelplace $(OUT)/test_layerbudget $(OUT)/test_uiplace
+         $(OUT)/test_steady $(OUT)/test_panelplace $(OUT)/test_layerbudget $(OUT)/test_uiplace \
+         $(OUT)/test_recall
 
 .PHONY: test clean
 
@@ -186,3 +187,12 @@ $(OUT)/test_uiplace: test_uiplace.c check.h $(SRC)/xr_uiplace.c $(SRC)/xr_uiplac
                      $(SRC)/xr_math.h
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) $(INCLUDES) -o $@ test_uiplace.c $(SRC)/xr_uiplace.c $(SRC)/xr_math.c -lm
+
+# Round 11 test 3: the menu button's short and long press, the picture
+# fetched back in view and the default places everything comes back to
+$(OUT)/test_recall: test_recall.c check.h $(SRC)/xr_recall.c $(SRC)/xr_recall.h \
+                    $(SRC)/xr_panelplace.c $(SRC)/xr_panelplace.h $(SRC)/xr_kbplace.c \
+                    $(SRC)/xr_math.c $(SRC)/xr_math.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) $(INCLUDES) -o $@ test_recall.c $(SRC)/xr_recall.c $(SRC)/xr_panelplace.c \
+	    $(SRC)/xr_kbplace.c $(SRC)/xr_math.c -lm

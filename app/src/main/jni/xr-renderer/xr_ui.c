@@ -426,18 +426,9 @@ XrPosef kbPanelPose(XrCtx* ctx, float* outWidth, float* outHeight) {
         return kbCompose(furniturePose(ctx), ctx->kbTetherLocal);
     }
 
-    Vec3 local;
-    local.x = 0.0f;
     // Top edge the same distance under the picture that the bar sits at
-    local.y = -(furnitureHeight(ctx) * 0.5f + frameWidth * BAR_GAP_FRAC + height * 0.5f);
-    local.z = 0.05f;
-
-    XrPosef pose = furniturePose(ctx);
-    Vec3 offset = quatRotate(pose.orientation, local);
-    pose.position.x += offset.x;
-    pose.position.y += offset.y;
-    pose.position.z += offset.z;
-    return pose;
+    XrPosef local = kbDefaultLocal(frameWidth, furnitureHeight(ctx), height, BAR_GAP_FRAC);
+    return kbCompose(furniturePose(ctx), local);
 }
 
 // Which key a point on the panel is inside, or -1. The rectangles are the

@@ -943,6 +943,16 @@ static void applyGrab(XrCtx* ctx, XrPosef* aims, const int* valid, const float* 
         if (roomStyle > 0 && (hover != HOVER_CORNER || !roomResizable(roomStyle))) {
             return;
         }
+        // Round 11 test 3: the controller's grip on the picture itself
+        // carries it too, as it carries a panel; the trigger there stays a
+        // click, and a hand's grasp does not count, too easily made by accident
+        int gripScreen = hand >= 0 && hand < HAND_COUNT && hover == HOVER_SCREEN
+                && ctx->gripEdge[hand] && !ctx->padMode
+                && ctx->profileKind[hand] == PROFILE_CONTROLLER;
+        if (gripScreen) {
+            hover = HOVER_BAR;
+            LOGEV("picture picked up by the grip on it, hand %d", hand);
+        }
         if (hand < 0 || (hover != HOVER_BAR && hover != HOVER_CORNER)) {
             return;
         }
@@ -3287,6 +3297,33 @@ static void updateKofiSheet(XrCtx* ctx, InputFrame* f) {
 
 // Lights whichever piece of furniture the ray is on, and acts on a press there.
 // A press on any of them, a key included, ticks.
+// The bar's 3D button and the left Y: off, 3D on the screen, the diorama,
+// round again; the diorama only where the depth model runs. The view goes to
+// Java to be stored, the switch is this session's as before.
+static void cycleStereo(XrCtx* ctx, float* out, const char* by) {
+    int state = !ctx->stereoLive ? STEREO_BUTTON_OFF
+            : ctx->dio.set.on ? STEREO_BUTTON_DIO : STEREO_BUTTON_3D;
+    int canDio = ctx->stereoMode == DEPTH_MODE_MODEL;
+    int next = state == STEREO_BUTTON_OFF ? STEREO_BUTTON_3D
+            : state == STEREO_BUTTON_3D && canDio ? STEREO_BUTTON_DIO
+            : STEREO_BUTTON_OFF;
+    if (next == STEREO_BUTTON_OFF) {
+        setStereoLive(ctx, 0, by);
+        setDioramaOn(ctx, 0);
+    }
+    else {
+        setDioramaOn(ctx, next == STEREO_BUTTON_DIO);
+        setStereoLive(ctx, 1, by);
+    }
+    out[IN_SETTING] = (float)SETTING_STEREO_BUTTON;
+    out[IN_SETTING_VALUE] = (float)next;
+    LOGEV("3d view from %s: %s", by, next == STEREO_BUTTON_DIO ? "diorama"
+          : next == STEREO_BUTTON_3D ? "3d on the screen" : "off");
+    // The 3D tab rings its switch, but from the bar the only sign
+    // is the picture going flat, which is easy to miss
+    noticePush(&ctx->notices, ctx->stereoLive ? TOAST_3D_ON : TOAST_3D_OFF, 0);
+}
+
 static void updateFurniture(XrCtx* ctx, InputFrame* f) {
     int pressed = f->hand >= 0 && ctx->triggerEdge[f->hand];
     if (pressed && (f->hover == HOVER_ENVBUTTON || f->hover == HOVER_COGBUTTON
@@ -3342,30 +3379,7 @@ static void updateFurniture(XrCtx* ctx, InputFrame* f) {
     else if (f->hover == HOVER_STEREOBUTTON) {
         ctx->stereoButtonHot = 1;
         if (ctx->triggerEdge[f->hand]) {
-            // Off, 3D on the screen, the diorama, round again; the diorama
-            // only where the depth model runs. The view goes to Java to be
-            // stored, the switch is this session's as before.
-            int state = !ctx->stereoLive ? STEREO_BUTTON_OFF
-                    : ctx->dio.set.on ? STEREO_BUTTON_DIO : STEREO_BUTTON_3D;
-            int canDio = ctx->stereoMode == DEPTH_MODE_MODEL;
-            int next = state == STEREO_BUTTON_OFF ? STEREO_BUTTON_3D
-                    : state == STEREO_BUTTON_3D && canDio ? STEREO_BUTTON_DIO
-                    : STEREO_BUTTON_OFF;
-            if (next == STEREO_BUTTON_OFF) {
-                setStereoLive(ctx, 0, "the bar button");
-                setDioramaOn(ctx, 0);
-            }
-            else {
-                setDioramaOn(ctx, next == STEREO_BUTTON_DIO);
-                setStereoLive(ctx, 1, "the bar button");
-            }
-            f->out[IN_SETTING] = (float)SETTING_STEREO_BUTTON;
-            f->out[IN_SETTING_VALUE] = (float)next;
-            LOGEV("bar 3d button: %s", next == STEREO_BUTTON_DIO ? "diorama"
-                  : next == STEREO_BUTTON_3D ? "3d on the screen" : "off");
-            // The 3D tab rings its switch, but from the bar the only sign
-            // is the picture going flat, which is easy to miss
-            noticePush(&ctx->notices, ctx->stereoLive ? TOAST_3D_ON : TOAST_3D_OFF, 0);
+            cycleStereo(ctx, f->out, "the bar button");
         }
     }
     else if (f->hover == HOVER_RAYBUTTON) {
@@ -3572,11 +3586,13 @@ static void updateButtons(XrCtx* ctx, InputFrame* f, int hit) {
             mask |= VR_BUTTON_LEFT;
         }
     }
-    // Only a controller has these, and in gamepad mode they are the pad's
-    if (!ctx->padMode && actionBool(ctx, ctx->rightClickAction, -1)) {
+    // Only a controller has these, and in gamepad mode they are the pad's.
+    // Round 11 test 3: A and B on the right only; the left X and Y are the
+    // keyboard and the 3D view (updateHotkeys).
+    if (!ctx->padMode && actionBool(ctx, ctx->rightClickAction, HAND_RIGHT)) {
         mask |= VR_BUTTON_RIGHT;
     }
-    if (!ctx->padMode && actionBool(ctx, ctx->middleClickAction, -1)) {
+    if (!ctx->padMode && actionBool(ctx, ctx->middleClickAction, HAND_RIGHT)) {
         mask |= VR_BUTTON_MIDDLE;
     }
     // A press only counts while aimed at the screen, but a release always
@@ -4009,6 +4025,116 @@ static void updatePad(XrCtx* ctx) {
     settlePad(ctx, plugged, plugged && !panelUp(ctx), &s, "a panel is up");
 }
 
+// Round 11 test 3: everything back by the picture. The picture itself first,
+// fetched in front of the eyes at the set distance if it is out of view; then
+// the settings panel and the stats beside it and the keyboard under it at
+// their default places, tethered and default sized, all of them shown.
+static void recallEverything(XrCtx* ctx, InputFrame* f) {
+    ctx->grabMode = GRAB_NONE;
+    ctx->grabByGaze = 0;
+    ctx->panelGrab = 0;
+    ctx->kbGrab = 0;
+    if (ctx->cogDragSlider >= 0) {
+        cogDragEnded(ctx, f->out);
+    }
+    int fetched = 0;
+    if (!f->xform.toHead && roomEffective(ctx) == 0 && f->headValid
+            && !pointInView(f->headPose, ctx->screenPose.position, RECALL_VIEW_ANGLE)) {
+        float dist = ctx->lastDistance > 0.3f ? ctx->lastDistance : 2.0f;
+        ctx->screenPose = recallScreenPose(f->headPose, dist);
+        ctx->poseDirty = 1;
+        ctx->viewerValid = 0;
+        fetched = 1;
+    }
+    for (int p = 0; p < PANEL_COUNT; p++) {
+        panelPlaceReset(&ctx->panelPlace[p]);
+        ctx->panelPlaceDirty |= 1 << p;
+    }
+    ctx->kbPlaceMode = KB_PLACE_TETHERED;
+    ctx->kbTetherValid = 0;
+    ctx->kbFreeValid = 0;
+    ctx->kbScale = 1.0f;
+    ctx->kbPlaceDirty = 1;
+    ctx->pickerOpen = 0;
+    ctx->exitConfirmOpen = 0;
+    ctx->reportOpen = 0;
+    ctx->kofiOpen = 0;
+    ctx->hintOpen = 0;
+    ctx->cogOpen = 1;
+    ctx->cogTab = COG_TAB_SCREEN;
+    ctx->helpHover = -1;
+    ctx->cogPose = cogPanelPose(ctx, &ctx->cogW, &ctx->cogH);
+    ctx->kbOpen = 1;
+    ctx->kbPose = kbPanelPose(ctx, &ctx->kbW, &ctx->kbH);
+    if (!ctx->overlayVisible && f->out[IN_SETTING] < 0.0f) {
+        ctx->overlayVisible = 1;
+        f->out[IN_SETTING] = (float)SETTING_STATS;
+        f->out[IN_SETTING_VALUE] = 1.0f;
+    }
+    else {
+        ctx->overlayVisible = 1;
+    }
+    noticePush(&ctx->notices, TOAST_ALL_BACK, 0);
+    ctx->clickPending = 1;
+    LOGI("menu held: everything back by the picture%s",
+         fetched ? ", the picture fetched in front of the eyes first" : "");
+}
+
+// Round 11 test 3: the left controller's own shortcuts outside gamepad mode.
+// The menu button briefly opens or closes the settings panel (closing
+// whatever other sheet is up), held MENU_LONG_NS brings everything back
+// (recallEverything); held with the grip it stays the gamepad switch. X puts
+// the keyboard up or away, Y steps the 3D view: off, 3D, diorama.
+static void updateHotkeys(XrCtx* ctx, InputFrame* f) {
+    const PadHand* left = &ctx->padRead[HAND_LEFT];
+    int controller = ctx->profileKind[HAND_LEFT] == PROFILE_CONTROLLER;
+    int taken = ctx->padMode || left->grip >= PAD_GRIP_ON;
+    int menu = menuPressStep(&ctx->menuPress, controller && left->menu, taken, f->now);
+    if (menu == MENU_LONG) {
+        recallEverything(ctx, f);
+    }
+    else if (menu == MENU_SHORT) {
+        int other = ctx->pickerOpen || ctx->exitConfirmOpen || ctx->reportOpen
+                || ctx->kofiOpen || ctx->hintOpen;
+        if (ctx->cogOpen || other) {
+            if (ctx->cogDragSlider >= 0) {
+                cogDragEnded(ctx, f->out);
+            }
+            ctx->cogOpen = 0;
+            ctx->pickerOpen = 0;
+            ctx->exitConfirmOpen = 0;
+            ctx->reportOpen = 0;
+            ctx->kofiOpen = 0;
+            ctx->hintOpen = 0;
+        }
+        else {
+            ctx->cogOpen = 1;
+            ctx->cogTab = COG_TAB_SCREEN;
+            ctx->helpHover = -1;
+            ctx->cogPose = cogPanelPose(ctx, &ctx->cogW, &ctx->cogH);
+        }
+        ctx->clickPending = 1;
+        LOGI("menu button: settings panel %s", ctx->cogOpen ? "open" : "closed");
+    }
+
+    int x = controller && !ctx->padMode && left->lower;
+    int y = controller && !ctx->padMode && left->upper;
+    if (x && !ctx->hotkeyPrev[0]) {
+        ctx->kbOpen = !ctx->kbOpen;
+        if (ctx->kbOpen) {
+            ctx->kbPose = kbPanelPose(ctx, &ctx->kbW, &ctx->kbH);
+        }
+        ctx->clickPending = 1;
+        LOGI("keyboard %s by X", ctx->kbOpen ? "open" : "closed");
+    }
+    if (y && !ctx->hotkeyPrev[1] && f->out[IN_SETTING] < 0.0f) {
+        cycleStereo(ctx, f->out, "the Y button");
+        ctx->clickPending = 1;
+    }
+    ctx->hotkeyPrev[0] = x;
+    ctx->hotkeyPrev[1] = y;
+}
+
 // The panels go when the controllers go to the pad, since nothing on them can
 // reach a panel any more, and whatever the pointer was holding is let go
 static void padPutPanelsAway(XrCtx* ctx, float* out) {
@@ -4287,6 +4413,8 @@ Java_com_limelight_binding_video_XrRenderer_nativeUpdateInput(JNIEnv* env, jobje
               ctx->viewer.x, ctx->viewer.y, ctx->viewer.z);
     }
     updateHeadTurn(ctx, &f);
+    // Round 11 test 3: the menu button and X and Y on the left controller
+    updateHotkeys(ctx, &f);
 
     // Round 9: the panels where they hang this frame, before the rays look
     placePanels(ctx);

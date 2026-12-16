@@ -2553,6 +2553,9 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                 text = prefsContext.getString(R.string.vr_toast_kb_free);
                 more = prefsContext.getString(R.string.vr_toast_kb_more);
                 break;
+            case TOAST_ALL_BACK:
+                text = prefsContext.getString(R.string.vr_toast_all_back);
+                break;
             case TOAST_TEXT:
                 NoticeWords words = arg >= 0 && arg < TOAST_TEXT_SLOTS ? noticeTexts[arg] : null;
                 if (words == null) {

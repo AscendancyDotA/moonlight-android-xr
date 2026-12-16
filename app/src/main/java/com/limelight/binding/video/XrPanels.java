@@ -1558,6 +1558,17 @@ final class XrPanels {
                 context.getString(R.string.title_bug_report));
         canvas.drawText(Toast.fit(context.getString(R.string.vr_panel_report_sends), hint, room),
                 mid, (COG_REPORT_B + 0.05f) * COG_TEX_H, hint);
+
+        // Round 11 test 3: the controller's buttons, three lines at the foot
+        Paint keys = new Paint(Paint.ANTI_ALIAS_FLAG);
+        keys.setTextSize(17.0f);
+        keys.setTextAlign(Paint.Align.CENTER);
+        keys.setColor(0xD0FFFFFF);
+        String[] lines = context.getString(R.string.vr_panel_buttons).split("\\|");
+        for (int i = 0; i < lines.length && i < 3; i++) {
+            canvas.drawText(Toast.fit(lines[i], keys, room), mid,
+                    (0.905f + 0.04f * i) * COG_TEX_H, keys);
+        }
     }
 
     // One of the About tab's buttons, plain like the reset buttons

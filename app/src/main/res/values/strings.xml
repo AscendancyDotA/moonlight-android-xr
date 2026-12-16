@@ -624,6 +624,8 @@
     <string name="vr_panel_depth_rate">Depth rate</string>
     <string name="vr_toast_kb_tethered">Keyboard on the picture: it follows the screen</string>
     <string name="vr_toast_kb_free">Keyboard free: it stays where you put it</string>
+    <string name="vr_toast_all_back">Everything back by the picture</string>
+    <string name="vr_panel_buttons">Left Menu: settings · hold 1 s: everything back|X: keyboard · Y: 3D view (off, 3D, diorama)|Grip on picture or panel: move it · A/B: right/middle click</string>
     <string name="vr_toast_kb_more">Grip on the keys to move it, drag the corner to resize it, the ring switches</string>
     <string name="vr_panel_crop_4_3" translatable="false">4:3</string>
     <string name="vr_panel_crop_cinema">Cinema</string>
