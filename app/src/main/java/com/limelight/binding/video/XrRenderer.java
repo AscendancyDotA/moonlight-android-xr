@@ -608,6 +608,12 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                                    boolean ambilight, int ambiLevel, boolean roomLight,
                                    int envResTier);
     private native void nativeSetCaptureDir(long ctx, String dir);
+    // Round 13: how the frame loop and the depth model share the GPU
+    // (GPU_PRIORITY_), before nativeInit; and the low priority context each
+    // depth model size's thread runs in (0 when there is none)
+    private static native void nativeSetGpuPriority(int mode);
+    private native long nativeBindModelGl(long ctx);
+    private native void nativeUnbindModelGl(long gl);
     private native int nativeGetTexId(long ctx);
     private native ByteBuffer nativeGetModelInput(long ctx, int pair);
     private native ByteBuffer nativeGetModelOutput(long ctx, int pair);
@@ -828,6 +834,7 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                 edgeDilation = prefs.vrEdgeDilation;
                 inpaintShort = prefs.vrInpaintShort;
                 inpaintRate = prefs.vrInpaintRate;
+                nativeSetGpuPriority(prefs.vrGpuPriority);
                 nativeCtx = nativeInit(activity, videoWidth, videoHeight, prefs.fps,
                         prefs.vrDepthMode, mapSize.width, mapSize.height,
                         prefs.vrDepthDebug, prefs.vrConvergence, prefs.vrDepthScale,
@@ -1062,6 +1069,22 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                         summaries[i] = nativeGetModelSummary(nativeCtx, i);
                     }
                     model.setSummaryBuffers(summaries);
+                    // Round 13: each size runs in a low priority GL context of
+                    // its own, so a model run on the GPU gives way to frames
+                    model.setThreadHook(new ShapedModelPool.ThreadHook() {
+                        @Override
+                        public Object start() {
+                            long gl = nativeBindModelGl(nativeCtx);
+                            return gl != 0 ? Long.valueOf(gl) : null;
+                        }
+
+                        @Override
+                        public void end(Object token) {
+                            if (token instanceof Long) {
+                                nativeUnbindModelGl((Long)token);
+                            }
+                        }
+                    });
                     // Each size is built on a thread of its own, the first
                     // waited for here and every later one in the background,
                     // its breadcrumbs written right before its build

@@ -60,6 +60,24 @@ public final class ShapedModelPool {
         void beforeBuild(DepthSize size);
     }
 
+    /**
+     * Round 13: run first and last on each size's own thread, round its build,
+     * runs and close: the depth model's sets up a low priority GL context
+     * there that the GPU delegate then runs in. The token goes back to end.
+     */
+    public interface ThreadHook {
+        Object start();
+
+        void end(Object token);
+    }
+
+    private volatile ThreadHook threadHook;
+
+    /** Round 13: the hook for threads started from now on. */
+    public void setThreadHook(ThreadHook hook) {
+        threadHook = hook;
+    }
+
     public static final int ABSENT = 0;
     public static final int QUEUED = 1;
     public static final int BUILDING = 2;
@@ -412,6 +430,26 @@ public final class ShapedModelPool {
 
         @Override
         public void run() {
+            ThreadHook hook = threadHook;
+            Object token = null;
+            if (hook != null) {
+                try {
+                    token = hook.start();
+                } catch (RuntimeException e) {
+                    LimeLog.warning(name + " " + size + ": thread hook threw " + e);
+                    hook = null;
+                }
+            }
+            try {
+                runSize();
+            } finally {
+                if (hook != null) {
+                    hook.end(token);
+                }
+            }
+        }
+
+        private void runSize() {
             long start = System.nanoTime();
             Model m = null;
             try {

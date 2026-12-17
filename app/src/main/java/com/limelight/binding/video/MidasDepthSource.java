@@ -294,6 +294,13 @@ public class MidasDepthSource implements DepthSource {
         buildListener = listener;
     }
 
+    /** Round 13: run round each size's thread (its low priority GL context). */
+    public void setThreadHook(ShapedModelPool.ThreadHook hook) {
+        threadHook = hook;
+    }
+
+    private ShapedModelPool.ThreadHook threadHook;
+
     /** Whether this source keeps its sizes in a pool, built in the background. */
     public boolean pooled() {
         return pool != null;
@@ -421,6 +428,7 @@ public class MidasDepthSource implements DepthSource {
                         return LiteRtShapedModel.build(spec, size);
                     }
                 }, buildListener);
+        pool.setThreadHook(threadHook);
         pool.request(route.size);
         boolean ok = pool.await(route.size, FIRST_BUILD_MS);
         loadMs = SystemClock.elapsedRealtime() - start;

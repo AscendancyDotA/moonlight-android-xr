@@ -137,6 +137,27 @@ static int eglFailed(XrCtx* ctx, const char* call, const char* why) {
     return 0;
 }
 
+// Round 13: the 2d setting, handed over before the session starts
+static int gpuPriorityPref = GPU_PRIORITY_DEFAULT;
+
+const char* gpuPriorityName(int mode) {
+    return mode == GPU_PRIORITY_FRAME_FIRST ? "frame first"
+            : mode == GPU_PRIORITY_MODEL_LOW ? "model low" : "off (round 12)";
+}
+
+const char* eglPriorityName(int level) {
+    return level == EGL_CONTEXT_PRIORITY_HIGH_IMG ? "high"
+            : level == EGL_CONTEXT_PRIORITY_MEDIUM_IMG ? "medium"
+            : level == EGL_CONTEXT_PRIORITY_LOW_IMG ? "low" : "default";
+}
+
+JNIEXPORT void JNICALL
+Java_com_limelight_binding_video_XrRenderer_nativeSetGpuPriority(JNIEnv* env, jclass clazz,
+                                                                 jint mode) {
+    gpuPriorityPref = mode >= GPU_PRIORITY_OFF && mode <= GPU_PRIORITY_FRAME_FIRST
+            ? mode : GPU_PRIORITY_DEFAULT;
+}
+
 static int initEgl(XrCtx* ctx) {
     ctx->eglDisplay = eglGetDisplay(EGL_DEFAULT_DISPLAY);
     if (ctx->eglDisplay == EGL_NO_DISPLAY) {
@@ -163,11 +184,37 @@ static int initEgl(XrCtx* ctx) {
         return eglFailed(ctx, "eglChooseConfig", "no RGBA8 ES3 pbuffer config");
     }
 
-    const EGLint contextAttribs[] = { EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE };
+    // Round 13: the frame loop's context asks for high priority with Frame
+    // first, so its work preempts a depth model run between two of the
+    // model's dispatches rather than queueing behind all of it
+    ctx->gpuPriorityMode = gpuPriorityPref;
+    const char* eglExts = eglQueryString(ctx->eglDisplay, EGL_EXTENSIONS);
+    int prioritySupported = eglExts != NULL && strstr(eglExts, "EGL_IMG_context_priority") != NULL;
+    EGLint contextAttribs[] = { EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE, EGL_NONE, EGL_NONE };
+    if (prioritySupported && ctx->gpuPriorityMode == GPU_PRIORITY_FRAME_FIRST) {
+        contextAttribs[2] = EGL_CONTEXT_PRIORITY_LEVEL_IMG;
+        contextAttribs[3] = EGL_CONTEXT_PRIORITY_HIGH_IMG;
+    }
     ctx->eglContext = eglCreateContext(ctx->eglDisplay, ctx->eglConfig, EGL_NO_CONTEXT, contextAttribs);
+    if (ctx->eglContext == EGL_NO_CONTEXT && contextAttribs[2] != EGL_NONE) {
+        LOGW("a high priority context was refused (0x%x), the default one instead", eglGetError());
+        contextAttribs[2] = EGL_NONE;
+        ctx->eglContext = eglCreateContext(ctx->eglDisplay, ctx->eglConfig, EGL_NO_CONTEXT,
+                                           contextAttribs);
+    }
     if (ctx->eglContext == EGL_NO_CONTEXT) {
         return eglFailed(ctx, "eglCreateContext", NULL);
     }
+    ctx->framePriorityGot = 0;
+    if (prioritySupported) {
+        EGLint got = 0;
+        if (eglQueryContext(ctx->eglDisplay, ctx->eglContext, EGL_CONTEXT_PRIORITY_LEVEL_IMG, &got)) {
+            ctx->framePriorityGot = got;
+        }
+    }
+    LOGEV("gpu priority: %s, frame loop context %s (priorities %s)",
+          gpuPriorityName(ctx->gpuPriorityMode), eglPriorityName(ctx->framePriorityGot),
+          prioritySupported ? "supported" : "not supported");
 
     // The context needs a surface current but everything renders to FBOs
     const EGLint pbufferAttribs[] = { EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE };

@@ -54,6 +54,13 @@ public final class DebugCommands {
         return out;
     }
 
+    /** Round 13: the runtime's own per second line (FPS, Stale, Tear). */
+    public static List<String> framePacing() {
+        List<String> out = new ArrayList<>();
+        out.add("adb logcat -s VrApi");
+        return out;
+    }
+
     public static List<Block> blocks(String packageName) {
         List<Block> out = new ArrayList<>();
         out.add(new Block("Accessibility service (capture input), once",
@@ -63,6 +70,8 @@ public final class DebugCommands {
                 pinLevels(CPU_LEVEL_MAX_Q3, GPU_LEVEL_MAX_Q3)));
         out.add(new Block("Back to the app's own levels", clearLevels()));
         out.add(new Block("Check what is set and the GPU clock (Hz)", readClocks()));
+        out.add(new Block("Frame pacing once a second (Stale = refreshes shown with an old "
+                + "frame, the diorama's pulse)", framePacing()));
         return out;
     }
 

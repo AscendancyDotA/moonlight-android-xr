@@ -243,4 +243,40 @@ public class ShapedModelPoolTest {
             p.close();
         }
     }
+
+    // Round 13: the thread hook runs first and last on each size's own thread,
+    // round the build, the runs and the close, its token handed back
+    @Test
+    public void theThreadHookWrapsEachSizesThread() throws InterruptedException {
+        final List<Thread> started = Collections.synchronizedList(new ArrayList<Thread>());
+        final List<Object> ended = Collections.synchronizedList(new ArrayList<Object>());
+        final CountDownLatch done = new CountDownLatch(1);
+        ShapedModelPool p = pool(10, 50, null);
+        p.setThreadHook(new ShapedModelPool.ThreadHook() {
+            @Override
+            public Object start() {
+                started.add(Thread.currentThread());
+                assertTrue(builtOn.isEmpty());
+                return "token-" + started.size();
+            }
+
+            @Override
+            public void end(Object token) {
+                // After the model was closed, on the same thread
+                assertEquals(1, closed.get());
+                assertEquals(started.get(0), Thread.currentThread());
+                ended.add(token);
+                done.countDown();
+            }
+        });
+        p.request(A);
+        assertTrue(p.await(A, 5000));
+        assertEquals(672, runWidth(p, A));
+        assertEquals(1, started.size());
+        assertEquals(started.get(0), builtOn.get(0));
+        assertEquals(started.get(0), ranOn.get(0));
+        p.close();
+        assertTrue(done.await(5, TimeUnit.SECONDS));
+        assertEquals(Collections.singletonList((Object)"token-1"), ended);
+    }
 }

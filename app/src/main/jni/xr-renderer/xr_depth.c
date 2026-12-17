@@ -62,8 +62,20 @@ int initDepthModel(XrCtx* ctx) {
     // model runs
     const EGLint contextAttribs[] = { EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE };
     const EGLint pbufferAttribs[] = { EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE };
+    // Round 13: the model's context (the GPU delegate's own when it runs on
+    // OpenGL, which takes the context current on its thread) below the frame
+    // loop's, unless the GPU priority is Off
+    const char* eglExts = eglQueryString(ctx->eglDisplay, EGL_EXTENSIONS);
+    int lowModel = ctx->gpuPriorityMode != GPU_PRIORITY_OFF && eglExts != NULL
+            && strstr(eglExts, "EGL_IMG_context_priority") != NULL;
+    const EGLint lowAttribs[] = { EGL_CONTEXT_CLIENT_VERSION, 3, EGL_CONTEXT_PRIORITY_LEVEL_IMG,
+                                  EGL_CONTEXT_PRIORITY_LOW_IMG, EGL_NONE };
     ctx->depthContext = eglCreateContext(ctx->eglDisplay, ctx->eglConfig, ctx->eglContext,
-                                         contextAttribs);
+                                         lowModel ? lowAttribs : contextAttribs);
+    if (ctx->depthContext == EGL_NO_CONTEXT && lowModel) {
+        ctx->depthContext = eglCreateContext(ctx->eglDisplay, ctx->eglConfig, ctx->eglContext,
+                                             contextAttribs);
+    }
     if (ctx->depthContext == EGL_NO_CONTEXT) {
         LOGE("depth thread context creation failed: %d", eglGetError());
         return 0;
@@ -312,6 +324,8 @@ Java_com_limelight_binding_video_XrRenderer_nativeCaptureDepthInput(JNIEnv* env,
     ctx->depthPairW[pair] = w;
     ctx->depthPairH[pair] = h;
     int64_t startNs = nowNs();
+    // Round 13: the pacing probe's mark, the model runs from about now
+    ctx->lastCaptureNs = startNs;
 
     // Only the picture the crop leaves goes to the model
     float rawMatrix[16], texMatrix[16];
@@ -919,6 +933,72 @@ Java_com_limelight_binding_video_XrRenderer_nativeUploadDepth(JNIEnv* env, jobje
     return nowNs() - startNs;
 }
 
+// Round 13: a context of its own, low priority, for each thread the depth
+// model's sizes are built and run on, made current there before the GPU
+// delegate is made (on OpenGL the delegate runs in the context current on
+// its thread, else it makes one at the default priority). 0 with the GPU
+// priority Off, without the extension, or when it fails: the delegate then
+// makes its own as before.
+typedef struct {
+    EGLDisplay display;
+    EGLContext context;
+    EGLSurface surface;
+} ModelGl;
+
+JNIEXPORT jlong JNICALL
+Java_com_limelight_binding_video_XrRenderer_nativeBindModelGl(JNIEnv* env, jobject thiz,
+                                                              jlong handle) {
+    XrCtx* ctx = (XrCtx*)(intptr_t)handle;
+    if (ctx == NULL || ctx->gpuPriorityMode == GPU_PRIORITY_OFF
+            || eglGetCurrentContext() != EGL_NO_CONTEXT) {
+        return 0;
+    }
+    const char* exts = eglQueryString(ctx->eglDisplay, EGL_EXTENSIONS);
+    if (exts == NULL || strstr(exts, "EGL_IMG_context_priority") == NULL) {
+        return 0;
+    }
+    const EGLint attribs[] = { EGL_CONTEXT_CLIENT_VERSION, 3, EGL_CONTEXT_PRIORITY_LEVEL_IMG,
+                               EGL_CONTEXT_PRIORITY_LOW_IMG, EGL_NONE };
+    const EGLint pbufferAttribs[] = { EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE };
+    ModelGl* gl = calloc(1, sizeof(ModelGl));
+    if (gl == NULL) {
+        return 0;
+    }
+    gl->display = ctx->eglDisplay;
+    gl->context = eglCreateContext(gl->display, ctx->eglConfig, EGL_NO_CONTEXT, attribs);
+    gl->surface = gl->context != EGL_NO_CONTEXT
+            ? eglCreatePbufferSurface(gl->display, ctx->eglConfig, pbufferAttribs) : EGL_NO_SURFACE;
+    if (gl->surface == EGL_NO_SURFACE
+            || !eglMakeCurrent(gl->display, gl->surface, gl->surface, gl->context)) {
+        LOGW("depth model: no low priority context (0x%x), the delegate makes its own",
+             eglGetError());
+        if (gl->surface != EGL_NO_SURFACE) eglDestroySurface(gl->display, gl->surface);
+        if (gl->context != EGL_NO_CONTEXT) eglDestroyContext(gl->display, gl->context);
+        free(gl);
+        return 0;
+    }
+    EGLint got = 0;
+    eglQueryContext(gl->display, gl->context, EGL_CONTEXT_PRIORITY_LEVEL_IMG, &got);
+    if (got != ctx->depthPriorityGot) {
+        ctx->depthPriorityGot = got;
+        LOGEV("depth model thread context at %s priority", eglPriorityName(got));
+    }
+    return (jlong)(intptr_t)gl;
+}
+
+JNIEXPORT void JNICALL
+Java_com_limelight_binding_video_XrRenderer_nativeUnbindModelGl(JNIEnv* env, jobject thiz,
+                                                                jlong glHandle) {
+    ModelGl* gl = (ModelGl*)(intptr_t)glHandle;
+    if (gl == NULL) {
+        return;
+    }
+    eglMakeCurrent(gl->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    eglDestroySurface(gl->display, gl->surface);
+    eglDestroyContext(gl->display, gl->context);
+    free(gl);
+}
+
 // A capture that made no map, its readback unmappable or its model run
 // failed, in its turn among the maps. Whatever its cut check found goes to
 // the next map made.
@@ -948,6 +1028,31 @@ float depthReliefShare(XrCtx* ctx, float reliefDepthM) {
     RangeOut o = ctx->rangeOut;
     float r = rangeRelief(&o, &rp, reliefDepthM);
     return isfinite(r) && r >= 0.0f ? r : 1.0f;
+}
+
+// Round 13: with the GPU priority on, a staged slot is only taken once the
+// stage thread's upload into it has finished on the GPU, asked without
+// waiting. Waiting on it (glWaitSync, round 12) held the whole frame on the
+// GPU until the upload was done, and the upload, in another context, could
+// sit behind a depth model run: the frame that took a new map was late for
+// the display, every map. A slot not ready yet is asked again next frame.
+int depthSlotReady(XrCtx* ctx, int slot) {
+    if (ctx->gpuPriorityMode == GPU_PRIORITY_OFF) {
+        return 1;
+    }
+    GLsync fence = ctx->depthFences[slot];
+    if (fence == NULL) {
+        return 1;
+    }
+    GLint status = GL_UNSIGNALED;
+    GLsizei len = 0;
+    glGetSynciv(fence, GL_SYNC_STATUS, 1, &len, &status);
+    if (status != GL_SIGNALED) {
+        return 0;
+    }
+    glDeleteSync(fence);
+    ctx->depthFences[slot] = NULL;
+    return 1;
 }
 
 void waitForDepthSlot(XrCtx* ctx) {

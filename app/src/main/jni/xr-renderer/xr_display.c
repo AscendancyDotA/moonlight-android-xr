@@ -262,6 +262,16 @@ void displayFrameBegun(XrCtx* ctx, const XrFrameState* state) {
         long missed = (long)((step + state->predictedDisplayPeriod / 2)
                              / state->predictedDisplayPeriod) - 1;
         rateBudgetMissed(&ctx->rateBudget, missed);
+        // Round 13's pacing probe: a refresh the loop was late for shows the
+        // diorama's last frame again, its head translation uncorrected
+        ctx->paceFrames++;
+        if (missed > 0) {
+            ctx->paceMissed += missed;
+            if (ctx->lastCaptureNs != 0
+                    && ctx->frameBeganNs - ctx->lastCaptureNs < DEPTH_PACE_WINDOW_NS) {
+                ctx->paceMissedNearMap += missed;
+            }
+        }
     }
     ctx->lastDisplayTime = state->predictedDisplayTime;
 }

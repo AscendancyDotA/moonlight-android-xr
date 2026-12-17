@@ -13,7 +13,7 @@ public class DebugCommandsTest {
     public void theBlocksTheOwnerCopies() {
         String pkg = "com.gilleece.moonlightxr.debug";
         List<DebugCommands.Block> blocks = DebugCommands.blocks(pkg);
-        assertEquals(4, blocks.size());
+        assertEquals(5, blocks.size());
         // The accessibility block is round 5's three commands, unchanged
         assertEquals(CaptureInputSetup.adbCommands(pkg), blocks.get(0).commands);
         // Meta's documented pin properties, Quest 3's top levels

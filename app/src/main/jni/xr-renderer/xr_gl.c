@@ -514,7 +514,16 @@ void renderVideoFrame(XrCtx* ctx, const float* texMatrix, float separation) {
     // on it belongs to the site that samples the texture.
     int newest = atomic_load_explicit(&ctx->depthStagedIndex, memory_order_acquire);
     int64_t frameNs = nowNs();
+    // Round 13: a map whose upload is still under way stays out until it is
+    // done, so this frame never waits for it on the GPU
+    ctx->adoptPending = 0;
+    if (newest != ctx->depthReadIndex && !depthSlotReady(ctx, newest)) {
+        ctx->paceAdoptWaits++;
+        ctx->adoptPending = 1;
+        newest = ctx->depthReadIndex;
+    }
     if (newest != ctx->depthReadIndex) {
+        ctx->paceAdopted++;
         // Round 9's mesh ramp: the slot just left is what the relief eases
         // from, over a share of the time maps have been coming apart
         if (ctx->depthSwapNs > 0) {
@@ -538,6 +547,11 @@ void renderVideoFrame(XrCtx* ctx, const float* texMatrix, float separation) {
         // moves at the display rate on a picture that sends no new frame
         if (ctx->depthRampT < 1.0f && ctx->stereoMode == DEPTH_MODE_MODEL && ctx->stereoLive
                 && ctx->upsampleEnabled) {
+            ctx->warpRedraw = 1;
+        }
+        // A map held back for its upload is asked for again next frame, a
+        // new picture or not
+        if (ctx->adoptPending) {
             ctx->warpRedraw = 1;
         }
     }

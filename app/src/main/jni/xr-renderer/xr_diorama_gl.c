@@ -740,7 +740,7 @@ Java_com_limelight_binding_video_XrRenderer_nativeGetDioramaLine(JNIEnv* env, jo
         return NULL;
     }
     // Round 8: the range mode's line ahead of the view's own
-    char range[1024] = "";
+    char range[1600] = "";
     if (ctx->rangeOutValid) {
         RangeParams rp;
         rangeParamsFromTune(ctx->tune, (float)ctx->rangeTauMs / 1000.0f, &rp);
@@ -771,6 +771,22 @@ Java_com_limelight_binding_video_XrRenderer_nativeGetDioramaLine(JNIEnv* env, jo
                  ctx->tune[TUNE_INPUT_HOLD] > 0 ? ctx->tune[TUNE_INPUT_HOLD] : 2,
                  ctx->tune[TUNE_INPUT_HOLD], ctx->probeTaken * 100.0f, ctx->probeRaw * 100.0f,
                  ctx->tune[TUNE_GRID_FILTER]);
+        // Round 13: the frame pacing, which the diorama shows as a pulse with
+        // every map when frames miss the display around a model run
+        n = strlen(range);
+        snprintf(range + n, sizeof(range) - n,
+                 "Pacing: %ld of %ld refreshes missed (%ld within %d ms of a depth capture); "
+                 "%ld maps taken, %ld frames waited for an upload; GPU priority %s (frame %s, "
+                 "model %s)\n",
+                 ctx->paceMissed, ctx->paceFrames + ctx->paceMissed, ctx->paceMissedNearMap,
+                 (int)(DEPTH_PACE_WINDOW_NS / 1000000), ctx->paceAdopted, ctx->paceAdoptWaits,
+                 gpuPriorityName(ctx->gpuPriorityMode), eglPriorityName(ctx->framePriorityGot),
+                 eglPriorityName(ctx->depthPriorityGot));
+        ctx->paceMissed = 0;
+        ctx->paceMissedNearMap = 0;
+        ctx->paceFrames = 0;
+        ctx->paceAdopted = 0;
+        ctx->paceAdoptWaits = 0;
     }
     if (!ctx->dio.set.on) {
         // The screen view: only the Diorama tab's depth filters, which run
@@ -781,7 +797,7 @@ Java_com_limelight_binding_video_XrRenderer_nativeGetDioramaLine(JNIEnv* env, jo
                  "still", ctx->depthFilterMs,
                  ctx->depthStill.frozen ? "frozen (still picture)" : "live",
                  ctx->depthMovingShare * 100.0f, ctx->depthFrozenMaps);
-        char both[1300];
+        char both[1900];
         snprintf(both, sizeof(both), "%s%s", range, depth);
         return (*env)->NewStringUTF(env, both);
     }
@@ -837,7 +853,7 @@ Java_com_limelight_binding_video_XrRenderer_nativeGetDioramaLine(JNIEnv* env, jo
                  ctx->dio.eyeH, s->relief * 100.0f, s->plane * 100.0f, ctx->depthFilterMs,
                  ctx->depthStill.frozen ? "depth frozen (still picture)" : "depth live", world);
     }
-    char both[1700];
+    char both[2500];
     snprintf(both, sizeof(both), "%s%s", range, line);
     return (*env)->NewStringUTF(env, both);
 }

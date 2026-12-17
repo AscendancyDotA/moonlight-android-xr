@@ -228,6 +228,13 @@
             android:inputType="number"
             android:maxLength="2"
             android:defaultValue="" />
+        <ListPreference
+            android:key="list_vr_gpu_priority"
+            android:title="@string/title_vr_gpu_priority"
+            android:summary="@string/summary_vr_gpu_priority"
+            android:entries="@array/vr_gpu_priority_names"
+            android:entryValues="@array/vr_gpu_priority_values"
+            android:defaultValue="2" />
         <CheckBoxPreference
             android:key="checkbox_vr_depth_fp32"
             android:title="@string/title_vr_depth_fp32"

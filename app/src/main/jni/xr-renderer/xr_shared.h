@@ -143,6 +143,17 @@
 // any display shows, fractions included. Over the display's rate it is one
 // map a new frame at most, as fast as the pipeline goes.
 #define DEPTH_RATE_MIN 0.25f
+// Round 13: how the frame loop and the depth model share the GPU. Off is round
+// 12: every context at the default priority and a new map's first frame
+// waiting on the GPU for its upload. Model low puts the model's own contexts
+// below the frame's and takes a map only once its upload is done; Frame first
+// also asks the frame loop's context for high priority, so a frame is never
+// queued behind a model run (the diorama's projection layer shows a frame
+// that misses the display with its head translation uncorrected).
+#define GPU_PRIORITY_OFF 0
+#define GPU_PRIORITY_MODEL_LOW 1
+#define GPU_PRIORITY_FRAME_FIRST 2
+#define GPU_PRIORITY_DEFAULT GPU_PRIORITY_FRAME_FIRST
 #define DEPTH_RATE_MAX 240.0f
 #define DEPTH_RATE_DEFAULT 20
 #define DEPTH_RATE_GEN1 12

@@ -358,6 +358,9 @@ static inline int64_t nowNs(void) {
 // Four, so the slot the mesh ramp eases from (the last one read) is never
 // the one the stage thread writes next even when two maps land in one frame
 #define DEPTH_TEX_COUNT 4
+// Round 13: a missed refresh this soon after a depth capture counts as the
+// model's (a run of ~18 ms on the GPU plus the stage's upload)
+#define DEPTH_PACE_WINDOW_NS 80000000LL
 // Round 9: how long the ray stays on a row before its help sheet shows
 #define HELP_DWELL_NS 350000000LL
 
@@ -765,6 +768,20 @@ typedef struct {
     float probeInOver;
     float probeTaken;
     float probeRaw;
+    // Round 13's pacing probe: display refreshes the frame loop missed since
+    // the stats last asked, those within DEPTH_PACE_WINDOW_NS of a depth
+    // capture, the frames a new map waited for its upload, the maps taken,
+    // when the last capture was queued, and the priorities granted
+    long paceMissed;
+    long paceMissedNearMap;
+    long paceFrames;
+    long paceAdoptWaits;
+    long paceAdopted;
+    int64_t lastCaptureNs;
+    int gpuPriorityMode;
+    int framePriorityGot;
+    int depthPriorityGot;
+    int adoptPending;
     DepthStill depthStill;
     // Round 9: the Steady filter's state per texel (filtered value, speed,
     // what is drawn) and its scratch masks, the range lock, and the share of
@@ -2180,6 +2197,11 @@ void netFillBind(XrCtx* ctx, int eye, int on);
 float pictureAspect(XrCtx* ctx);
 void croppedTexMatrix(XrCtx* ctx, const float in[16], float out[16]);
 void waitForDepthSlot(XrCtx* ctx);
+// Round 13: whether the slot just staged may be taken this frame (its upload
+// done, or Off's wait); 0 keeps the slot in force for another frame
+int depthSlotReady(XrCtx* ctx, int slot);
+const char* gpuPriorityName(int mode);
+const char* eglPriorityName(int level);
 // The share of the relief the last map's range mode gives (xr_depthrange.h),
 // for a relief reliefDepthM metres deep in the room
 float depthReliefShare(XrCtx* ctx, float reliefDepthM);

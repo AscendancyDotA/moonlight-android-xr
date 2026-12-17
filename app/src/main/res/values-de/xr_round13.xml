@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_vr_gpu_priority">GPU-Vorrang (Diorama-Pulsieren)</string>
+    <string name="summary_vr_gpu_priority">Wie Bild und Tiefenmodell sich die GPU teilen. Bild zuerst (Standard): die Bilder des Headsets gehen vor einem Modell-Lauf, und eine neue Tiefenkarte wird erst genommen, wenn sie fertig hochgeladen ist – das Diorama springt nicht mehr mit jeder Karte. Modell niedrig: nur das Modell tritt zurück. Aus: wie Runde 12, zum A/B. Gilt ab der nächsten Sitzung; die Statistik-Zeile Pacing zeigt verpasste Bilder und die gewährten Prioritäten.</string>
+    <string name="vr_gpu_priority_frame">Bild zuerst</string>
+    <string name="vr_gpu_priority_model">Modell niedrig</string>
+    <string name="vr_gpu_priority_off">Aus (Runde 12)</string>
+</resources>
