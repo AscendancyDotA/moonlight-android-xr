@@ -194,7 +194,7 @@ typedef struct {
 
 // Round 9 test 2: a layer's place in the order layers go when a frame is over
 // the runtime's limit (xr_layerbudget.h)
-static int layerRankOf(const FrameLayers* l, const void* layer) {
+static int layerRankOf(const XrCtx* ctx, const FrameLayers* l, const void* layer) {
     if (layer == &l->toast) return LAYER_RANK_TOAST;
     if (layer == &l->kbPin) return LAYER_RANK_KB_PIN;
     if (layer == &l->panelPin) return LAYER_RANK_PANEL_PIN;
@@ -219,6 +219,22 @@ static int layerRankOf(const FrameLayers* l, const void* layer) {
         return LAYER_RANK_RING;
     }
     if (layer == &l->help) return LAYER_RANK_HELP;
+    // Round 16: the bar's buttons, but for the one under the ray and one
+    // whose panel is open (the cog's has its own place above)
+    if (layer == &l->envButton) {
+        return ctx->envButtonHot || ctx->pickerOpen ? LAYER_RANK_KEEP : LAYER_RANK_BAR_BUTTON;
+    }
+    if (layer == &l->exitButton) {
+        return ctx->exitButtonHot || ctx->exitConfirmOpen ? LAYER_RANK_KEEP
+                : LAYER_RANK_BAR_BUTTON;
+    }
+    if (layer == &l->kbButton) return ctx->kbButtonHot ? LAYER_RANK_KEEP : LAYER_RANK_BAR_BUTTON;
+    if (layer == &l->padButton) return ctx->padButtonHot ? LAYER_RANK_KEEP : LAYER_RANK_BAR_BUTTON;
+    if (layer == &l->aimButton) return ctx->aimButtonHot ? LAYER_RANK_KEEP : LAYER_RANK_BAR_BUTTON;
+    if (layer == &l->rayButton) return ctx->rayButtonHot ? LAYER_RANK_KEEP : LAYER_RANK_BAR_BUTTON;
+    if (layer == &l->stereoButton) {
+        return ctx->stereoButtonHot ? LAYER_RANK_KEEP : LAYER_RANK_BAR_BUTTON;
+    }
     return LAYER_RANK_KEEP;
 }
 
@@ -1743,6 +1759,8 @@ Java_com_limelight_binding_video_XrRenderer_nativeEndFrame(JNIEnv* env, jobject 
         ctx->rangeScreenWidth = quadWidth;
         float share = depthReliefShare(ctx, ctx->dio.set.relief * quadWidth);
         renderVideoFrame(ctx, texMatrix, separation * share);
+        // Round 16: what the diorama samples has changed
+        ctx->videoDraws++;
 
         int64_t elapsed = nowNs() - startNs;
         ctx->statFrames++;
@@ -1897,17 +1915,25 @@ Java_com_limelight_binding_video_XrRenderer_nativeEndFrame(JNIEnv* env, jobject 
 
     // Over the runtime's limit a frame is refused whole, so what can go goes,
     // in the order xr_layerbudget.h gives (the toast first, then the pins and
-    // handles, the second hand, the models, the hover ring, the cog button,
-    // the clock, the glow, the key ring, the stats, the thumbs and the rings,
-    // and the help sheet last of all). Round 9's first test dropped the help
-    // first of its last resorts, so with the cog open it was never seen.
+    // handles, the models, the hover ring, the cog button, the clock, the
+    // glow, the stats, the bar's buttons the ray is not on, the thumbs and
+    // the rings, the help sheet, and last of all what shows where the hands
+    // point: the second hand's key ring, cursor and ray and the first's key
+    // ring). Round 9's first test dropped the help first of its last resorts,
+    // so with the cog open it was never seen; and until round 16 the second
+    // hand went near the front, so the keyboard lost its pointers as soon as
+    // the stats were up beside it.
     uint32_t wanted = layers.count;
     int ranks[FRAME_MAX_LAYERS];
     unsigned char keep[FRAME_MAX_LAYERS];
     for (uint32_t i = 0; i < layers.count; i++) {
-        ranks[i] = layerRankOf(&layers, layers.order[i]);
+        ranks[i] = layerRankOf(ctx, &layers, layers.order[i]);
     }
-    layerBudgetFit(ranks, (int)layers.count, ctx->maxLayerCount, keep);
+    // The debug property's limit, for seeing the order at work on a headset
+    // with fewer layers up than it takes to cross the runtime's
+    int maxLayers = ctx->maxLayersKnob > 0 && ctx->maxLayersKnob < ctx->maxLayerCount
+            ? ctx->maxLayersKnob : ctx->maxLayerCount;
+    layerBudgetFit(ranks, (int)layers.count, maxLayers, keep);
     uint32_t kept = 0;
     int helpKept = 0;
     for (uint32_t i = 0; i < layers.count; i++) {
@@ -1916,6 +1942,51 @@ Java_com_limelight_binding_video_XrRenderer_nativeEndFrame(JNIEnv* env, jobject 
             if (layers.order[i] == (const XrCompositionLayerBaseHeader*)&layers.help) {
                 helpKept = 1;
             }
+        }
+    }
+    // Round 16: which layers went, said in the log whenever the set changes
+    // (a second at least apart): a pointer or a key ring that is missing is
+    // then a line to read, not a guess
+    int panelsUp = (ctx->kbOpen ? 1 : 0) | (ctx->cogOpen ? 2 : 0) | (ctx->overlayVisible ? 4 : 0);
+    if (wanted > kept || ctx->layerDropMask != 0 || panelsUp != ctx->layerKbSaid) {
+        static const char* const RANK_NAMES[LAYER_RANK_COUNT] = {
+            [LAYER_RANK_TOAST] = "toast", [LAYER_RANK_KB_PIN] = "keyboard pin",
+            [LAYER_RANK_PANEL_PIN] = "panel pin", [LAYER_RANK_PANEL_HANDLE] = "panel handle",
+            [LAYER_RANK_MODELS] = "controller models", [LAYER_RANK_KB_HANDLE] = "keyboard handle",
+            [LAYER_RANK_HOVER_RING] = "hover ring", [LAYER_RANK_COG_BUTTON] = "settings button",
+            [LAYER_RANK_COG_CLOCK] = "clock", [LAYER_RANK_GLOW] = "glow",
+            [LAYER_RANK_STATS] = "stats", [LAYER_RANK_BAR_BUTTON] = "bar buttons",
+            [LAYER_RANK_THUMB] = "thumbs", [LAYER_RANK_RING] = "rings",
+            [LAYER_RANK_HELP] = "help", [LAYER_RANK_KB_MARK2] = "second key ring",
+            [LAYER_RANK_DOT2] = "second cursor", [LAYER_RANK_BEAM2] = "second ray",
+            [LAYER_RANK_KB_MARK] = "key ring",
+        };
+        uint32_t mask = 0;
+        for (uint32_t i = 0; i < layers.count; i++) {
+            if (!keep[i] && ranks[i] > 0 && ranks[i] < 32) {
+                mask |= 1u << ranks[i];
+            }
+        }
+        int64_t saidNs = nowNs();
+        if ((mask != ctx->layerDropMask || panelsUp != ctx->layerKbSaid)
+                && saidNs - ctx->layerDropSaidNs > 1000000000LL) {
+            char names[320];
+            int n = 0;
+            names[0] = '\0';
+            for (int r = 1; r < LAYER_RANK_COUNT; r++) {
+                if ((mask & (1u << r)) && RANK_NAMES[r] != NULL) {
+                    n += snprintf(names + n, sizeof(names) - (size_t)n, "%s%s", n > 0 ? ", " : "",
+                                  RANK_NAMES[r]);
+                }
+            }
+            LOGEV("layers: %u wanted, %u kept of %d%s%s (keyboard %s, settings %s, stats %s, "
+                  "diorama %s)", wanted, kept, maxLayers,
+                  mask != 0 ? "; not shown: " : "; nothing dropped", names,
+                  ctx->kbOpen ? "up" : "away", ctx->cogOpen ? "open" : "closed",
+                  ctx->overlayVisible ? "on" : "off", ctx->dio.rendered ? "shown" : "off");
+            ctx->layerDropMask = mask;
+            ctx->layerKbSaid = panelsUp;
+            ctx->layerDropSaidNs = saidNs;
         }
     }
     layers.count = kept;

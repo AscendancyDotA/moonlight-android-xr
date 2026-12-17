@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Round 16: the headset's display rate and the diorama's picture rate -->
+<resources>
+    <string name="title_vr_display_rate">Headset display rate</string>
+    <string name="summary_vr_display_rate">The refresh rate the headset runs at in VR. Automatic (default): the video frame rate where the headset has it, else a whole multiple of it, so 60 FPS runs a Quest 3 at 120 Hz with each frame shown twice (a Quest 3 has no 60 Hz mode: 72, 80, 90 and 120 Hz are all it offers); stepped down while the 3D is on if the frames do not fit. A rate picked here is asked for as it is and held, whatever the video frame rate and the frame budget; 60 FPS on 72, 80 or 90 Hz repeats some frames and not others, which can show as judder in pans. A rate the headset does not offer becomes the nearest above it. Takes effect at the next session.</string>
+    <string name="vr_display_rate_auto">Automatic (from the video frame rate)</string>
+    <string name="vr_display_rate_72">72 Hz</string>
+    <string name="vr_display_rate_80">80 Hz</string>
+    <string name="vr_display_rate_90">90 Hz</string>
+    <string name="vr_display_rate_120">120 Hz</string>
+    <string-array name="vr_display_rate_names">
+        <item>@string/vr_display_rate_auto</item>
+        <item>@string/vr_display_rate_72</item>
+        <item>@string/vr_display_rate_80</item>
+        <item>@string/vr_display_rate_90</item>
+        <item>@string/vr_display_rate_120</item>
+    </string-array>
+    <string-array name="vr_display_rate_values" translatable="false">
+        <item>auto</item>
+        <item>72</item>
+        <item>80</item>
+        <item>90</item>
+        <item>120</item>
+    </string-array>
+    <string name="title_vr_diorama_every_refresh">Diorama: a picture for every refresh</string>
+    <string name="summary_vr_diorama_every_refresh">Off (default): the Diorama is drawn anew whenever the video, the depth or a setting changes, and for head movement alone at the video frame rate (at least 60 times a second); in between the headset keeps the last picture in its place in the room. On a 120 Hz display with 60 FPS video that halves the Diorama\'s GPU work and leaves the time to the depth model. On: drawn for every refresh as before, smoother parallax inside the box on fast head moves, at that cost. Takes effect at the next session.</string>
+</resources>

@@ -612,6 +612,9 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
     // (GPU_PRIORITY_), before nativeInit; and the low priority context each
     // depth model size's thread runs in (0 when there is none)
     private static native void nativeSetGpuPriority(int mode);
+    // Round 16: the display rate picked in the 2d settings (0 automatic) and
+    // whether the diorama draws a picture for every refresh, before nativeInit
+    private static native void nativeSetDisplayPrefs(int displayHz, boolean dioEveryRefresh);
     private native long nativeBindModelGl(long ctx);
     private native void nativeUnbindModelGl(long gl);
     private native int nativeGetTexId(long ctx);
@@ -835,6 +838,7 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
                 inpaintShort = prefs.vrInpaintShort;
                 inpaintRate = prefs.vrInpaintRate;
                 nativeSetGpuPriority(prefs.vrGpuPriority);
+                nativeSetDisplayPrefs(prefs.vrDisplayRate, prefs.vrDioramaEveryRefresh);
                 nativeCtx = nativeInit(activity, videoWidth, videoHeight, prefs.fps,
                         prefs.vrDepthMode, mapSize.width, mapSize.height,
                         prefs.vrDepthDebug, prefs.vrConvergence, prefs.vrDepthScale,

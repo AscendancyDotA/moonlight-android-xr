@@ -140,13 +140,38 @@ static void applyRate(XrCtx* ctx, const char* why) {
     char hz[16], fromHz[16], extra[64];
     float want;
     extra[0] = '\0';
-    if (ctx->refreshKnob > 0) {
-        want = rateOffered((float)ctx->refreshKnob, ctx->displayRates, ctx->displayRateCount);
+    // Round 16: a rate picked in the 2d settings is asked for as it is, like
+    // the debug property's, which goes over it
+    int picked = ctx->refreshKnob > 0 ? ctx->refreshKnob : ctx->ratePref;
+    if (picked > 0) {
+        want = rateOffered((float)picked, ctx->displayRates, ctx->displayRateCount);
         if (want <= 0.0f) {
-            // Not a rate this display has, so the nearest above it
-            want = rateForStream((float)ctx->refreshKnob, ctx->displayRates,
-                                 ctx->displayRateCount, 0);
-            snprintf(extra, sizeof(extra), ", %d Hz is not offered", ctx->refreshKnob);
+            // Not a rate this display lists. The debug property's is asked
+            // for all the same, once a rate, so the log has the runtime's own
+            // answer (a Quest 3 lists no 60 Hz); else the nearest above it.
+            if (ctx->refreshKnob > 0 && picked == ctx->rateUnlistedTaken) {
+                want = (float)picked;
+            }
+            else if (ctx->refreshKnob > 0 && picked != ctx->rateUnlistedAsked) {
+                ctx->rateUnlistedAsked = picked;
+                XrResult res = ctx->pfnRequestDisplayRefreshRate(ctx->session, (float)picked);
+                LOGEV("display rate: %d Hz is not among the rates the runtime lists; asked for "
+                      "all the same, the runtime said %d (%s)", picked, (int)res,
+                      XR_SUCCEEDED(res) ? "taken" : "refused");
+                if (XR_SUCCEEDED(res)) {
+                    ctx->rateUnlistedTaken = picked;
+                    ctx->rateAsked = (float)picked;
+                    ctx->rateAskedNs = nowNs();
+                    ctx->rateConfirmed = sameRate(ctx->displayRate, (float)picked);
+                    rateBudgetStart(&ctx->rateBudget, ctx->rateAskedNs, RATE_SETTLE_WINDOWS);
+                    return;
+                }
+            }
+            if (want <= 0.0f) {
+                want = rateForStream((float)picked, ctx->displayRates, ctx->displayRateCount,
+                                     0);
+                snprintf(extra, sizeof(extra), ", %d Hz is not offered", picked);
+            }
         }
     }
     else {
@@ -172,9 +197,10 @@ static void applyRate(XrCtx* ctx, const char* why) {
         return;
     }
     if (askRate(ctx, want)) {
-        if (ctx->refreshKnob > 0) {
-            LOGEV("display rate: asking for %s Hz, forced by %s%s (%s), display on %s Hz",
-                  hzText(want, hz, sizeof(hz)), PROP_REFRESH, extra, why,
+        if (picked > 0) {
+            LOGEV("display rate: asking for %s Hz, %s %s%s (%s), display on %s Hz",
+                  hzText(want, hz, sizeof(hz)), ctx->refreshKnob > 0 ? "forced by" : "picked in",
+                  ctx->refreshKnob > 0 ? PROP_REFRESH : "the settings", extra, why,
                   hzText(ctx->displayRate, fromHz, sizeof(fromHz)));
         }
         else {
@@ -292,12 +318,14 @@ void displayFrameBegun(XrCtx* ctx, const XrFrameState* state) {
             const char* cl = getenv("MOONLIGHT_CL_PRIORITY_GOT");
             LOGEV("pacing over 10 s at %.0f Hz: %ld of %ld refreshes missed, %ld runs of 2 and "
                   "more, the longest %ld; depth model's OpenCL priority %s; diorama %ld "
-                  "pictures, its layer's frame taken anew %ld times, %ld burst frames not drawn",
+                  "pictures, its layer's frame taken anew %ld times, %ld refreshes showed the "
+                  "last picture again",
                   1e9 / (double)state->predictedDisplayPeriod, ctx->paceLogMissed,
                   ctx->paceLogFrames + ctx->paceLogMissed, ctx->paceLogRuns, ctx->paceLogWorst,
                   cl != NULL ? cl : "not asked yet", ctx->dio.logDrawn, ctx->dio.logRefits,
-                  ctx->dio.logThinned);
+                  ctx->dio.logThinned + ctx->dio.logAgain);
             ctx->dio.logDrawn = ctx->dio.logRefits = ctx->dio.logThinned = 0;
+            ctx->dio.logAgain = 0;
             ctx->paceLogNs = ctx->frameBeganNs;
             ctx->paceLogFrames = ctx->paceLogMissed = ctx->paceLogRuns = ctx->paceLogWorst = 0;
         }
@@ -486,7 +514,9 @@ void displayFrameEnded(XrCtx* ctx) {
     }
     logBudget(ctx);
     sayDepthMove(ctx, move, depthWas, recoverWas, now);
-    if (move != DEPTH_MOVE_DISPLAY || !ctx->rateWarpOn || ctx->refreshKnob > 0) {
+    // A rate picked by hand is fixed: only the automatic one is stepped down
+    if (move != DEPTH_MOVE_DISPLAY || !ctx->rateWarpOn || ctx->refreshKnob > 0
+            || ctx->ratePref > 0) {
         return;
     }
 
@@ -514,6 +544,32 @@ void displayFrameEnded(XrCtx* ctx) {
               hzText(ctx->rateAsked, asked, sizeof(asked)), b->frameMs,
               1000.0f / ctx->rateAsked, overS);
     }
+}
+
+// Round 16: the 2d settings' display rate and the diorama's picture rate,
+// handed over before the session starts
+static int displayRatePref = 0;
+static int dioEveryRefreshPref = 0;
+
+JNIEXPORT void JNICALL
+Java_com_limelight_binding_video_XrRenderer_nativeSetDisplayPrefs(JNIEnv* env, jclass clazz,
+                                                                  jint displayHz,
+                                                                  jboolean dioEveryRefresh) {
+    displayRatePref = displayHz > 0 && displayHz <= RATE_KNOB_MAX ? displayHz : 0;
+    dioEveryRefreshPref = dioEveryRefresh ? 1 : 0;
+}
+
+void displayPrefsTaken(XrCtx* ctx) {
+    ctx->ratePref = displayRatePref;
+    ctx->dio.everyRefresh = dioEveryRefreshPref;
+    if (ctx->ratePref > 0) {
+        LOGEV("display rate setting: %d Hz, held whatever the frame budget says", ctx->ratePref);
+    }
+    else {
+        LOGEV("display rate setting: automatic, from the stream's frame rate");
+    }
+    LOGEV("diorama picture rate: %s", ctx->dio.everyRefresh ? "a picture every refresh"
+          : "the stream's frame rate, at least 60 a second");
 }
 
 void setRefreshKnob(XrCtx* ctx, int hz) {

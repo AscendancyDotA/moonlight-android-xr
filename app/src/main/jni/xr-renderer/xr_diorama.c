@@ -631,6 +631,18 @@ int dioramaTightFov(const float model[16], XrPosef eye, XrFovf view, float zBack
     return 1;
 }
 
+int dioramaShowAgain(int64_t sinceNs, int64_t periodNs, float streamFps) {
+    if (sinceNs <= 0 || periodNs <= 0) {
+        return 0;
+    }
+    float hz = streamFps > DIORAMA_PICTURE_MIN_HZ ? streamFps : DIORAMA_PICTURE_MIN_HZ;
+    // Half a millisecond for a display that reports 119.88 as its rate
+    int64_t pictureNs = (int64_t)(1e9f / hz) + 500000;
+    // Whole refreshes, as the predicted display times step
+    int64_t refreshes = (sinceNs + periodNs / 2) / periodNs;
+    return refreshes >= 1 && (refreshes + 1) * periodNs <= pictureNs;
+}
+
 float dioramaBoxPlane(const float model[16], XrPosef eye, float zBack, float zFront) {
     float nearest = INFINITY, farthest = 0.0f;
     for (int i = 0; i < 8; i++) {

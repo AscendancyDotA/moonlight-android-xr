@@ -19,7 +19,10 @@ enum {
     K_ROOM, K_GLOW, K_VIDEO, K_DIORAMA, K_STATS, K_COG_BUTTON, K_COG_PANEL, K_COG_CLOCK,
     K_COG_MARKS, K_RING, K_HOVER_RING, K_READOUT, K_THUMB, K_HELP, K_PANEL_HANDLE,
     K_PANEL_PIN, K_KB_PANEL, K_KB_MARK, K_KB_MARK2, K_KB_HANDLE, K_KB_PIN, K_MODELS, K_BEAM,
-    K_DOT, K_BEAM2, K_DOT2, K_TOAST, K_COUNT
+    K_DOT, K_BEAM2, K_DOT2, K_TOAST,
+    // Round 16: the bar's row, which the frames of round 9 left out: the move
+    // bar, a button the ray is on, and the others
+    K_BAR, K_BAR_HOT, K_BAR_BUTTON, K_COUNT
 };
 
 static int rankOf(int kind) {
@@ -42,6 +45,7 @@ static int rankOf(int kind) {
         case K_THUMB: return LAYER_RANK_THUMB;
         case K_RING: return LAYER_RANK_RING;
         case K_HELP: return LAYER_RANK_HELP;
+        case K_BAR_BUTTON: return LAYER_RANK_BAR_BUTTON;
         default: return LAYER_RANK_KEEP;
     }
 }
@@ -222,6 +226,168 @@ static void testEveryTabWithHelp(void) {
     checkHelpFrame("every ring and thumb at once", worst);
 }
 
+// Round 16: frames like the owner's, in which the keyboard lost its pointers
+// with the stats up beside it (on his headset the diorama, the keyboard and
+// the settings panel on its Diorama tab came to 9 to 11 layers with one ray
+// up, before the stats, the second hand and the key rings). The frame as
+// nativeEndFrame pushes it: the room, the diorama's two quads, the stats, the
+// bar's row or the settings panel, the stats' handle and pin, the keyboard
+// with both hands' key rings, the models, both rays, a toast.
+typedef struct {
+    int room;       // a 3d room rather than passthrough
+    int diorama;    // or the screen with its glow
+    int stats;
+    int bar;        // the ray is on the bar's row: its buttons are up
+    int cog;        // the settings panel open on the Diorama tab
+    int models;
+} Scene;
+
+static Frame typingFrame(Scene s) {
+    Frame f;
+    f.count = 0;
+    push(&f, K_ROOM, s.room);
+    if (s.diorama) {
+        push(&f, K_DIORAMA, 2);
+    }
+    else {
+        push(&f, K_GLOW, 1);
+        push(&f, K_VIDEO, 2);
+    }
+    push(&f, K_STATS, s.stats);
+    if (s.bar) {
+        // The move bar, then environment, cog, keyboard, exit, gamepad, head
+        // aim, ray and 3D, the ray on one of them
+        push(&f, K_BAR, 1);
+        push(&f, K_BAR_BUTTON, 1);
+        push(&f, K_COG_BUTTON, 1);
+        push(&f, K_BAR_HOT, 1);
+        push(&f, K_BAR_BUTTON, 5);
+    }
+    if (s.cog) {
+        // The Diorama tab: the button, the panel, the clock, a ring on the
+        // page in force, the hover ring, the strip of values
+        push(&f, K_COG_BUTTON, 1);
+        push(&f, K_COG_PANEL, 1);
+        push(&f, K_COG_CLOCK, 1);
+        push(&f, K_RING, 1);
+        push(&f, K_HOVER_RING, 1);
+        push(&f, K_READOUT, 1);
+    }
+    push(&f, K_PANEL_HANDLE, s.stats);
+    push(&f, K_PANEL_PIN, s.stats);
+    push(&f, K_KB_PANEL, 1);
+    // The first hand's key ring only with its ray on a key, not on the bar
+    push(&f, K_KB_MARK, !s.bar);
+    push(&f, K_KB_MARK2, 1);
+    push(&f, K_KB_HANDLE, 1);
+    push(&f, K_KB_PIN, 1);
+    push(&f, K_MODELS, s.models);
+    push(&f, K_BEAM, 1);
+    push(&f, K_DOT, 1);
+    push(&f, K_BEAM2, 1);
+    push(&f, K_DOT2, 1);
+    push(&f, K_TOAST, 1);
+    return f;
+}
+
+static void checkTyping(const char* name, Scene s) {
+    Frame f = typingFrame(s);
+    unsigned char keep[64];
+    int kept = fit(&f, keep);
+    printf("  %-44s asked %2d, kept %2d, stats %s, bar buttons %d of %d\n", name, f.count, kept,
+           !s.stats ? "off" : keptOf(&f, keep, K_STATS) ? "kept" : "dropped",
+           keptOf(&f, keep, K_BAR_BUTTON), s.bar ? 6 : 0);
+    CHECK(kept <= MAX_LAYERS);
+    // Both hands' rays, cursors and key rings, whatever else is up
+    CHECK(keptOf(&f, keep, K_BEAM) == 1);
+    CHECK(keptOf(&f, keep, K_DOT) == 1);
+    CHECK(keptOf(&f, keep, K_BEAM2) == 1);
+    CHECK(keptOf(&f, keep, K_DOT2) == 1);
+    CHECK(keptOf(&f, keep, K_KB_MARK) == !s.bar);
+    CHECK(keptOf(&f, keep, K_KB_MARK2) == 1);
+    // And what is never dropped
+    CHECK(keptOf(&f, keep, K_KB_PANEL) == 1);
+    CHECK(keptOf(&f, keep, K_DIORAMA) == 2 * s.diorama);
+    CHECK(keptOf(&f, keep, K_VIDEO) == 2 * !s.diorama);
+    CHECK(keptOf(&f, keep, K_ROOM) == s.room);
+    CHECK(keptOf(&f, keep, K_BAR) == s.bar);
+    CHECK(keptOf(&f, keep, K_BAR_HOT) == s.bar);
+    CHECK(keptOf(&f, keep, K_COG_PANEL) == s.cog);
+    CHECK(keptOf(&f, keep, K_READOUT) == s.cog);
+    // The stats go before any button of the bar does
+    if (keptOf(&f, keep, K_BAR_BUTTON) < (s.bar ? 6 : 0)) {
+        CHECK(keptOf(&f, keep, K_STATS) == 0);
+    }
+}
+
+static void testTheKeyboardKeepsItsPointers(void) {
+    printf("the keyboard up, both hands on it, limit %d:\n", MAX_LAYERS);
+    //                       room dio stats bar cog models
+    Scene passthrough    = { 0,   1,  1,    0,  0,  0 };
+    Scene withCog        = { 0,   1,  1,    0,  1,  0 };
+    Scene roomCogModels  = { 1,   1,  1,    0,  1,  1 };
+    Scene onTheBar       = { 0,   1,  1,    1,  0,  0 };
+    Scene roomBarModels  = { 1,   1,  1,    1,  0,  1 };
+    Scene screenBar      = { 1,   0,  1,    1,  0,  1 };
+    Scene screenCog      = { 1,   0,  1,    0,  1,  1 };
+    checkTyping("diorama, stats", passthrough);
+    checkTyping("diorama, stats, settings panel", withCog);
+    checkTyping("diorama in a room, stats, settings, models", roomCogModels);
+    checkTyping("diorama, stats, ray on the bar", onTheBar);
+    checkTyping("diorama in a room, stats, bar, models", roomBarModels);
+    checkTyping("screen in a room, stats, bar, models", screenBar);
+    checkTyping("screen in a room, stats, settings, models", screenCog);
+
+    // Test 5's order on such a frame, for the record: with the settings panel
+    // and the stats up beside the keyboard the second hand's ray, cursor and
+    // key ring were the fifth to seventh layers to go
+    static const int OLD[] = {
+        K_TOAST, K_KB_PIN, K_PANEL_PIN, K_PANEL_HANDLE, K_BEAM2, K_DOT2, K_KB_MARK2, K_MODELS,
+        K_KB_HANDLE, K_HOVER_RING, K_COG_BUTTON, K_COG_CLOCK, K_GLOW, K_KB_MARK, K_STATS
+    };
+    Frame f = typingFrame(withCog);
+    int up[K_COUNT];
+    memset(up, 0, sizeof(up));
+    for (int i = 0; i < f.count; i++) {
+        up[f.kinds[i]]++;
+    }
+    int n = f.count;
+    for (size_t i = 0; i < sizeof(OLD) / sizeof(OLD[0]) && n > MAX_LAYERS; i++) {
+        while (up[OLD[i]] > 0 && n > MAX_LAYERS) {
+            up[OLD[i]]--;
+            n--;
+        }
+    }
+    printf("  test 5's order on \"diorama, stats, settings panel\": asked %d, second ray %s, "
+           "second cursor %s, second key ring %s\n", f.count, up[K_BEAM2] ? "kept" : "DROPPED",
+           up[K_DOT2] ? "kept" : "DROPPED", up[K_KB_MARK2] ? "kept" : "DROPPED");
+    CHECK(f.count > MAX_LAYERS);
+    CHECK(up[K_BEAM2] == 0);
+}
+
+// Every tab at its fullest with the keyboard up as well (fullFrame): the
+// pointers stay there too
+static void testPointersOnEveryTab(void) {
+    Tab tabs[] = {
+        { 0, 0, 0, 0, 1, COG_SCREEN_ROW_COUNT }, { 1, 0, 1, 0, 0, 1 },
+        { 1, 0, 0, COG_ROW3D_COUNT - 2, 0, 2 }, { 0, 1, 0, COG_ROW3D_COUNT - 2, 0, 2 },
+        { 1, 0, 0, 1, 1, 0 }, { 1, 1, 0, 3, 0, 0 },
+        { 1, 0, 1, COG_OPTION_COUNT, 1, THUMB_SLOTS }, { 1, 1, 1, COG_OPTION_COUNT, 1, THUMB_SLOTS },
+    };
+    for (size_t i = 0; i < sizeof(tabs) / sizeof(tabs[0]); i++) {
+        for (int help = 0; help < 2; help++) {
+            Frame f = fullFrame(tabs[i], help);
+            unsigned char keep[64];
+            int kept = fit(&f, keep);
+            CHECK(kept <= MAX_LAYERS);
+            CHECK(keptOf(&f, keep, K_BEAM) == 1 && keptOf(&f, keep, K_DOT) == 1);
+            CHECK(keptOf(&f, keep, K_BEAM2) == 1 && keptOf(&f, keep, K_DOT2) == 1);
+            CHECK(keptOf(&f, keep, K_KB_MARK) == 1 && keptOf(&f, keep, K_KB_MARK2) == 1);
+            CHECK(keptOf(&f, keep, K_HELP) == help);
+        }
+    }
+}
+
 static void testWithoutHelpNothingChangesBelowTheLimit(void) {
     // The Diorama tab without the keyboard fits whole: nothing dropped
     int kinds[] = { K_GLOW, K_VIDEO, K_VIDEO, K_STATS, K_COG_BUTTON, K_COG_PANEL, K_COG_CLOCK,
@@ -240,5 +406,7 @@ int main(void) {
     testRound9FirstOrderLostTheHelp();
     testEveryTabWithHelp();
     testWithoutHelpNothingChangesBelowTheLimit();
+    testTheKeyboardKeepsItsPointers();
+    testPointersOnEveryTab();
     return checksDone("layerbudget");
 }

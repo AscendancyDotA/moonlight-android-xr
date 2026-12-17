@@ -445,6 +445,15 @@ static void sayActive(XrCtx* ctx, int active) {
     }
 }
 
+// FNV-1a over a value's bytes, for the picture's key
+static uint64_t keyBytes(uint64_t key, const void* data, size_t size) {
+    const unsigned char* p = data;
+    for (size_t i = 0; i < size; i++) {
+        key = (key ^ p[i]) * 1099511628211ULL;
+    }
+    return key;
+}
+
 void renderDiorama(XrCtx* ctx, const float* texMatrix, XrSpace space, XrPosef pose,
                    float width, float height) {
     if (ctx->dio.passReady && ctx->timerSupported) {
@@ -762,6 +771,46 @@ void renderDiorama(XrCtx* ctx, const float* texMatrix, XrSpace space, XrPosef po
         ctx->dioLogFrame++;
     }
 
+    // Round 16: the picture's own rate (xr_diorama.h). Everything this
+    // picture would be drawn from but where the eyes are, hashed; the stream's
+    // picture and the depth map only change in a frame that draws them anew.
+    uint64_t key = 1469598103934665603ULL;
+    #define KEY(v) key = keyBytes(key, &(v), sizeof(v))
+    KEY(pose); KEY(width); KEY(height); KEY(scaled); KEY(*persp); KEY(zBack); KEY(zFront);
+    KEY(backScale); KEY(read); KEY(mapW); KEY(mapH); KEY(ctx->depthRampT); KEY(ctx->videoDraws);
+    KEY(ctx->upsampleEnabled); KEY(ctx->upsampleTexture); KEY(ctx->dio.fov); KEY(ctx->dio.rectW);
+    KEY(ctx->dio.rectH); KEY(ctx->dio.asQuads); KEY(ctx->dio.heldPlane); KEY(ctx->dio.faceQ);
+    KEY(ctx->dio.cols); KEY(ctx->dio.rows); KEY(ctx->dio.eyeW); KEY(ctx->dio.eyeH);
+    KEY(ctx->videoWidth); KEY(ctx->videoHeight); KEY(ctx->gradeOn); KEY(ctx->grade);
+    KEY(ctx->tune[TUNE_CUT_HOLD]); KEY(ctx->dio.swapchain); KEY(layerMode);
+    key = keyBytes(key, texMatrix, 16 * sizeof(float));
+    for (int eye = 0; eye < ROOM_EYES; eye++) {
+        KEY(ctx->dio.drawPose[eye].orientation);
+    }
+    #undef KEY
+    int everyRefresh = ctx->dioRateKnob == 1 || (ctx->dioRateKnob == 0 && ctx->dio.everyRefresh);
+    if (!everyRefresh && ctx->dio.shown.valid && ctx->dio.shown.key == key
+            && ctx->dio.drawnChain == ctx->dio.swapchain && !ctx->captureRequested
+            && dioramaShowAgain(ctx->predictedDisplayTime - ctx->dio.shown.displayTime,
+                                ctx->displayPeriodNs, (float)ctx->streamFps)) {
+        // The layer as the picture in the swapchain was drawn, not as this
+        // frame's eyes would have had it
+        memcpy(ctx->dio.drawPose, ctx->dio.shown.drawPose, sizeof(ctx->dio.drawPose));
+        memcpy(ctx->dio.fov, ctx->dio.shown.fov, sizeof(ctx->dio.fov));
+        memcpy(ctx->dio.rectW, ctx->dio.shown.rectW, sizeof(ctx->dio.rectW));
+        memcpy(ctx->dio.rectH, ctx->dio.shown.rectH, sizeof(ctx->dio.rectH));
+        memcpy(ctx->dio.quadPose, ctx->dio.shown.quadPose, sizeof(ctx->dio.quadPose));
+        memcpy(ctx->dio.quadW, ctx->dio.shown.quadW, sizeof(ctx->dio.quadW));
+        memcpy(ctx->dio.quadH, ctx->dio.shown.quadH, sizeof(ctx->dio.quadH));
+        ctx->dio.asQuads = ctx->dio.shown.asQuads;
+        ctx->dio.again++;
+        ctx->dio.logAgain++;
+        ctx->dio.rendered = 1;
+        ctx->dio.active = 1;
+        return;
+    }
+    ctx->dio.shown.valid = 0;
+
     uint32_t index = 0;
     XrSwapchainImageAcquireInfo acquire = { XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO };
     if (!checkXr(xrAcquireSwapchainImage(ctx->dio.swapchain, &acquire, &index),
@@ -907,6 +956,17 @@ void renderDiorama(XrCtx* ctx, const float* texMatrix, XrSpace space, XrPosef po
     ctx->dio.drawNs[1] = ctx->dio.drawNs[0];
     ctx->dio.drawNs[0] = drawStartNs;
     ctx->dio.drawnChain = ctx->dio.swapchain;
+    ctx->dio.shown.key = key;
+    ctx->dio.shown.displayTime = ctx->predictedDisplayTime;
+    memcpy(ctx->dio.shown.drawPose, ctx->dio.drawPose, sizeof(ctx->dio.drawPose));
+    memcpy(ctx->dio.shown.fov, ctx->dio.fov, sizeof(ctx->dio.fov));
+    memcpy(ctx->dio.shown.rectW, ctx->dio.rectW, sizeof(ctx->dio.rectW));
+    memcpy(ctx->dio.shown.rectH, ctx->dio.rectH, sizeof(ctx->dio.rectH));
+    memcpy(ctx->dio.shown.quadPose, ctx->dio.quadPose, sizeof(ctx->dio.quadPose));
+    memcpy(ctx->dio.shown.quadW, ctx->dio.quadW, sizeof(ctx->dio.quadW));
+    memcpy(ctx->dio.shown.quadH, ctx->dio.quadH, sizeof(ctx->dio.quadH));
+    ctx->dio.shown.asQuads = ctx->dio.asQuads;
+    ctx->dio.shown.valid = 1;
     ctx->dio.drawn++;
     ctx->dio.logDrawn++;
     ctx->dio.rendered = 1;
@@ -1042,7 +1102,7 @@ Java_com_limelight_binding_video_XrRenderer_nativeGetDioramaLine(JNIEnv* env, jo
         snprintf(line, sizeof(line),
                  "Diorama: grid %dx%d, %d k triangles, GPU %.2f ms, drawn %dx%d of %dx%d per eye, "
                  "relief %.0f%%, plane %.0f%%, depth filters %.1f ms, %s; layer %s, its frame taken "
-                 "anew %ld times in %ld pictures, %ld not drawn\n%s",
+                 "anew %ld times in %ld pictures, %ld refreshes showed the last one again (%s)\n%s",
                  ctx->dio.cols, ctx->dio.rows, (int)(ctx->dio.indexCount / 3000),
                  ctx->dio.gpuMs, ctx->dio.rectW[0], ctx->dio.rectH[0], ctx->dio.eyeW,
                  ctx->dio.eyeH, s->relief * 100.0f, s->plane * 100.0f, ctx->depthFilterMs,
@@ -1051,10 +1111,13 @@ Java_com_limelight_binding_video_XrRenderer_nativeGetDioramaLine(JNIEnv* env, jo
                  : ctx->dio.faceValid ? "a projection, held facing the box"
                  : ctx->dio.heldValid[0] ? "a projection, held the eye's way"
                  : "a projection, the eye's own every picture",
-                 ctx->dio.refits, ctx->dio.drawn, ctx->dio.thinned, world);
+                 ctx->dio.refits, ctx->dio.drawn, ctx->dio.again + ctx->dio.thinned,
+                 ctx->dioRateKnob == 1 || (ctx->dioRateKnob == 0 && ctx->dio.everyRefresh)
+                 ? "a picture every refresh" : "pictures at the stream's rate", world);
         ctx->dio.refits = 0;
         ctx->dio.drawn = 0;
         ctx->dio.thinned = 0;
+        ctx->dio.again = 0;
     }
     char both[3900];
     snprintf(both, sizeof(both), "%s%s", range, line);

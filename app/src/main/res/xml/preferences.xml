@@ -236,6 +236,11 @@
             android:entryValues="@array/vr_gpu_priority_values"
             android:defaultValue="2" />
         <CheckBoxPreference
+            android:key="checkbox_vr_diorama_every_refresh"
+            android:title="@string/title_vr_diorama_every_refresh"
+            android:summary="@string/summary_vr_diorama_every_refresh"
+            android:defaultValue="false" />
+        <CheckBoxPreference
             android:key="checkbox_vr_depth_fp32"
             android:title="@string/title_vr_depth_fp32"
             android:summary="@string/summary_vr_depth_fp32"
@@ -378,6 +383,13 @@
             android:entries="@array/fps_names"
             android:entryValues="@array/fps_values"
             android:defaultValue="90" />
+        <ListPreference
+            android:key="list_vr_display_rate"
+            android:title="@string/title_vr_display_rate"
+            android:summary="@string/summary_vr_display_rate"
+            android:entries="@array/vr_display_rate_names"
+            android:entryValues="@array/vr_display_rate_values"
+            android:defaultValue="auto" />
         <com.limelight.preferences.SeekBarPreference
             android:key="seekbar_bitrate_kbps"
             android:dialogMessage="@string/summary_seekbar_bitrate"

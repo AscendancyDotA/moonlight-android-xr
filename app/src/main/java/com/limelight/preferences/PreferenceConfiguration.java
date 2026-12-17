@@ -176,6 +176,11 @@ public class PreferenceConfiguration {
     public static final String VR_DEPTH_FP32_PREF_STRING = "checkbox_vr_depth_fp32";
     // Round 13: XrShared.GPU_PRIORITY_ as a string
     public static final String VR_GPU_PRIORITY_PREF_STRING = "list_vr_gpu_priority";
+    // Round 16: the headset's display rate in Hz, "auto" for the stream's; and
+    // the diorama drawn for every refresh rather than at the stream's rate
+    public static final String VR_DISPLAY_RATE_PREF_STRING = "list_vr_display_rate";
+    public static final String VR_DIORAMA_EVERY_REFRESH_PREF_STRING =
+            "checkbox_vr_diorama_every_refresh";
     // The 3D tab's Auto on the depth rate row, which then picks the rate itself
     public static final String VR_DEPTH_RATE_AUTO_PREF_STRING = "checkbox_vr_depth_rate_auto";
     // A Quest capture's pointer and keys to the captured app, through the
@@ -443,6 +448,8 @@ public class PreferenceConfiguration {
     public int vrModelCache;
     public boolean vrDepthFp32;
     public int vrGpuPriority;
+    public int vrDisplayRate;
+    public boolean vrDioramaEveryRefresh;
     public boolean vrDepthRateAuto;
     public boolean vrCaptureInput;
     public int vrCropMode;
@@ -1327,6 +1334,19 @@ public class PreferenceConfiguration {
                 Build.FINGERPRINT.contains("PPR1.180610.011/4079208_2235.1395");
     }
 
+    /** The display rate setting as Hz: "auto", nothing or nonsense is 0, the stream's own. */
+    public static int parseDisplayRate(String stored) {
+        if (stored == null) {
+            return 0;
+        }
+        try {
+            int hz = Integer.parseInt(stored.trim());
+            return hz > 0 && hz <= 240 ? hz : 0;
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
     public static PreferenceConfiguration readPreferences(Context context) {
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
         PreferenceConfiguration config = new PreferenceConfiguration();
@@ -1563,6 +1583,9 @@ public class PreferenceConfiguration {
         } catch (NumberFormatException e) {
             config.vrGpuPriority = XrShared.GPU_PRIORITY_DEFAULT;
         }
+        config.vrDisplayRate = parseDisplayRate(prefs.getString(VR_DISPLAY_RATE_PREF_STRING, null));
+        config.vrDioramaEveryRefresh =
+                prefs.getBoolean(VR_DIORAMA_EVERY_REFRESH_PREF_STRING, false);
         config.vrInpaintNetRate = InpaintNet.parseRate(
                 prefs.getString(VR_INPAINT_NET_RATE_PREF_STRING, null), InpaintNet.RATE_DEPTH);
         config.vrDiorama.on = Diorama.parseMode(prefs.getString(VR_VIEW_MODE_PREF_STRING, null));

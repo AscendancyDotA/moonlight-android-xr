@@ -137,6 +137,25 @@ void pollCaptureRequest(XrCtx* ctx) {
     propIntEvent(PROP_UPSAMPLE_FREEZE, &ctx->upsampleFreezeKnob, 1, "upsample frozen");
     propIntEvent(PROP_DIO_LOG, &ctx->dioLogKnob, 1, "diorama log");
     propIntEvent(PROP_DIO_STALL, &ctx->dioStallKnob, 100, "diorama stall ms");
+    propIntEvent(PROP_DIO_RATE, &ctx->dioRateKnob, 2, "diorama picture rate knob");
+    propIntEvent(PROP_MAX_LAYERS, &ctx->maxLayersKnob, 64, "layer limit knob");
+    int panels = ctx->panelsKnob;
+    propInt(PROP_PANELS, &panels, 7);
+    if (panels != ctx->panelsKnob) {
+        ctx->panelsKnob = panels;
+        ctx->kbOpen = (panels & 1) != 0;
+        if (ctx->kbOpen) {
+            ctx->kbPose = kbPanelPose(ctx, &ctx->kbW, &ctx->kbH);
+        }
+        ctx->cogOpen = (panels & 6) != 0;
+        if (ctx->cogOpen) {
+            ctx->cogTab = (panels & 4) ? COG_TAB_DIORAMA : COG_TAB_SCREEN;
+            ctx->cogPose = cogPanelPose(ctx, &ctx->cogW, &ctx->cogH);
+            ctx->helpHover = -1;
+        }
+        LOGEV("panels knob %d: keyboard %s, settings panel %s", panels,
+              ctx->kbOpen ? "up" : "away", ctx->cogOpen ? "open" : "closed");
+    }
     // Round 15: the pulse test, 0 for the panel's
     int pulse = ctx->pulseTestKnob;
     propInt(PROP_PULSE_TEST, &pulse, PULSE_TEST_HOLD_MAP + 1);

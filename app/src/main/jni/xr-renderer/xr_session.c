@@ -1014,6 +1014,7 @@ Java_com_limelight_binding_video_XrRenderer_nativeInit(JNIEnv* env, jobject thiz
     ctx->videoHeight = height;
     // The display is asked for a rate to match
     ctx->streamFps = fps;
+    displayPrefsTaken(ctx);
     ctx->perfLevel = PERF_LEVEL_SUSTAINED_HIGH;
     // Until Java hands over the preference
     ctx->depthRateSetting = DEPTH_RATE_DEFAULT;

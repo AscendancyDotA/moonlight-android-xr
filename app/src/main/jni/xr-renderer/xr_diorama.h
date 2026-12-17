@@ -142,6 +142,25 @@ float dioramaBoxPlane(const float model[16], XrPosef eye, float zBack, float zFr
 void dioramaQuadFor(XrPosef eye, XrFovf fov, float plane, XrPosef* pose, float* width,
                     float* height);
 
+// Round 16: how often the diorama's picture is drawn. Its layer is a quad
+// the compositor places itself every refresh, so a picture need not be drawn
+// for every refresh to stand still in the room: only what is seen INSIDE the
+// box, the parallax between its near and far parts, waits for the next
+// picture. A stream at 60 frames a second on a display with no 60 Hz mode
+// runs the display at 120 Hz, and drawing the diorama 120 times a second
+// there took the GPU the depth model needs (measured on a Quest 3 in
+// passthrough: one model run 381 ms with a picture every refresh, 48 ms with
+// none drawn). So a picture is drawn when anything it is drawn from has
+// changed, a new frame of the stream above all, and for the eyes alone no
+// more often than the stream's frame rate, or DIORAMA_PICTURE_MIN_HZ where
+// the stream is slower than that.
+#define DIORAMA_PICTURE_MIN_HZ 60.0f
+// Whether the picture drawn sinceNs ago for the display can be shown once
+// more with nothing but the eyes moved: when the refresh after this one is
+// still inside the picture's own period. Never for a display under twice the
+// picture rate, where every refresh has its picture.
+int dioramaShowAgain(int64_t sinceNs, int64_t periodNs, float streamFps);
+
 // The pixels to draw a field of view at: density pixels per stream pixel
 // across the object (objTanW the object's angular width as tangents,
 // streamW its stream pixels), at most maxSuper times the display's own

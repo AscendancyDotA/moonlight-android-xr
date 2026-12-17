@@ -921,7 +921,53 @@ static void testHeldFrame(void) {
     CHECK(!dioramaFovHolds(loose, inner, outer));
 }
 
+// Round 16: a picture for the eyes alone no more often than the stream's
+// frames come, and never fewer than 60 a second
+static void testPictureRate(void) {
+    const int64_t hz120 = 8333333, hz90 = 11111111, hz72 = 13888888, hz144 = 6944444;
+    // 60 fps on 120 Hz: the refresh after a picture shows it again, the next draws
+    CHECK(dioramaShowAgain(hz120, hz120, 60.0f) == 1);
+    CHECK(dioramaShowAgain(2 * hz120, hz120, 60.0f) == 0);
+    // A display that calls itself 119.88
+    CHECK(dioramaShowAgain(8341675, 8341675, 60.0f) == 1);
+    // A late frame, the predicted time a little off a whole refresh
+    CHECK(dioramaShowAgain(hz120 + 900000, hz120, 60.0f) == 1);
+    CHECK(dioramaShowAgain(2 * hz120 - 900000, hz120, 60.0f) == 0);
+    // Under twice the picture rate every refresh has its picture
+    CHECK(dioramaShowAgain(hz90, hz90, 60.0f) == 0);
+    CHECK(dioramaShowAgain(hz72, hz72, 60.0f) == 0);
+    CHECK(dioramaShowAgain(hz120, hz120, 72.0f) == 0);
+    CHECK(dioramaShowAgain(hz120, hz120, 90.0f) == 0);
+    CHECK(dioramaShowAgain(hz120, hz120, 120.0f) == 0);
+    // A slow stream still gets 60 pictures a second for the eyes
+    CHECK(dioramaShowAgain(hz120, hz120, 30.0f) == 1);
+    CHECK(dioramaShowAgain(2 * hz120, hz120, 30.0f) == 0);
+    CHECK(dioramaShowAgain(hz90, hz90, 30.0f) == 0);
+    CHECK(dioramaShowAgain(hz120, hz120, 0.0f) == 1);
+    // 144 Hz: every other refresh, 72 a second
+    CHECK(dioramaShowAgain(hz144, hz144, 60.0f) == 1);
+    CHECK(dioramaShowAgain(2 * hz144, hz144, 60.0f) == 0);
+    // Nothing drawn yet, no period known
+    CHECK(dioramaShowAgain(0, hz120, 60.0f) == 0);
+    CHECK(dioramaShowAgain(-hz120, hz120, 60.0f) == 0);
+    CHECK(dioramaShowAgain(hz120, 0, 60.0f) == 0);
+    // Over a run of refreshes: half of them draw
+    int drawn = 0;
+    int64_t since = 0;
+    for (int i = 0; i < 120; i++) {
+        if (dioramaShowAgain(since, hz120, 60.0f)) {
+            since += hz120;
+        }
+        else {
+            drawn++;
+            since = hz120;
+        }
+    }
+    CHECK(drawn == 60);
+}
+
 int main(void) {
+    testPictureRate();
     testHeldFrame();
     testSampleCell();
     testDistance();

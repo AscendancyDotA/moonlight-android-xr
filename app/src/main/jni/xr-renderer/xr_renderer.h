@@ -475,6 +475,18 @@ typedef struct XrCompositionLayerSettingsFB {
 // Makes every thirtieth diorama frame late by this many ms (up to 100), to
 // show what a late frame does to the diorama's layer
 #define PROP_DIO_STALL "debug.moonlight.diostall"
+// Round 16: 1 draws the diorama's picture for every refresh as before, 2 at
+// the stream's frame rate whatever the setting says, 0 leaves it to the
+// setting. Live.
+#define PROP_DIO_RATE "debug.moonlight.diorate"
+// Round 16: puts panels up from adb, for counting a frame's layers with
+// nobody at the controllers: 1 the keyboard, 2 the settings panel, 4 that on
+// the Diorama tab; added up, and 0 leaves them alone. The stats have
+// debug.moonlight.overlay. Live.
+#define PROP_PANELS "debug.moonlight.panels"
+// A layer limit under the runtime's, to see on a headset what goes first; 0
+// for the runtime's own. Live.
+#define PROP_MAX_LAYERS "debug.moonlight.maxlayers"
 // 1: a logcat line whenever anything the diorama is drawn from differs from
 // the frame before (what, from, to), and one for every late frame
 #define PROP_DIO_LOG "debug.moonlight.diolog"
@@ -819,6 +831,17 @@ typedef struct {
     int dioThinKnob;
     int dioStallKnob;
     int dioStallFrame;
+    // Round 16: the diorama's picture rate (debug.moonlight.diorate: 0 the
+    // setting, 1 a picture every refresh, 2 at the stream's rate) and the
+    // setting itself; and a count of the frames that drew the stream's
+    // picture anew, which is when what the diorama samples changes
+    int dioRateKnob;
+    unsigned long videoDraws;
+    // Round 16: the display rate picked in the 2d settings, 0 for automatic;
+    // and the rate off the runtime's list last asked for all the same
+    int ratePref;
+    int rateUnlistedAsked;
+    int rateUnlistedTaken;
     int upsampleFreezeKnob;
     // Round 15's diorama log (debug.moonlight.diolog): what the diorama was
     // drawn from last frame, to say what changed in this one; and how often
@@ -1325,6 +1348,13 @@ typedef struct {
     // for rather than assumed, and whether a frame has already been caught
     // crowding it
     int maxLayerCount;
+    // Round 16: the ranks dropped from the last frame said in the log
+    uint32_t layerDropMask;
+    int layerKbSaid;
+    int64_t layerDropSaidNs;
+    // debug.moonlight.panels and debug.moonlight.maxlayers as last read
+    int panelsKnob;
+    int maxLayersKnob;
     int layerLimitWarned;
     // Whether a frame has already been caught outgrowing the layer array
     int layerDropWarned;
@@ -1745,6 +1775,28 @@ typedef struct {
         // last two pictures were drawn and into which swapchain, for the
         // frames of a burst that draw none; and counts for the stats
         XrPosef drawPose[ROOM_EYES];
+        // Round 16: the picture last drawn, as its layer describes it, for a
+        // refresh that shows it again (dioramaShowAgain): what it was drawn
+        // from but the eyes' places, hashed, and when it was drawn for
+        struct {
+            int valid;
+            uint64_t key;
+            XrTime displayTime;
+            XrPosef drawPose[ROOM_EYES];
+            XrFovf fov[ROOM_EYES];
+            int rectW[ROOM_EYES];
+            int rectH[ROOM_EYES];
+            int asQuads;
+            XrPosef quadPose[ROOM_EYES];
+            float quadW[ROOM_EYES];
+            float quadH[ROOM_EYES];
+        } shown;
+        // Refreshes that showed the last picture again, for the stats and
+        // for the log's ten seconds
+        long again;
+        long logAgain;
+        // The 2d setting: a picture for every refresh as before round 16
+        int everyRefresh;
         // Whether the layer goes up as a quad an eye, hung in the room at
         // the box's own distance, and those quads; and the distance held
         int asQuads;
@@ -2455,6 +2507,7 @@ void displayRateChanged(XrCtx* ctx, float from, float to);
 void displayFrameBegun(XrCtx* ctx, const XrFrameState* state);
 void displayFrameEnded(XrCtx* ctx);
 void setRefreshKnob(XrCtx* ctx, int hz);
+void displayPrefsTaken(XrCtx* ctx);
 void setDepthRate(XrCtx* ctx, float perSecond, const char* why);
 
 // xr_debug.c: setprop knobs and frame capture
