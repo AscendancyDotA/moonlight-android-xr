@@ -1,6 +1,6 @@
 """The diorama's pulse in a headset screen recording, told apart from a move of the head.
 
-stretch.py <video> [label] [--left X,Y,W,H] [--right X,Y,W,H] [--step PX]
+stretch.py <video> [label] [--left X,Y,W,H] [--right X,Y,W,H] [--step PX] [--rest PX]
 
 The pulse measured in round 15 moves the diorama's one side by about a pixel
 and the other by next to nothing, for one or more frames, and then goes back;
@@ -9,6 +9,12 @@ So: the shift of a cell at the picture's right against the frame before, less
 that of a cell at its left, by phase correlation. A frame where that
 difference is over --step (0.5 px) is an edge of a pulse; an out and a back
 within a second make one pulse.
+
+With the head turning or rolling the two cells do move apart, in any way of
+drawing (round 16: a recording with the head moving a lot fired hundreds of
+times with a picture drawn every refresh). --rest PX counts only the frames
+in which the left cell itself moved less than PX, the head at rest, which is
+where the pulse showed: one side still, the other a pixel out.
 
 The cells default to where the diorama stood in the recordings of round 15
 (the left eye of a 4128x2208 recording, picture at 900,1130 1020x540).
@@ -71,6 +77,7 @@ def main():
     left = tuple(int(v) for v in arg("--left", "900,1130,340,270").split(","))
     right = tuple(int(v) for v in arg("--right", "1580,1130,340,270").split(","))
     step = float(arg("--step", "0.5"))
+    rest = float(arg("--rest", "0"))
     (lf, rf), times = cells(video, [left, right])
     wl = np.outer(np.hanning(left[3]), np.hanning(left[2])).astype(np.float32)
     wr = np.outer(np.hanning(right[3]), np.hanning(right[2])).astype(np.float32)
@@ -81,7 +88,7 @@ def main():
         rx, ry = shift(rf[i - 1], rf[i], wr)
         head += float(np.hypot(lx, ly))
         d = float(np.hypot(rx - lx, ry - ly))
-        if d > step:
+        if d > step and (rest <= 0.0 or float(np.hypot(lx, ly)) < rest):
             edges.append((times[i], d))
     # An out and a back within a second are one pulse
     pulses = []
@@ -95,8 +102,10 @@ def main():
             i += 1
     secs = times[-1] - times[0]
     print("%s: %.1f s, %d frames; the picture's one side moved against the other by over %.1f px "
-          "%d times: %d pulses, %.2f a second"
-          % (label, secs, len(times), step, len(edges), len(pulses), len(pulses) / secs))
+          "%d times%s: %d pulses, %.2f a second"
+          % (label, secs, len(times), step, len(edges),
+             " with the head at rest (under %.2f px a frame)" % rest if rest > 0.0 else "",
+             len(pulses), len(pulses) / secs))
     if pulses:
         print("  at s: " + " ".join("%.2f" % p[0] for p in pulses))
         print("  lasting ms: " + " ".join("%.0f" % (p[1] * 1000) for p in pulses))

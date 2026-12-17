@@ -75,13 +75,15 @@ While the every refresh variant ran at 120 Hz in his real use (moving the keyboa
 were missed and the frame budget stepped the display down to 90 Hz; as shipped the same minutes show 0 to 3 of
 1200 missed.
 
-The heartbeat stays away with the head at rest: 15 s recordings, `tools/round15/stretch.py`, 0 and 1 edges over
-0.5 px (0.57, one frame) in two recordings with the head quiet (the picture moved 26 and 37 px in all), 0 with a
-picture every refresh, and the old projection layer in the same minute still showed 5 pulses (0.8 to 1.2 px), so
-the measure was live. With the head moving a lot (460 to 2040 px in 15 s) the measure fires in every variant, a
-picture every refresh most of all (331 edges), since the two sides of a picture do move apart then: it says
-nothing there, and what a moving head sees was not measured otherwise. By the rule a moving head gets a picture
-every refresh, as in test 5.
+The heartbeat stays away. 15 s recordings of the shipped build, `tools/round15/stretch.py --rest 0.2` (new: only
+frames in which the head itself moved under 0.2 px count, which is where the pulse showed, one side still and the
+other a pixel out): 0 edges over 0.5 px in two recordings (the picture moved 37 and 104 px in all), against 79
+edges, 40 pulses, in test 4's 20 s recording of round 15 under the same filter. Without the filter the measure
+fires whenever the head turns, in every variant and most of all with a picture every refresh (331 edges in a
+recording with the picture moving 2040 px): the two sides of a picture do move apart then. So it says nothing
+about a moving head, and what a moving head sees was not measured otherwise; by the rule it gets a picture every
+refresh, as in test 5. A projection layer put back for 15 s in this round showed no pulse at rest either: with
+the model at low priority hardly a frame is late any more.
 
 (Commit ce9b061f gives as its reason that a recording with the head moving showed the picture's two sides
 stepping apart on every second frame under the first rule. The variant with a picture every refresh shows the
