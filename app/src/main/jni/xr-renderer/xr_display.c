@@ -701,6 +701,10 @@ Java_com_limelight_binding_video_XrRenderer_nativeDepthDue(JNIEnv* env, jobject 
         depthGateTaken(&ctx->depthGate, now, ctx->depthGov.target);
         return JNI_TRUE;
     }
+    // Round 14's pulse test: no captures, so the model sits idle
+    if (pulseTestMode(ctx) == PULSE_TEST_MODEL_PAUSED) {
+        return JNI_FALSE;
+    }
     return depthGateDue(&ctx->depthGate, now, ctx->depthGov.target) ? JNI_TRUE : JNI_FALSE;
 }
 

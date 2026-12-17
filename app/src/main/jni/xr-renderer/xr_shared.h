@@ -261,9 +261,15 @@
 #define TUNE_DIST_FOLLOW 51
 #define TUNE_UI_PLACE 52
 #define TUNE_POINTER_DIST 53
-#define TUNE_COUNT 54
+// Round 14, appended again: two more rows of the Steady page, shown ahead
+// of round 11's two
+#define TUNE_GAUGE 54
+#define TUNE_PULSE_TEST 55
+#define TUNE_COUNT 56
 #define TUNE_STEADY_EXTRA_FIRST TUNE_INPUT_HOLD
 #define TUNE_STEADY_EXTRA_ROWS 2
+#define TUNE_STEADY_EXTRA2_FIRST TUNE_GAUGE
+#define TUNE_STEADY_EXTRA2_ROWS 2
 #define TUNE_WORLD_EXTRA_FIRST TUNE_DISTANCE
 #define TUNE_WORLD_EXTRA_ROWS 5
 #define TUNE_PAGE0_ROWS 12
@@ -623,6 +629,29 @@
 #define TUNE_POINTER_DIST_MAX 150
 #define TUNE_POINTER_DIST_DEF 60
 #define TUNE_POINTER_DIST_STEP 5
+// Round 14: how much of each new depth map's own scale and shift is taken
+// out against the map before it (xr_depthmap.h, DepthGauge), percent
+#define TUNE_GAUGE_MIN 0
+#define TUNE_GAUGE_MAX 100
+#define TUNE_GAUGE_DEF 100
+#define TUNE_GAUGE_STEP 10
+// Round 14: the pulse test, which holds parts of what the diorama is drawn
+// from while everything else runs on, to find by eye where a pulse with
+// every depth map comes from. Never stored: a session starts with it off.
+//   hold all      the map and the range drawn stay as they are; captures,
+//                 the model and the stage run on
+//   model paused  no captures, so no model run and nothing new
+//   hold range    new maps are drawn, with the range as it was
+//   hold map      the map drawn stays, the range follows the new maps
+#define PULSE_TEST_OFF 0
+#define PULSE_TEST_HOLD_ALL 1
+#define PULSE_TEST_MODEL_PAUSED 2
+#define PULSE_TEST_HOLD_RANGE 3
+#define PULSE_TEST_HOLD_MAP 4
+#define TUNE_PULSE_TEST_MIN 0
+#define TUNE_PULSE_TEST_MAX 4
+#define TUNE_PULSE_TEST_DEF PULSE_TEST_OFF
+#define TUNE_PULSE_TEST_STEP 1
 // The bar's 3D button cycles Off, 3D on the screen and the diorama
 #define STEREO_BUTTON_OFF 0
 #define STEREO_BUTTON_3D 1

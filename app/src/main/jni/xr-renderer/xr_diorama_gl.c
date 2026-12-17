@@ -103,10 +103,10 @@ static void setPerspUniforms(const DioramaPersp* p, GLint mob, GLint pv) {
 // page's values
 static void dioramaPerspNow(XrCtx* ctx, DioramaPersp* p) {
     const DioramaSettings* s = &ctx->dio.set;
-    if (ctx->rangeOutValid) {
+    RangeOut o;
+    if (depthDrawRange(ctx, &o)) {
         RangeParams rp;
         rangeParamsFromTune(ctx->tune, (float)ctx->rangeTauMs / 1000.0f, &rp);
-        RangeOut o = ctx->rangeOut;
         float capNear = rangeSoftCap(o.nearM, rp.capM, rp.knee);
         dioramaPerspDistances(o.mode, o.scaleKind, o.lo, o.hi, o.shift, capNear, o.capFarM,
                               s->ratio, p);
@@ -121,12 +121,13 @@ static void dioramaPerspNow(XrCtx* ctx, DioramaPersp* p) {
 // Round 11: the nearest metres the learned range gives this map (capped the
 // way the perspective reads them), 0 when the range has no metres
 static float nearMetresNow(XrCtx* ctx) {
-    if (!ctx->rangeOutValid || ctx->rangeOut.mode != RANGE_MODE_LEARNED) {
+    RangeOut o;
+    if (!depthDrawRange(ctx, &o) || o.mode != RANGE_MODE_LEARNED) {
         return 0.0f;
     }
     RangeParams rp;
     rangeParamsFromTune(ctx->tune, (float)ctx->rangeTauMs / 1000.0f, &rp);
-    return rangeSoftCap(ctx->rangeOut.nearM, rp.capM, rp.knee);
+    return rangeSoftCap(o.nearM, rp.capM, rp.knee);
 }
 
 // Round 9's cut hold: the flag of every grid vertex worked out again with
@@ -740,7 +741,7 @@ Java_com_limelight_binding_video_XrRenderer_nativeGetDioramaLine(JNIEnv* env, jo
         return NULL;
     }
     // Round 8: the range mode's line ahead of the view's own
-    char range[1600] = "";
+    char range[2600] = "";
     if (ctx->rangeOutValid) {
         RangeParams rp;
         rangeParamsFromTune(ctx->tune, (float)ctx->rangeTauMs / 1000.0f, &rp);
@@ -787,6 +788,9 @@ Java_com_limelight_binding_video_XrRenderer_nativeGetDioramaLine(JNIEnv* env, jo
         ctx->paceFrames = 0;
         ctx->paceAdopted = 0;
         ctx->paceAdoptWaits = 0;
+        // Round 14: what moved with the last maps, and the pulse test
+        n = strlen(range);
+        pulseLines(ctx, range + n, sizeof(range) - n);
     }
     if (!ctx->dio.set.on) {
         // The screen view: only the Diorama tab's depth filters, which run
@@ -797,7 +801,7 @@ Java_com_limelight_binding_video_XrRenderer_nativeGetDioramaLine(JNIEnv* env, jo
                  "still", ctx->depthFilterMs,
                  ctx->depthStill.frozen ? "frozen (still picture)" : "live",
                  ctx->depthMovingShare * 100.0f, ctx->depthFrozenMaps);
-        char both[1900];
+        char both[2900];
         snprintf(both, sizeof(both), "%s%s", range, depth);
         return (*env)->NewStringUTF(env, both);
     }
@@ -853,7 +857,7 @@ Java_com_limelight_binding_video_XrRenderer_nativeGetDioramaLine(JNIEnv* env, jo
                  ctx->dio.eyeH, s->relief * 100.0f, s->plane * 100.0f, ctx->depthFilterMs,
                  ctx->depthStill.frozen ? "depth frozen (still picture)" : "depth live", world);
     }
-    char both[2500];
+    char both[3500];
     snprintf(both, sizeof(both), "%s%s", range, line);
     return (*env)->NewStringUTF(env, both);
 }

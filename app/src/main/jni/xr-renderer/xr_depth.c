@@ -140,8 +140,12 @@ int initDepthModel(XrCtx* ctx) {
     ctx->inputMask = malloc(count);
     ctx->inputTmp = malloc(count);
     ctx->rawPrev = malloc(count * sizeof(float));
+    // Round 14: the gauge's last map and the pulse meter's
+    ctx->gaugeRef = malloc(count * sizeof(float));
+    ctx->meterPrev = malloc(count * sizeof(float));
     if (ctx->inputHeld == NULL || ctx->inputPrev == NULL || ctx->inputMask == NULL
-            || ctx->inputTmp == NULL || ctx->rawPrev == NULL) {
+            || ctx->inputTmp == NULL || ctx->rawPrev == NULL || ctx->gaugeRef == NULL
+            || ctx->meterPrev == NULL) {
         LOGE("depth input hold allocation failed");
         return 0;
     }
@@ -705,6 +709,118 @@ static const float* steadyMap(XrCtx* ctx, const float* raw, int pair, int w, int
     return ctx->steadyOut;
 }
 
+// ---- Round 14: the pulse test and the pulse meter ----
+
+int pulseTestMode(XrCtx* ctx) {
+    return ctx->tune[TUNE_PULSE_TEST];
+}
+
+static const char* pulseTestName(int mode) {
+    switch (mode) {
+        case PULSE_TEST_HOLD_ALL: return "HOLD ALL";
+        case PULSE_TEST_MODEL_PAUSED: return "MODEL PAUSED";
+        case PULSE_TEST_HOLD_RANGE: return "HOLD RANGE";
+        case PULSE_TEST_HOLD_MAP: return "HOLD MAP";
+        default: return "off";
+    }
+}
+
+// The test switched: the range in force now is the one a hold keeps
+void pulseTestSet(XrCtx* ctx) {
+    ctx->rangeHeld = ctx->rangeOut;
+    ctx->rangeHeldValid = ctx->rangeOutValid;
+    LOGEV("pulse test: %s", pulseTestName(pulseTestMode(ctx)));
+}
+
+int depthDrawRange(XrCtx* ctx, RangeOut* out) {
+    int test = pulseTestMode(ctx);
+    if ((test == PULSE_TEST_HOLD_ALL || test == PULSE_TEST_HOLD_RANGE) && ctx->rangeHeldValid) {
+        *out = ctx->rangeHeld;
+        return 1;
+    }
+    if (!ctx->rangeOutValid) {
+        return 0;
+    }
+    *out = ctx->rangeOut;
+    return 1;
+}
+
+static float meterEase(float mean2, float v) {
+    return mean2 + 0.1f * (v * v - mean2);
+}
+
+// What moved with this map, into running mean squares over about the last
+// ten maps: what the gauge took out, the range's ends, the learned shift and
+// distance, and the map as it is drawn (ctx->depthNorm, every other texel).
+// The stage thread's; the stats read it without a lock, a torn float being
+// one odd reading in a line that is redrawn every second.
+static void pulseMeterStep(XrCtx* ctx, int w, int h, int64_t now) {
+    const RangeOut* o = &ctx->rangeOut;
+    if (ctx->meterRangeValid && ctx->meterW == w && ctx->meterH == h) {
+        const RangeOut* p = &ctx->meterRange;
+        float span = fmaxf(p->hi - p->lo, 1e-9f);
+        float dLo = (o->lo - p->lo) / span, dHi = (o->hi - p->hi) / span;
+        ctx->meterEnds2 = meterEase(ctx->meterEnds2, sqrtf(0.5f * (dLo * dLo + dHi * dHi)));
+        float dShift = o->shift > 0.0f && p->shift > 0.0f ? logf(o->shift / p->shift) : 0.0f;
+        float dNear = o->nearM > 0.0f && p->nearM > 0.0f ? logf(o->nearM / p->nearM) : 0.0f;
+        ctx->meterLearned2 = meterEase(ctx->meterLearned2, dShift);
+        ctx->meterNear2 = meterEase(ctx->meterNear2, dNear);
+        double sum = 0.0;
+        long n = 0;
+        for (int y = 0; y < h; y += 2) {
+            const float* a = ctx->depthNorm + (size_t)y * w;
+            const float* b = ctx->meterPrev + (size_t)y * w;
+            for (int x = 0; x < w; x += 2) {
+                sum += fabsf(a[x] - b[x]);
+                n++;
+            }
+        }
+        ctx->meterMap2 = meterEase(ctx->meterMap2, n > 0 ? (float)(sum / (double)n) : 0.0f);
+        ctx->meterScale2 = meterEase(ctx->meterScale2, ctx->gauge.tookScale);
+        ctx->meterShift2 = meterEase(ctx->meterShift2, ctx->gauge.tookShift);
+    }
+    ctx->meterCorr = ctx->gauge.corr;
+    ctx->meterRange = *o;
+    ctx->meterRangeValid = 1;
+    memcpy(ctx->meterPrev, ctx->depthNorm, (size_t)w * h * sizeof(float));
+    ctx->meterW = w;
+    ctx->meterH = h;
+    ctx->meterMaps++;
+    // Into the log every ten seconds, so a report from the headset has it
+    if (now - ctx->meterLogNs > 10000000000LL) {
+        ctx->meterLogNs = now;
+        char lines[700];
+        pulseLines(ctx, lines, sizeof(lines));
+        LOGEV("%s", lines);
+    }
+}
+
+// The stats' lines: the meter, and the test while one is on
+void pulseLines(XrCtx* ctx, char* out, size_t size) {
+    int n = snprintf(out, size,
+                     "Pulse meter, per depth map: drawn map moved %.2f%% of its range; gauge "
+                     "%d%% took scale %.2f%% and shift %.2f%% out (maps %.3f alike); range ends "
+                     "moved %.2f%%, learned shift %.2f%%, distance %.2f%%; input moved %.2f "
+                     "levels; %ld maps\n",
+                     sqrtf(ctx->meterMap2) * 100.0f, ctx->tune[TUNE_GAUGE],
+                     sqrtf(ctx->meterScale2) * 100.0f, sqrtf(ctx->meterShift2) * 100.0f,
+                     ctx->meterCorr, sqrtf(ctx->meterEnds2) * 100.0f,
+                     sqrtf(ctx->meterLearned2) * 100.0f, sqrtf(ctx->meterNear2) * 100.0f,
+                     ctx->probeInLevels, ctx->meterMaps);
+    int test = pulseTestMode(ctx);
+    if (test != PULSE_TEST_OFF && n > 0 && (size_t)n < size) {
+        static const char* SAYS[] = {
+            "",
+            "map and range held, the model still runs: a pulse you still see is NOT the depth",
+            "no captures, the model is idle: a pulse gone only here comes from the model's load",
+            "new maps drawn with the range as it was: a pulse gone here is the range",
+            "the map held, the range follows: a pulse still here is the range",
+        };
+        snprintf(out + n, size - (size_t)n, "PULSE TEST %s: %s\n", pulseTestName(test),
+                 SAYS[test >= 0 && test <= PULSE_TEST_HOLD_MAP ? test : 0]);
+    }
+}
+
 // Normalizes a pair's model output to 0..1 and uploads it as the depth map the
 // warp samples. Both models emit relative inverse depth on an arbitrary
 // scale, so the range has to be found per frame. Rows flip back here.
@@ -771,6 +887,19 @@ Java_com_limelight_binding_video_XrRenderer_nativeUploadDepth(JNIEnv* env, jobje
         ctx->rawPrevW = w;
         ctx->rawPrevH = h;
     }
+    // Round 14: the map put on the scale and shift of the one before it,
+    // ahead of every filter and the range, in place (the probe above read the
+    // model's own). The same scene's maps then differ only where the picture's
+    // depth really does.
+    int sameScene = 0;
+    {
+        int gaugeReset = (resets & DEPTH_RESET_TEXEL) != 0 || ctx->gaugeW != w || ctx->gaugeH != h;
+        float gaugeDt = ctx->depthTauNs != 0 ? (float)(startNs - ctx->depthTauNs) / 1e9f : 0.0f;
+        sameScene = depthGaugeStep(&ctx->gauge, ctx->modelOutput[pair], ctx->gaugeRef, w, h,
+                                   (float)ctx->tune[TUNE_GAUGE] / 100.0f, gaugeDt, gaugeReset);
+        ctx->gaugeW = w;
+        ctx->gaugeH = h;
+    }
     int frozen = 0;
     float tauDt = (float)(startNs - ctx->depthTauNs) / 1e9f;
     const float* raw = depthTauMap(ctx, pair, w, h, startNs, &frozen);
@@ -786,8 +915,14 @@ Java_com_limelight_binding_video_XrRenderer_nativeUploadDepth(JNIEnv* env, jobje
     }
     // Round 8: the range mode. Normalized with nothing on top is round 7's
     // path as it was; every other choice goes through xr_depthrange.c
+    // Round 14: on one scene the range follows no faster than
+    // GAUGE_RANGE_TAU_S (the gauge's word for it), whatever its own time says
+    float rangeTauS = (float)ctx->rangeTauMs / 1000.0f;
+    if (sameScene && rangeTauS < GAUGE_RANGE_TAU_S) {
+        rangeTauS = GAUGE_RANGE_TAU_S;
+    }
     RangeParams rp;
-    rangeParamsFromTune(ctx->tune, (float)ctx->rangeTauMs / 1000.0f, &rp);
+    rangeParamsFromTune(ctx->tune, rangeTauS, &rp);
     // Round 12: the picture summary the model wrote with this map, if any
     const float* summary = ctx->modelSummary[pair];
     rp.embed = summary != NULL && summary[0] == 1.0f ? summary + 1 : NULL;
@@ -796,7 +931,7 @@ Java_com_limelight_binding_video_XrRenderer_nativeUploadDepth(JNIEnv* env, jobje
     if (rangeIsLegacy(&rp)) {
         float lo, hi;
         robustRange(raw, w * h, &lo, &hi);
-        depthRangeStep(&ctx->depthRange, lo, hi, rangeDt, (float)ctx->rangeTauMs / 1000.0f);
+        depthRangeStep(&ctx->depthRange, lo, hi, rangeDt, rangeTauS);
         // Round 9's range lock on the ends, which round 7's range has as its
         // only state; at 0 the path is round 7's bit for bit
         DepthRange held = ctx->depthRange;
@@ -885,6 +1020,16 @@ Java_com_limelight_binding_video_XrRenderer_nativeUploadDepth(JNIEnv* env, jobje
 
     depthPackBytes(ctx->guideRgba[pair], ctx->depthNorm, remapping ? ctx->depthLow : NULL,
                    ctx->depthUploadBuf, w, h, conv, kg, kl);
+
+    pulseMeterStep(ctx, w, h, startNs);
+    // Round 14's pulse test: with the map held nothing new goes up, though
+    // the capture, the model and all of the above ran
+    {
+        int test = pulseTestMode(ctx);
+        if (test == PULSE_TEST_HOLD_ALL || test == PULSE_TEST_HOLD_MAP) {
+            return nowNs() - startNs;
+        }
+    }
 
     int writeIndex = ctx->depthWriteIndex;
     glActiveTexture(GL_TEXTURE0);
@@ -1020,12 +1165,12 @@ Java_com_limelight_binding_video_XrRenderer_nativeDropDepth(JNIEnv* env, jobject
 // The share of the relief (screen separation or diorama relief) the last
 // map's range mode gives, for a relief reliefDepthM metres deep in the room
 float depthReliefShare(XrCtx* ctx, float reliefDepthM) {
-    if (!ctx->rangeOutValid) {
+    RangeOut o;
+    if (!depthDrawRange(ctx, &o)) {
         return 1.0f;
     }
     RangeParams rp;
     rangeParamsFromTune(ctx->tune, (float)ctx->rangeTauMs / 1000.0f, &rp);
-    RangeOut o = ctx->rangeOut;
     float r = rangeRelief(&o, &rp, reliefDepthM);
     return isfinite(r) && r >= 0.0f ? r : 1.0f;
 }

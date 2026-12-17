@@ -307,4 +307,53 @@ void depthInputChange(const unsigned char* a, const unsigned char* b, int w, int
 // count texels, as a share of span
 float depthRawChange(const float* a, const float* b, int count, float span);
 
+// Round 14: the gauge of the depth model's output. ZipDepth gives an affine
+// invariant inverse depth: its map is only defined up to a scale and a shift,
+// and both move a little with every run on a picture that has any noise in
+// it. That move is the same for every texel, so the whole diorama swells and
+// sinks with each map (the screen only gains or loses a fraction of a pixel
+// of disparity). It carries no information, so each new map is put on the
+// scale and shift of the one before it by a robust fit over all its texels
+// (far more exact than the two percentiles the range reads) before anything
+// else sees it. Nothing is averaged over time: a texel that really changed
+// shows at once, only the meaningless scale and shift are held.
+typedef struct {
+    // aligned = a * raw + b, the gauge in force
+    float a, b;
+    // How alike the last map was to the one before it, and whether that was
+    // close enough to be the same scene
+    float corr;
+    int same;
+    // What the last fit took out, against the map before: the scale's change
+    // and the shift as a share of the map's spread (for the stats)
+    float tookScale, tookShift;
+    int valid;
+} DepthGauge;
+
+// Two maps this alike are one scene and the fit is trusted in full; under
+// GAUGE_CORR_NONE not at all (the gauge in force is kept), between eased
+#define GAUGE_CORR_SAME 0.97f
+#define GAUGE_CORR_NONE 0.85f
+// The gauge drifts back to the model's own over about this long, so the raw
+// spread the learned range reads stays the model's in the long run
+#define GAUGE_LEAK_S 4.0f
+// A scale further from the model's own than this is no gauge but a mistake
+#define GAUGE_SCALE_MAX 1.5f
+// About this many texels are read for the fit
+#define GAUGE_SAMPLES 24000
+// While two maps are the same scene the range (its ends, the learned shift
+// and distance) follows no faster than this, whatever its own time constant
+// says: the two percentiles it reads are noisy on every map, and on one
+// scene that noise is all a faster range would add
+#define GAUGE_RANGE_TAU_S 1.0f
+
+// One map: raw (w x h, the model's output) is fitted to ref (the last map as
+// it left here) and rewritten on ref's scale and shift, then kept in ref.
+// strength 0..1 is how much of the fit is applied (0 leaves raw alone and
+// forgets the gauge), dtSec the time since the last map, reset starts again
+// from this map (a scene cut, a new size). Returns whether the two maps
+// were the same scene.
+int depthGaugeStep(DepthGauge* g, float* raw, float* ref, int w, int h, float strength,
+                   float dtSec, int reset);
+
 #endif

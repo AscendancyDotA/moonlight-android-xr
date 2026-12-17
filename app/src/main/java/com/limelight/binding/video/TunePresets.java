@@ -165,6 +165,8 @@ public final class TunePresets {
         catch (NumberFormatException e) {
             return null;
         }
+        // Round 14: a slot never brings a pulse test back
+        t[XrShared.TUNE_PULSE_TEST] = XrShared.PULSE_TEST_OFF;
         return t;
     }
 

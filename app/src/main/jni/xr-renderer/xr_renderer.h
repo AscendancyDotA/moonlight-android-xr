@@ -768,6 +768,24 @@ typedef struct {
     float probeInOver;
     float probeTaken;
     float probeRaw;
+    // Round 14: the gauge (xr_depthmap.h) and the map it keeps, the stage
+    // thread's; the pulse meter, what moved with the last maps as running
+    // mean squares the stats read (the gauge's take, the range's ends, the
+    // learned shift and distance, the drawn map), and the map before for it;
+    // and the pulse test's range, kept from when the test was switched
+    DepthGauge gauge;
+    float* gaugeRef;
+    int gaugeW, gaugeH;
+    float* meterPrev;
+    int meterW, meterH;
+    RangeOut meterRange;
+    int meterRangeValid;
+    float meterScale2, meterShift2, meterEnds2, meterLearned2, meterNear2, meterMap2;
+    float meterCorr;
+    long meterMaps;
+    int64_t meterLogNs;
+    RangeOut rangeHeld;
+    int rangeHeldValid;
     // Round 13's pacing probe: display refreshes the frame loop missed since
     // the stats last asked, those within DEPTH_PACE_WINDOW_NS of a depth
     // capture, the frames a new map waited for its upload, the maps taken,
@@ -2205,6 +2223,13 @@ const char* eglPriorityName(int level);
 // The share of the relief the last map's range mode gives (xr_depthrange.h),
 // for a relief reliefDepthM metres deep in the room
 float depthReliefShare(XrCtx* ctx, float reliefDepthM);
+// Round 14: the range the frame loop draws with, the last map's or, in the
+// pulse test's holds, the one kept; 0 when there is none yet
+int depthDrawRange(XrCtx* ctx, RangeOut* out);
+// The pulse test's mode in force, and its and the meter's stats lines
+int pulseTestMode(XrCtx* ctx);
+void pulseTestSet(XrCtx* ctx);
+void pulseLines(XrCtx* ctx, char* out, size_t size);
 
 // xr_ambilight.c: the frame colour sample, letterbox detection and the glow
 int initAmbilight(XrCtx* ctx);

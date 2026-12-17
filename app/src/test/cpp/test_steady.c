@@ -28,7 +28,12 @@ static void testLanes(void) {
         CHECK(tunePageOf(id) == 3);
     }
     // Round 11's two rows are appended to the ids and shown at the page's end
-    CHECK(tunePageRows(3) == TUNE_PAGE4_FIRST - TUNE_PAGE3_FIRST + TUNE_STEADY_EXTRA_ROWS);
+    CHECK(tunePageRows(3) == TUNE_PAGE4_FIRST - TUNE_PAGE3_FIRST + TUNE_STEADY_EXTRA2_ROWS
+          + TUNE_STEADY_EXTRA_ROWS);
+    // Round 14's two rows stand between the page's own and round 11's
+    CHECK(tuneIdAt(3, TUNE_PAGE4_FIRST - TUNE_PAGE3_FIRST) == TUNE_GAUGE);
+    CHECK(tuneIdAt(3, TUNE_PAGE4_FIRST - TUNE_PAGE3_FIRST + 1) == TUNE_PULSE_TEST);
+    CHECK(tuneDefault(TUNE_PULSE_TEST) == PULSE_TEST_OFF);
     CHECK(tuneIdAt(3, 0) == TUNE_STEADY);
     CHECK(tuneIdAt(3, TUNE_PAGE4_FIRST - TUNE_PAGE3_FIRST - 1) == TUNE_RANGE_LOCK);
     CHECK(tuneIdAt(3, tunePageRows(3) - 2) == TUNE_INPUT_HOLD);

@@ -46,7 +46,7 @@ final class XrHelp {
         "real_cm", "flat", "steady", "steady_speed", "deadband", "motion_pass", "cut_hold",
         "mesh_ramp", "screen_ramp", "range_lock", "projection", "persp", "fov", "persp_size",
         "depth_ratio", "anchor", "input_hold", "grid_filter", "distance", "true_scale",
-        "dist_follow", "ui_place", "pointer_dist"
+        "dist_follow", "ui_place", "pointer_dist", "gauge", "pulse_test"
     };
 
     private XrHelp() {

@@ -1739,6 +1739,9 @@ void tuneSet(XrCtx* ctx, int id, int units) {
             ctx->viewerValid = 0;
             ctx->dio.placeLogged = 0;
         }
+        if (id == TUNE_PULSE_TEST) {
+            pulseTestSet(ctx);
+        }
         if (id == TUNE_INPUT_HOLD || id == TUNE_GRID_FILTER) {
             ctx->depthStill.stillSec = 0.0f;
             ctx->depthStill.frozen = 0;
@@ -1787,6 +1790,8 @@ void tuneSetAll(XrCtx* ctx, const int* units) {
     for (int id = 0; id < TUNE_COUNT; id++) {
         ctx->tune[id] = tuneClamp(id, units[id]);
     }
+    // Round 14: the pulse test is a moment's tool, never a setting
+    ctx->tune[TUNE_PULSE_TEST] = PULSE_TEST_OFF;
     int on = ctx->tune[TUNE_VIEW];
     dioramaSettingsFromTune(ctx->tune, &ctx->dio.set);
     ctx->dio.set.on = 0;

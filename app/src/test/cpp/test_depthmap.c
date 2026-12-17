@@ -1038,7 +1038,80 @@ static void testInputHold(void) {
     CHECK_NEAR(depthRawChange(r1, r2, 4, 2.0f), 0.025f, 1e-6);
 }
 
+// Round 14: the gauge. A map that is the last one at another scale and shift
+// comes out as the last one; a part that really moved shows at once and in
+// full; another picture is left on the gauge in force, never flattened; off
+// leaves the map alone.
+static void testGauge(void) {
+    enum { GW = 64, GH = 48, GN = GW * GH };
+    static float base[GN], raw[GN], ref[GN], other[GN];
+    unsigned s = 12345u;
+    for (int y = 0; y < GH; y++) {
+        for (int x = 0; x < GW; x++) {
+            base[y * GW + x] = 0.02f + 0.1f * (float)y / GH + 0.03f * sinf(0.3f * (float)x);
+            s = s * 1664525u + 1013904223u;
+            other[y * GW + x] = 0.02f + 0.13f * (float)((s >> 8) & 0xffff) / 65535.0f;
+        }
+    }
+    DepthGauge g;
+    memset(&g, 0, sizeof(g));
+    memcpy(raw, base, sizeof(raw));
+    CHECK(depthGaugeStep(&g, raw, ref, GW, GH, 1.0f, 0.05f, 1) == 0);
+    CHECK(memcmp(raw, base, sizeof(raw)) == 0);
+    CHECK(memcmp(ref, base, sizeof(ref)) == 0);
+    // The same picture 5 % larger and shifted, with a little noise
+    for (int i = 0; i < GN; i++) {
+        s = s * 1664525u + 1013904223u;
+        float noise = ((float)((s >> 8) & 0xffff) / 65535.0f - 0.5f) * 0.0004f;
+        raw[i] = 1.05f * base[i] + 0.01f + noise;
+    }
+    CHECK(depthGaugeStep(&g, raw, ref, GW, GH, 1.0f, 0.05f, 0) == 1);
+    double off = 0.0;
+    for (int i = 0; i < GN; i++) off += fabs(raw[i] - base[i]);
+    CHECK(off / GN < 0.0006);
+    CHECK_NEAR(g.tookScale, 1.0f / 1.05f - 1.0f, 0.004);
+    CHECK(g.corr > 0.999f);
+    // A part of the picture moves nearer: it shows at once and in full, and
+    // the rest stays where it was
+    float before[GN];
+    memcpy(before, raw, sizeof(before));
+    for (int i = 0; i < GN; i++) raw[i] = 1.05f * base[i] + 0.01f;
+    for (int y = 10; y < 20; y++) {
+        for (int x = 10; x < 22; x++) raw[y * GW + x] += 0.05f;
+    }
+    depthGaugeStep(&g, raw, ref, GW, GH, 1.0f, 0.05f, 0);
+    CHECK_NEAR(raw[15 * GW + 15] - before[15 * GW + 15], 0.05f / 1.05f, 0.004);
+    CHECK_NEAR(raw[40 * GW + 50], before[40 * GW + 50], 0.0015);
+    // Another picture: the gauge in force stays, the map keeps its spread
+    float ga = g.a;
+    memcpy(raw, other, sizeof(raw));
+    CHECK(depthGaugeStep(&g, raw, ref, GW, GH, 1.0f, 0.05f, 0) == 0);
+    CHECK_NEAR(g.a, ga, 0.01);
+    float lo = 1e9f, hi = -1e9f;
+    for (int i = 0; i < GN; i++) { lo = raw[i] < lo ? raw[i] : lo; hi = raw[i] > hi ? raw[i] : hi; }
+    CHECK(hi - lo > 0.11f);
+    // Left alone, the gauge drifts back to the model's own
+    for (int k = 0; k < 400; k++) {
+        memcpy(raw, other, sizeof(raw));
+        depthGaugeStep(&g, raw, ref, GW, GH, 1.0f, 0.05f, 0);
+    }
+    CHECK_NEAR(g.a, 1.0f, 0.01);
+    // Off: nothing touched, nothing kept
+    memcpy(raw, base, sizeof(raw));
+    CHECK(depthGaugeStep(&g, raw, ref, GW, GH, 0.0f, 0.05f, 0) == 0);
+    CHECK(memcmp(raw, base, sizeof(raw)) == 0);
+    CHECK(g.valid == 0);
+    // Not a number in the map: skipped by the fit, the rest still aligned
+    memcpy(raw, base, sizeof(raw));
+    depthGaugeStep(&g, raw, ref, GW, GH, 1.0f, 0.05f, 1);
+    for (int i = 0; i < GN; i++) raw[i] = 1.1f * base[i];
+    raw[5] = NAN;
+    CHECK(depthGaugeStep(&g, raw, ref, GW, GH, 1.0f, 0.05f, 0) == 1);
+    CHECK_NEAR(raw[GN - 1], base[GN - 1], 0.0006);
+}
+
 int main(void) {
+    testGauge();
     testInputHold();
     testRobustRange();
     testLowPass();

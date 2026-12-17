@@ -913,3 +913,125 @@ float depthRawChange(const float* a, const float* b, int count, float span) {
     }
     return (float)(sum / (double)count / (double)span);
 }
+
+// Weighted moments of raw (x) against ref (y) on a grid of samples, with a
+// Cauchy weight on each sample's residual from the line a x + b (scale 0 =
+// every sample alike), and the reduced major axis line through them: the
+// slope is the ratio of the spreads, which noise in either map does not
+// bias the way a least squares slope is biased low by noise in x
+static int gaugeFit(const float* raw, const float* ref, int w, int h, int stride, float a,
+                    float b, float scale, float* outA, float* outB, float* outCorr,
+                    float* outRms, float* outSpread) {
+    double sw = 0.0, sx = 0.0, sy = 0.0, sxx = 0.0, syy = 0.0, sxy = 0.0, srr = 0.0;
+    float inv = scale > 0.0f ? 1.0f / (2.0f * scale) : 0.0f;
+    for (int y = stride / 2; y < h; y += stride) {
+        const float* xr = raw + (size_t)y * w;
+        const float* yr = ref + (size_t)y * w;
+        for (int x = stride / 2; x < w; x += stride) {
+            float xv = xr[x], yv = yr[x];
+            if (!isfinite(xv) || !isfinite(yv)) {
+                continue;
+            }
+            float r = a * xv + b - yv;
+            float t = r * inv;
+            float wt = 1.0f / (1.0f + t * t);
+            sw += wt;
+            sx += wt * xv;
+            sy += wt * yv;
+            sxx += (double)wt * xv * xv;
+            syy += (double)wt * yv * yv;
+            sxy += (double)wt * xv * yv;
+            srr += (double)wt * r * r;
+        }
+    }
+    if (!(sw > 16.0)) {
+        return 0;
+    }
+    double mx = sx / sw, my = sy / sw;
+    double vx = sxx / sw - mx * mx, vy = syy / sw - my * my, cxy = sxy / sw - mx * my;
+    if (!(vx > 1e-18) || !(vy > 1e-18)) {
+        return 0;
+    }
+    double corr = cxy / sqrt(vx * vy);
+    double slope = sqrt(vy / vx);
+    *outA = (float)slope;
+    *outB = (float)(my - slope * mx);
+    *outCorr = (float)corr;
+    *outRms = (float)sqrt(srr / sw);
+    *outSpread = (float)sqrt(vy);
+    return isfinite(*outA) && isfinite(*outB) && isfinite(*outCorr);
+}
+
+int depthGaugeStep(DepthGauge* g, float* raw, float* ref, int w, int h, float strength,
+                   float dtSec, int reset) {
+    const size_t count = (size_t)w * h;
+    strength = !(strength >= 0.0f) ? 0.0f : strength > 1.0f ? 1.0f : strength;
+    if (!(strength > 0.0f)) {
+        memset(g, 0, sizeof(*g));
+        g->a = 1.0f;
+        return 0;
+    }
+    if (reset || !g->valid) {
+        memset(g, 0, sizeof(*g));
+        g->a = 1.0f;
+        g->valid = 1;
+        memcpy(ref, raw, count * sizeof(float));
+        return 0;
+    }
+    int stride = 1;
+    while ((count / (size_t)(stride * stride)) > GAUGE_SAMPLES) {
+        stride++;
+    }
+    // The plain fit, then twice more with the texels that really changed
+    // (something moved in the picture) weighted down by how far off they are
+    float a = 1.0f, b = 0.0f, corr = 0.0f, rms = 0.0f, spread = 0.0f;
+    int ok = gaugeFit(raw, ref, w, h, stride, 1.0f, 0.0f, 0.0f, &a, &b, &corr, &rms, &spread);
+    for (int pass = 0; ok && pass < 2; pass++) {
+        float fa = a, fb = b, plainRms = 0.0f;
+        // The residual's size about this line, every sample alike
+        float ta, tb, tc, ts;
+        if (!gaugeFit(raw, ref, w, h, stride, fa, fb, 0.0f, &ta, &tb, &tc, &plainRms, &ts)) {
+            break;
+        }
+        float fc, fr, fs;
+        if (!(plainRms > 0.0f)
+                || !gaugeFit(raw, ref, w, h, stride, fa, fb, plainRms, &a, &b, &fc, &fr, &fs)) {
+            a = fa;
+            b = fb;
+            break;
+        }
+    }
+    float pa = g->a, pb = g->b;
+    // How far the fit is trusted: in full for the same scene, not at all for
+    // another picture, where the gauge in force stays
+    float trust = 0.0f;
+    if (ok && a > 1.0f / GAUGE_SCALE_MAX && a < GAUGE_SCALE_MAX) {
+        float t = (corr - GAUGE_CORR_NONE) / (GAUGE_CORR_SAME - GAUGE_CORR_NONE);
+        t = t < 0.0f ? 0.0f : t > 1.0f ? 1.0f : t;
+        trust = t * t * (3.0f - 2.0f * t);
+    }
+    g->corr = ok ? corr : 0.0f;
+    g->same = trust >= 1.0f;
+    g->tookScale = trust > 0.0f && pa > 1e-6f ? a / pa - 1.0f : 0.0f;
+    g->tookShift = trust > 0.0f && spread > 1e-12f ? (b - pb) / spread : 0.0f;
+    float na = pa + trust * (a - pa);
+    float nb = pb + trust * (b - pb);
+    // Back toward the model's own scale and shift, slowly
+    float dt = !(dtSec > 0.0f) ? 0.0f : dtSec > 1.0f ? 1.0f : dtSec;
+    float keep = expf(-dt / GAUGE_LEAK_S);
+    na = 1.0f + (na - 1.0f) * keep;
+    nb *= keep;
+    if (!isfinite(na) || !isfinite(nb) || !(na > 1.0f / GAUGE_SCALE_MAX) || !(na < GAUGE_SCALE_MAX)) {
+        na = 1.0f;
+        nb = 0.0f;
+    }
+    g->a = na;
+    g->b = nb;
+    float ua = 1.0f + strength * (na - 1.0f);
+    float ub = strength * nb;
+    for (size_t i = 0; i < count; i++) {
+        raw[i] = ua * raw[i] + ub;
+    }
+    memcpy(ref, raw, count * sizeof(float));
+    return g->same;
+}

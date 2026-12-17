@@ -32,6 +32,12 @@ public class TuneTest {
         assertEquals(XrShared.TUNE_POINTER_DIST, Tune.idAt(4, Tune.pageRows(4) - 1));
         assertEquals(XrShared.TUNE_GRID_FILTER, Tune.idAt(3, Tune.pageRows(3) - 1));
         assertEquals(XrShared.TUNE_INPUT_HOLD, Tune.idAt(3, Tune.pageRows(3) - 2));
+        // Round 14: the gauge lock and the pulse test ahead of those two
+        assertEquals(XrShared.TUNE_GAUGE, Tune.idAt(3, Tune.pageRows(3) - 4));
+        assertEquals(XrShared.TUNE_PULSE_TEST, Tune.idAt(3, Tune.pageRows(3) - 3));
+        assertEquals("Hold all", Tune.format(XrShared.TUNE_PULSE_TEST, 1));
+        assertEquals(0, Tune.store(XrShared.TUNE_PULSE_TEST, 2).length);
+        assertEquals(100, Tune.defaults()[XrShared.TUNE_GAUGE]);
         assertEquals("Off", Tune.format(XrShared.TUNE_DISTANCE, -10));
         assertEquals("0 m (eyes)", Tune.format(XrShared.TUNE_DISTANCE, 0));
         assertEquals("1 m", Tune.format(XrShared.TUNE_DISTANCE, 100));
@@ -76,7 +82,10 @@ public class TuneTest {
         assertEquals("5 cm/m", Tune.format(XrShared.TUNE_REAL_CM, 50));
         assertEquals("5 min", Tune.format(XrShared.TUNE_FIXED_TAU, 300));
         for (int id = XrShared.TUNE_PAGE2_FIRST; id < XrShared.TUNE_COUNT; id++) {
-            assertNotNull(Tune.KEYS[id]);
+            // Round 14: all but the pulse test, which is never stored
+            if (id != XrShared.TUNE_PULSE_TEST) {
+                assertNotNull(Tune.KEYS[id]);
+            }
         }
         assertEquals(-1, Tune.idAt(0, Tune.pageRows(0)));
         // The readout strip carries a value a row after the page switch

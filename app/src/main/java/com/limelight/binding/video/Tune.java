@@ -65,6 +65,8 @@ public final class Tune {
         KEYS[XrShared.TUNE_DIST_FOLLOW] = "vr_tune_dist_follow";
         KEYS[XrShared.TUNE_UI_PLACE] = "vr_tune_ui_place";
         KEYS[XrShared.TUNE_POINTER_DIST] = "vr_tune_pointer_dist";
+        // Round 14; the pulse test has no key, it is never stored
+        KEYS[XrShared.TUNE_GAUGE] = "vr_tune_gauge";
 
         LABELS[XrShared.TUNE_VIEW] = "View";
         LABELS[XrShared.TUNE_GRID] = "Grid";
@@ -120,6 +122,8 @@ public final class Tune {
         LABELS[XrShared.TUNE_DIST_FOLLOW] = "Distance follow";
         LABELS[XrShared.TUNE_UI_PLACE] = "Controls";
         LABELS[XrShared.TUNE_POINTER_DIST] = "Pointer plane";
+        LABELS[XrShared.TUNE_GAUGE] = "Gauge lock";
+        LABELS[XrShared.TUNE_PULSE_TEST] = "Pulse test";
     }
 
     /** The pages' names, page order. */
@@ -197,6 +201,9 @@ public final class Tune {
         { XrShared.TUNE_UI_PLACE_MIN, XrShared.TUNE_UI_PLACE_MAX, XrShared.TUNE_UI_PLACE_DEF },
         { XrShared.TUNE_POINTER_DIST_MIN, XrShared.TUNE_POINTER_DIST_MAX,
           XrShared.TUNE_POINTER_DIST_DEF },
+        { XrShared.TUNE_GAUGE_MIN, XrShared.TUNE_GAUGE_MAX, XrShared.TUNE_GAUGE_DEF },
+        { XrShared.TUNE_PULSE_TEST_MIN, XrShared.TUNE_PULSE_TEST_MAX,
+          XrShared.TUNE_PULSE_TEST_DEF },
     };
 
     private Tune() {
@@ -235,7 +242,7 @@ public final class Tune {
                 : page == 1 ? XrShared.TUNE_PAGE2_FIRST - XrShared.TUNE_PAGE0_ROWS
                 : page == 2 ? XrShared.TUNE_PAGE3_FIRST - XrShared.TUNE_PAGE2_FIRST
                 : page == 3 ? XrShared.TUNE_PAGE4_FIRST - XrShared.TUNE_PAGE3_FIRST
-                        + XrShared.TUNE_STEADY_EXTRA_ROWS
+                        + XrShared.TUNE_STEADY_EXTRA2_ROWS + XrShared.TUNE_STEADY_EXTRA_ROWS
                 : page == 4 ? XrShared.TUNE_STEADY_EXTRA_FIRST - XrShared.TUNE_PAGE4_FIRST
                         + XrShared.TUNE_WORLD_EXTRA_ROWS : 0;
     }
@@ -245,9 +252,12 @@ public final class Tune {
             return -1;
         }
         if (page == 3) {
+            // Round 14's two rows ahead of round 11's two
             int base = XrShared.TUNE_PAGE4_FIRST - XrShared.TUNE_PAGE3_FIRST;
+            int base2 = base + XrShared.TUNE_STEADY_EXTRA2_ROWS;
             return row < base ? XrShared.TUNE_PAGE3_FIRST + row
-                    : XrShared.TUNE_STEADY_EXTRA_FIRST + row - base;
+                    : row < base2 ? XrShared.TUNE_STEADY_EXTRA2_FIRST + row - base
+                    : XrShared.TUNE_STEADY_EXTRA_FIRST + row - base2;
         }
         if (page == 4) {
             int base = XrShared.TUNE_STEADY_EXTRA_FIRST - XrShared.TUNE_PAGE4_FIRST;
@@ -338,6 +348,9 @@ public final class Tune {
                 return one("checkbox_vr_hole_merge", units != 0);
             case XrShared.TUNE_DILATION:
                 return one("list_vr_edge_dilation", Integer.toString(units));
+            case XrShared.TUNE_PULSE_TEST:
+                // Round 14: a moment's tool, never stored
+                return new Stored[0];
             default:
                 return one(KEYS[id], units);
         }
@@ -357,6 +370,8 @@ public final class Tune {
     static final String[] PROJECTIONS = { "Relief", "Perspective" };
     static final String[] ANCHORS = { "Back", "Camera", "Middle" };
     static final String[] UI_PLACES = { "On picture", "Fixed in front", "On hand" };
+    static final String[] PULSE_TESTS = { "Off", "Hold all", "Model paused", "Hold range",
+                                          "Hold map" };
 
     /** The value as the strip beside its track says it. */
     public static String format(int id, int units) {
@@ -434,6 +449,8 @@ public final class Tune {
                 return UI_PLACES[clamp(id, units)];
             case XrShared.TUNE_POINTER_DIST:
                 return units + " cm";
+            case XrShared.TUNE_PULSE_TEST:
+                return PULSE_TESTS[clamp(id, units)];
             default:
                 return units <= 0 ? "Off" : units + "%";
         }

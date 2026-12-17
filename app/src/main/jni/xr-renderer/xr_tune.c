@@ -101,6 +101,11 @@ static const Lane LANES[TUNE_COUNT] = {
       UI_PLACE_PICTURE, "controls" },
     { TUNE_POINTER_DIST_MIN, TUNE_POINTER_DIST_MAX, TUNE_POINTER_DIST_DEF, TUNE_POINTER_DIST_STEP,
       TUNE_POINTER_DIST_DEF, "pointer plane" },
+    // Round 14: off is round 12's way (every map on its own scale and shift,
+    // nothing held)
+    { TUNE_GAUGE_MIN, TUNE_GAUGE_MAX, TUNE_GAUGE_DEF, TUNE_GAUGE_STEP, 0, "gauge lock" },
+    { TUNE_PULSE_TEST_MIN, TUNE_PULSE_TEST_MAX, TUNE_PULSE_TEST_DEF, TUNE_PULSE_TEST_STEP, 0,
+      "pulse test" },
 };
 
 static int ok(int id) {
@@ -176,7 +181,8 @@ int tunePageRows(int page) {
     // Round 11's rows are appended to the ids (the stored slots keep their
     // order) and shown at the end of their pages
     if (page == 3) {
-        return TUNE_PAGE4_FIRST - TUNE_PAGE3_FIRST + TUNE_STEADY_EXTRA_ROWS;
+        return TUNE_PAGE4_FIRST - TUNE_PAGE3_FIRST + TUNE_STEADY_EXTRA2_ROWS
+                + TUNE_STEADY_EXTRA_ROWS;
     }
     if (page == 4) {
         return TUNE_STEADY_EXTRA_FIRST - TUNE_PAGE4_FIRST + TUNE_WORLD_EXTRA_ROWS;
@@ -189,8 +195,12 @@ int tuneIdAt(int page, int row) {
         return -1;
     }
     if (page == 3) {
+        // Round 14's two rows ahead of round 11's two
         int base = TUNE_PAGE4_FIRST - TUNE_PAGE3_FIRST;
-        return row < base ? TUNE_PAGE3_FIRST + row : TUNE_STEADY_EXTRA_FIRST + row - base;
+        int base2 = base + TUNE_STEADY_EXTRA2_ROWS;
+        return row < base ? TUNE_PAGE3_FIRST + row
+                : row < base2 ? TUNE_STEADY_EXTRA2_FIRST + row - base
+                : TUNE_STEADY_EXTRA_FIRST + row - base2;
     }
     if (page == 4) {
         int base = TUNE_STEADY_EXTRA_FIRST - TUNE_PAGE4_FIRST;
