@@ -83,6 +83,11 @@ picture every refresh most of all (331 edges), since the two sides of a picture 
 nothing there, and what a moving head sees was not measured otherwise. By the rule a moving head gets a picture
 every refresh, as in test 5.
 
+(Commit ce9b061f gives as its reason that a recording with the head moving showed the picture's two sides
+stepping apart on every second frame under the first rule. The variant with a picture every refresh shows the
+same steps at the same spacing, so that reading does not hold. The head at rest rule stands on its own bound, a
+quarter of a pixel, and on the numbers above, not on that recording.)
+
 **And a display rate of his own** (2d settings, *Headset display rate*: Automatic, 72, 80, 90, 120 Hz;
 `nativeSetDisplayPrefs`, `ctx->ratePref`). A rate picked is asked for as it is and never stepped down. Set to 72
 on his headset (the preference written with run-as, taken out again after): `display rate: asking for 72 Hz,
