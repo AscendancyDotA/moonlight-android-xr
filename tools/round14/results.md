@@ -7,11 +7,13 @@ filters off and is not sure they do much.
 ## What round 13 got wrong
 
 Round 13 replayed an *identical* frame, got 0.000 mm and concluded timing (frames late behind the model on the GPU,
-TimeWarp turning but not moving a repeated projection layer). That cannot be what he sees:
+TimeWarp turning but not moving a repeated projection layer). By the arithmetic that cannot be what he sees
+(reasoned, not measured on a headset):
 
 - a repeated frame is re-shown turned for the head; with the head still it is the same picture. A sway of 1 cm/s over
   one repeated 90 Hz frame is 0.1 mm at 1 m, 0.15 px on a Quest 3. Late frames only show when the head moves fast.
-- the GPU delegate runs on OpenCL on the Quest, which the low priority GL context never reached.
+- the GPU delegate most likely runs on OpenCL on the Quest (its default where there is one; not read from a
+  headset log), which the low priority GL context does not reach.
 
 The audit this round found no state the frame loop draws from that changes with a map except the map and its range
 (`xr_gl.c` renderVideoFrame/runUpsample, `xr_diorama_gl.c`, the capture in `xr_depth.c`): GL state is set per pass,
