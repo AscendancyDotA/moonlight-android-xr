@@ -1818,6 +1818,12 @@ typedef struct {
         long drawn;
         // The same since the log last said
         long logRefits;
+        // Round 17: pictures that went up as quads, switches between quads
+        // and a projection, and the pixels the nearest face got across the
+        // left eye's picture last, for the log's ten seconds
+        long logQuadPics;
+        long logSwitches;
+        float frontPx;
         long logThinned;
         long logDrawn;
         // Shown in place of the screen this frame, and what the log said last

@@ -570,21 +570,18 @@ void renderDiorama(XrCtx* ctx, const float* texMatrix, XrSpace space, XrPosef po
         ctx->dio.placeW = width;
     }
     float backScale = dioramaPerspBackScale(persp);
+    float frontScale = dioramaPerspFrontScale(persp);
     float model[16];
     dioramaModelMatrix(pose, width, height, model);
     // The part of each eye's view the object takes, and the pixels for it
     float zBack = dioramaPerspBackZ(persp, s->relief, s->plane) - DIORAMA_BACK_GAP;
     float zFront = dioramaPerspFrontZ(persp, s->relief, s->plane);
-    // The tight view round the box: a far plane wider than the placed
-    // picture (the size plane nearer than the far one) widens it
-    float modelWide[16];
-    memcpy(modelWide, model, sizeof(modelWide));
-    if (backScale > 1.0f) {
-        for (int k = 0; k < 3; k++) {
-            modelWide[k] *= backScale;
-            modelWide[4 + k] *= backScale;
-        }
-    }
+    // The tight view round the box as it is drawn: with the perspective a
+    // frustum, the far face backScale wide and the nearest frontScale. Round
+    // 15/16 widened the whole box by backScale, the nearest face too, so the
+    // view and the pixels followed the far plane and the nearest face (the
+    // stream's whole width) got 1/backScale of the pixels asked for.
+    const DioramaBox box = dioramaBoxOf(zBack, backScale, zFront, frontScale);
     int legacyW, legacyH;
     worldEyeSize(ctx, &legacyW, &legacyH);
     // Round 9: the eye size asked for, which the diorama's cap of twice the
@@ -622,8 +619,7 @@ void renderDiorama(XrCtx* ctx, const float* texMatrix, XrSpace space, XrPosef po
         for (int eye = 0; eye < ROOM_EYES && facing; eye++) {
             XrPosef p = { ctx->dio.faceQ, ctx->dio.views[eye].pose.position };
             XrFovf probe;
-            facing = dioramaTightFov(modelWide, p, wide, zBack, zFront, DIORAMA_FOV_MARGIN_OUT,
-                                     &probe);
+            facing = dioramaTightFovBox(model, p, wide, &box, DIORAMA_FOV_MARGIN_OUT, &probe);
         }
         if (!facing) {
             ctx->dio.faceValid = 0;
@@ -643,39 +639,56 @@ void renderDiorama(XrCtx* ctx, const float* texMatrix, XrSpace space, XrPosef po
         XrFovf fov = view;
         int rw, rh;
         XrFovf inner, outer;
-        if (holding && dioramaTightFov(modelWide, drawPose, bounds, zBack, zFront,
-                                       DIORAMA_FOV_MARGIN_IN, &inner)
-                && dioramaTightFov(modelWide, drawPose, bounds, zBack, zFront,
-                                   DIORAMA_FOV_MARGIN_OUT, &outer)) {
-            if (!ctx->dio.heldValid[eye]
+        if (holding && dioramaTightFovBox(model, drawPose, bounds, &box, DIORAMA_FOV_MARGIN_IN,
+                                          &inner)
+                && dioramaTightFovBox(model, drawPose, bounds, &box, DIORAMA_FOV_MARGIN_OUT,
+                                      &outer)) {
+            int refit = !ctx->dio.heldValid[eye]
                     || !dioramaFovHolds(ctx->dio.heldFov[eye], inner, outer)
-                    || ctx->dio.heldW[eye] > ctx->dio.eyeW || ctx->dio.heldH[eye] > ctx->dio.eyeH) {
-                dioramaTightFov(modelWide, drawPose, bounds, zBack, zFront, DIORAMA_FOV_MARGIN_FIT,
-                                &fov);
-                float objTanW = (tanf(fov.angleRight) - tanf(fov.angleLeft))
-                        / (1.0f + 2.0f * DIORAMA_FOV_MARGIN_FIT);
-                dioramaRenderSize(fov, view, display, objTanW, ctx->videoWidth, s->density,
-                                  DIORAMA_MAX_SUPER, ctx->dio.eyeW, ctx->dio.eyeH, &rw, &rh);
+                    || ctx->dio.heldW[eye] > ctx->dio.eyeW || ctx->dio.heldH[eye] > ctx->dio.eyeH;
+            if (refit) {
+                dioramaTightFovBox(model, drawPose, bounds, &box, DIORAMA_FOV_MARGIN_FIT, &fov);
                 ctx->dio.heldFov[eye] = fov;
-                ctx->dio.heldW[eye] = rw;
-                ctx->dio.heldH[eye] = rh;
-                ctx->dio.heldPlane[eye] = dioramaBoxPlane(modelWide, drawPose, zBack, zFront);
+                ctx->dio.heldPlane[eye] = dioramaBoxPlaneBox(model, drawPose, &box);
                 ctx->dio.heldValid[eye] = 1;
                 ctx->dio.refits++;
                 ctx->dio.logRefits++;
             }
             fov = ctx->dio.heldFov[eye];
+            // Round 17: the pixels for the held view worked out every
+            // picture, from the nearest face's own width, and the held
+            // rectangle taken anew as soon as they differ by more than a
+            // sway's worth: a new stream size, resolution or eye buffer
+            // shows at once instead of with the next refit
+            float objTanW = dioramaPictureTanW(model, drawPose, &box);
+            if (!(objTanW > 1e-4f)) {
+                objTanW = (tanf(fov.angleRight) - tanf(fov.angleLeft))
+                        / (1.0f + 2.0f * DIORAMA_FOV_MARGIN_FIT);
+            }
+            dioramaRenderSize(fov, view, display, objTanW, ctx->videoWidth, s->density,
+                              DIORAMA_MAX_SUPER, ctx->dio.eyeW, ctx->dio.eyeH, &rw, &rh);
+            if (refit || !dioramaHeldSizeHolds(ctx->dio.heldW[eye], ctx->dio.heldH[eye], rw, rh)) {
+                ctx->dio.heldW[eye] = rw;
+                ctx->dio.heldH[eye] = rh;
+            }
             rw = ctx->dio.heldW[eye];
             rh = ctx->dio.heldH[eye];
+            // And the plane the quad hangs at, as the box's depth changes
+            float planeNow = dioramaBoxPlaneBox(model, drawPose, &box);
+            if (!dioramaPlaneHolds(ctx->dio.heldPlane[eye], planeNow)) {
+                ctx->dio.heldPlane[eye] = planeNow;
+            }
         }
         else {
             ctx->dio.heldValid[eye] = 0;
             int tight = layerMode != 2 && s->density > 0.0f
-                    && dioramaTightFov(modelWide, drawPose, bounds, zBack, zFront,
-                                       DIORAMA_FOV_MARGIN, &fov);
+                    && dioramaTightFovBox(model, drawPose, bounds, &box, DIORAMA_FOV_MARGIN, &fov);
             if (tight) {
-                float objTanW = (tanf(fov.angleRight) - tanf(fov.angleLeft))
-                        / (1.0f + 2.0f * DIORAMA_FOV_MARGIN);
+                float objTanW = dioramaPictureTanW(model, drawPose, &box);
+                if (!(objTanW > 1e-4f)) {
+                    objTanW = (tanf(fov.angleRight) - tanf(fov.angleLeft))
+                            / (1.0f + 2.0f * DIORAMA_FOV_MARGIN);
+                }
                 dioramaRenderSize(fov, view, display, objTanW, ctx->videoWidth, s->density,
                                   DIORAMA_MAX_SUPER, ctx->dio.eyeW, ctx->dio.eyeH, &rw, &rh);
             }
@@ -692,12 +705,28 @@ void renderDiorama(XrCtx* ctx, const float* texMatrix, XrSpace space, XrPosef po
     }
     // The layer as a quad an eye, hung in the room where the box is: the
     // picture just as the projection would show it from where it was drawn,
-    // and placed by the compositor itself every refresh like the screen is
-    ctx->dio.asQuads = facing && layerMode == 0 && ctx->dio.heldValid[0] && ctx->dio.heldValid[1]
+    // and placed by the compositor itself every refresh like the screen is.
+    // Round 17: only with each eye clearly in front of its quad
+    // (dioramaQuadClear), else a projection for both.
+    int quads = facing && layerMode == 0 && ctx->dio.heldValid[0] && ctx->dio.heldValid[1]
             && ctx->dio.heldPlane[0] > 0.0f && ctx->dio.heldPlane[1] > 0.0f;
-    for (int eye = 0; eye < ROOM_EYES && ctx->dio.asQuads; eye++) {
+    for (int eye = 0; eye < ROOM_EYES && quads; eye++) {
         dioramaQuadFor(ctx->dio.drawPose[eye], ctx->dio.fov[eye], ctx->dio.heldPlane[eye],
                        &ctx->dio.quadPose[eye], &ctx->dio.quadW[eye], &ctx->dio.quadH[eye]);
+        quads = dioramaQuadClear(ctx->dio.quadPose[eye], ctx->dio.views[eye].pose.position,
+                                 ctx->dio.heldPlane[eye]);
+    }
+    if (quads != ctx->dio.asQuads) {
+        ctx->dio.logSwitches++;
+    }
+    ctx->dio.asQuads = quads;
+    // What the nearest face gets of the stream's width in the left eye's
+    // picture, for the log
+    {
+        float tanW = tanf(ctx->dio.fov[0].angleRight) - tanf(ctx->dio.fov[0].angleLeft);
+        float faceTanW = dioramaPictureTanW(model, ctx->dio.drawPose[0], &box);
+        ctx->dio.frontPx = tanW > 1e-4f && faceTanW > 1e-4f
+                ? (float)ctx->dio.rectW[0] * faceTanW / tanW : 0.0f;
     }
 
     if (ctx->dioLogKnob) {
@@ -794,7 +823,7 @@ void renderDiorama(XrCtx* ctx, const float* texMatrix, XrSpace space, XrPosef po
     // that no point of the box is off by more than a fraction of a pixel
     int eyesRest = ctx->dio.shown.valid;
     for (int eye = 0; eye < ROOM_EYES && eyesRest; eye++) {
-        float spread = dioramaBoxSpread(modelWide, ctx->dio.drawPose[eye], zBack, zFront);
+        float spread = dioramaBoxSpreadBox(model, ctx->dio.drawPose[eye], &box);
         float tanW = tanf(ctx->dio.fov[eye].angleRight) - tanf(ctx->dio.fov[eye].angleLeft);
         eyesRest = spread > 0.0f && tanW > 1e-4f
                 && dioramaAgainError(ctx->dio.drawPose[eye].position,
@@ -981,6 +1010,9 @@ void renderDiorama(XrCtx* ctx, const float* texMatrix, XrSpace space, XrPosef po
     ctx->dio.shown.valid = 1;
     ctx->dio.drawn++;
     ctx->dio.logDrawn++;
+    if (ctx->dio.asQuads) {
+        ctx->dio.logQuadPics++;
+    }
     ctx->dio.rendered = 1;
     ctx->dio.active = 1;
     sayActive(ctx, 1);

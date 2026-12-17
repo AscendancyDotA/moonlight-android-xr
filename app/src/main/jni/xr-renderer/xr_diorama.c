@@ -586,22 +586,39 @@ static XrVector3f intoPose(XrPosef pose, XrVector3f p) {
     return rotate(inv, d);
 }
 
+DioramaBox dioramaBoxOf(float zBack, float backScale, float zFront, float frontScale) {
+    DioramaBox b = { zBack, zFront, backScale, frontScale };
+    return b;
+}
+
+XrVector3f dioramaBoxCorner(const float model[16], const DioramaBox* box, int i) {
+    // Corners 0..3 on the far plane at its own size, 4..7 on the nearest
+    // depth at its own: a frustum when the perspective widens the far end
+    float scale = (i & 4) ? box->frontScale : box->backScale;
+    float lx = ((i & 1) ? 0.5f : -0.5f) * scale;
+    float ly = ((i & 2) ? 0.5f : -0.5f) * scale;
+    float lz = (i & 4) ? box->zFront : box->zBack;
+    return (XrVector3f){
+        model[0] * lx + model[4] * ly + model[8] * lz + model[12],
+        model[1] * lx + model[5] * ly + model[9] * lz + model[13],
+        model[2] * lx + model[6] * ly + model[10] * lz + model[14]
+    };
+}
+
 int dioramaTightFov(const float model[16], XrPosef eye, XrFovf view, float zBack,
                     float zFront, float margin, XrFovf* out) {
+    DioramaBox box = dioramaBoxOf(zBack, 1.0f, zFront, 1.0f);
+    return dioramaTightFovBox(model, eye, view, &box, margin, out);
+}
+
+int dioramaTightFovBox(const float model[16], XrPosef eye, XrFovf view, const DioramaBox* box,
+                       float margin, XrFovf* out) {
     *out = view;
     float tl = tanf(view.angleLeft), tr = tanf(view.angleRight);
     float td = tanf(view.angleDown), tu = tanf(view.angleUp);
     float minX = INFINITY, maxX = -INFINITY, minY = INFINITY, maxY = -INFINITY;
     for (int i = 0; i < 8; i++) {
-        float lx = (i & 1) ? 0.5f : -0.5f;
-        float ly = (i & 2) ? 0.5f : -0.5f;
-        float lz = (i & 4) ? zFront : zBack;
-        XrVector3f w = {
-            model[0] * lx + model[4] * ly + model[8] * lz + model[12],
-            model[1] * lx + model[5] * ly + model[9] * lz + model[13],
-            model[2] * lx + model[6] * ly + model[10] * lz + model[14]
-        };
-        XrVector3f e = intoPose(eye, w);
+        XrVector3f e = intoPose(eye, dioramaBoxCorner(model, box, i));
         // Looking down -z; a corner at or behind the eye has no angle
         if (!(e.z < -1e-3f)) {
             return 0;
@@ -641,20 +658,12 @@ int dioramaShowAgain(int64_t sinceNs, int64_t periodNs) {
 
 // The box's nearest and farthest corner down eye's -z, 0 when one is at or
 // behind the eye
-static int boxNearFar(const float model[16], XrPosef eye, float zBack, float zFront,
+static int boxNearFar(const float model[16], XrPosef eye, const DioramaBox* box,
                       float* nearest, float* farthest) {
     *nearest = INFINITY;
     *farthest = 0.0f;
     for (int i = 0; i < 8; i++) {
-        float lx = (i & 1) ? 0.5f : -0.5f;
-        float ly = (i & 2) ? 0.5f : -0.5f;
-        float lz = (i & 4) ? zFront : zBack;
-        XrVector3f w = {
-            model[0] * lx + model[4] * ly + model[8] * lz + model[12],
-            model[1] * lx + model[5] * ly + model[9] * lz + model[13],
-            model[2] * lx + model[6] * ly + model[10] * lz + model[14]
-        };
-        float d = -intoPose(eye, w).z;
+        float d = -intoPose(eye, dioramaBoxCorner(model, box, i)).z;
         if (!(d > 1e-3f)) {
             return 0;
         }
@@ -665,19 +674,86 @@ static int boxNearFar(const float model[16], XrPosef eye, float zBack, float zFr
 }
 
 float dioramaBoxPlane(const float model[16], XrPosef eye, float zBack, float zFront) {
+    DioramaBox box = dioramaBoxOf(zBack, 1.0f, zFront, 1.0f);
+    return dioramaBoxPlaneBox(model, eye, &box);
+}
+
+float dioramaBoxPlaneBox(const float model[16], XrPosef eye, const DioramaBox* box) {
     float nearest, farthest;
-    if (!boxNearFar(model, eye, zBack, zFront, &nearest, &farthest)) {
+    if (!boxNearFar(model, eye, box, &nearest, &farthest)) {
         return 0.0f;
     }
     return 2.0f * nearest * farthest / (nearest + farthest);
 }
 
-float dioramaBoxSpread(const float model[16], XrPosef eye, float zBack, float zFront) {
+float dioramaBoxNearest(const float model[16], XrPosef eye, const DioramaBox* box) {
     float nearest, farthest;
-    if (!boxNearFar(model, eye, zBack, zFront, &nearest, &farthest)) {
+    if (!boxNearFar(model, eye, box, &nearest, &farthest)) {
+        return 0.0f;
+    }
+    return nearest;
+}
+
+float dioramaBoxSpread(const float model[16], XrPosef eye, float zBack, float zFront) {
+    DioramaBox box = dioramaBoxOf(zBack, 1.0f, zFront, 1.0f);
+    return dioramaBoxSpreadBox(model, eye, &box);
+}
+
+float dioramaBoxSpreadBox(const float model[16], XrPosef eye, const DioramaBox* box) {
+    float nearest, farthest;
+    if (!boxNearFar(model, eye, box, &nearest, &farthest)) {
         return 0.0f;
     }
     return 0.5f * (1.0f / nearest - 1.0f / farthest);
+}
+
+float dioramaFaceTanW(const float model[16], XrPosef eye, const DioramaBox* box, int front) {
+    float minX = INFINITY, maxX = -INFINITY;
+    for (int k = 0; k < 4; k++) {
+        XrVector3f e = intoPose(eye, dioramaBoxCorner(model, box, k | (front ? 4 : 0)));
+        if (!(e.z < -1e-3f)) {
+            return 0.0f;
+        }
+        float x = e.x / -e.z;
+        minX = x < minX ? x : minX;
+        maxX = x > maxX ? x : maxX;
+    }
+    return maxX - minX;
+}
+
+float dioramaPictureTanW(const float model[16], XrPosef eye, const DioramaBox* box) {
+    // The stream's whole width lies across the nearest face (the
+    // perspective widens only the far one, with its distance): one stream
+    // pixel to a drawn pixel there, the far face as the fallback when the
+    // near one reaches behind the eye
+    float front = dioramaFaceTanW(model, eye, box, 1);
+    return front > 1e-4f ? front : dioramaFaceTanW(model, eye, box, 0);
+}
+
+int dioramaQuadClear(XrPosef quadPose, XrVector3f eye, float plane) {
+    // How far the eye stands in front of the quad, along the quad's own
+    // facing (its +z points back at the eye it was drawn for)
+    XrVector3f n = rotate(quadPose.orientation, (XrVector3f){ 0.0f, 0.0f, 1.0f });
+    float along = (eye.x - quadPose.position.x) * n.x + (eye.y - quadPose.position.y) * n.y
+            + (eye.z - quadPose.position.z) * n.z;
+    return plane >= DIORAMA_QUAD_MIN_M && along >= DIORAMA_QUAD_MIN_M
+            && along >= DIORAMA_QUAD_CLEAR * plane;
+}
+
+int dioramaHeldSizeHolds(int heldW, int heldH, int w, int h) {
+    if (heldW <= 0 || heldH <= 0) {
+        return 0;
+    }
+    float dw = fabsf((float)(w - heldW)) / (float)heldW;
+    float dh = fabsf((float)(h - heldH)) / (float)heldH;
+    return dw <= DIORAMA_SIZE_SLACK && dh <= DIORAMA_SIZE_SLACK;
+}
+
+int dioramaPlaneHolds(float held, float now) {
+    if (!(held > 0.0f) || !(now > 0.0f)) {
+        return 0;
+    }
+    return fabsf(now - held) <= DIORAMA_PLANE_SLACK * now;
 }
 
 float dioramaAgainError(XrVector3f eyeNow, XrVector3f eyeDrawn, float spread,

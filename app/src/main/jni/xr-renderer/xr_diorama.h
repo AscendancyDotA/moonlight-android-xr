@@ -89,6 +89,53 @@ void dioramaBoxLines(float relief, float plane, float out[72]);
 int dioramaTightFov(const float model[16], XrPosef eye, XrFovf view, float zBack,
                     float zFront, float margin, XrFovf* out);
 
+// Round 17: the box as it is drawn, the far face at zBack backScale wide and
+// the nearest depth at zFront frontScale wide (both in the object's own
+// widths): a frustum when the perspective is on, a cuboid for the relief.
+// Round 15/16 measured a cuboid with the FAR face's width at both ends, so
+// with the perspective the nearest face counted backScale times too wide:
+// the tight view and with it the picture's pixels followed the far plane,
+// and the nearest face (the whole stream width) got 1/backScale of them.
+typedef struct {
+    float zBack;
+    float zFront;
+    float backScale;
+    float frontScale;
+} DioramaBox;
+DioramaBox dioramaBoxOf(float zBack, float backScale, float zFront, float frontScale);
+// Corner i: bit 0 right, bit 1 up, bit 2 the nearest face (else the far one)
+XrVector3f dioramaBoxCorner(const float model[16], const DioramaBox* box, int i);
+int dioramaTightFovBox(const float model[16], XrPosef eye, XrFovf view, const DioramaBox* box,
+                       float margin, XrFovf* out);
+float dioramaBoxPlaneBox(const float model[16], XrPosef eye, const DioramaBox* box);
+float dioramaBoxSpreadBox(const float model[16], XrPosef eye, const DioramaBox* box);
+// The nearest corner's distance down eye's -z, 0 with one behind the eye
+float dioramaBoxNearest(const float model[16], XrPosef eye, const DioramaBox* box);
+// The width of one face (front 1: the nearest, 0: the far one) as tangents
+// seen from eye, 0 with a corner of it behind the eye
+float dioramaFaceTanW(const float model[16], XrPosef eye, const DioramaBox* box, int front);
+// The angular width (tangents) the stream's width takes for the pixels: the
+// nearest face's, the far face's when the nearest reaches behind the eye
+float dioramaPictureTanW(const float model[16], XrPosef eye, const DioramaBox* box);
+
+// A quad an eye only while that eye stands clearly in front of it: at least
+// DIORAMA_QUAD_MIN_M and DIORAMA_QUAD_CLEAR of the plane's distance. A box
+// whose nearest corner is at the eyes (Abstand 0 with the relief) hangs its
+// quad centimetres off the eye it is drawn for, inside what a compositor may
+// clip as too near, and a lean puts it behind that eye: the eye shows
+// nothing. Such a box goes up as a projection.
+#define DIORAMA_QUAD_MIN_M 0.25f
+#define DIORAMA_QUAD_CLEAR 0.5f
+int dioramaQuadClear(XrPosef quadPose, XrVector3f eye, float plane);
+// The held rectangle is kept while the size the settings and the eye want
+// now is within DIORAMA_SIZE_SLACK of it (so a sway does not resize it every
+// frame), and taken anew at once for a new stream size, resolution or eye
+// buffer; the held plane likewise within DIORAMA_PLANE_SLACK of the box's
+#define DIORAMA_SIZE_SLACK 0.04f
+#define DIORAMA_PLANE_SLACK 0.10f
+int dioramaHeldSizeHolds(int heldW, int heldH, int w, int h);
+int dioramaPlaneHolds(float held, float now);
+
 // Round 15: the diorama's layer as a quad an eye, in a frame held still.
 //
 // Until now the layer was a projection: a picture the app draws for a pose

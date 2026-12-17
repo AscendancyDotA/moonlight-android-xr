@@ -997,7 +997,132 @@ static void testPictureRate(void) {
     CHECK(dioramaBoxSpread(m, inside, -0.15f, 0.15f) == 0.0f);
 }
 
+// Round 17: the box the quads are fitted round is the one drawn. With the
+// perspective it is a frustum (the far face backScale wide, the nearest
+// frontScale); round 15/16 took the far width at both ends, so the nearest
+// face (the whole stream) got 1/backScale of the pixels asked for.
+static void testFrustumBox(void) {
+    // The camera at the eyes (anchor Camera, Abstand 0): from there every
+    // face of the frustum takes the same angle, 60 degrees across
+    const float width = 1.96f, height = 1.1025f;
+    const float tanW = 2.0f * tanf(30.0f * 3.14159265f / 180.0f);
+    XrPosef pose = { { 0, 0, 0, 1 }, { 0.0f, 1.6f, 0.0f } };
+    float m[16];
+    dioramaModelMatrix(pose, width, height, m);
+    const XrFovf wide = { -DIORAMA_FACE_HALF_FOV, DIORAMA_FACE_HALF_FOV, DIORAMA_FACE_HALF_FOV,
+                          -DIORAMA_FACE_HALF_FOV };
+    const XrFovf view = { -0.9f, 0.77f, 0.8f, -0.9f };
+    XrPosef eye = { { 0, 0, 0, 1 }, { 0.0f, 1.6f, 0.0f } };
+    int pixelsAt1 = 0;
+    for (float back = 1.0f; back <= 8.0f; back += 0.5f) {
+        // Nearest at 1/tanW widths, the far face back times as far and wide
+        DioramaBox box = dioramaBoxOf(-back / tanW, back, -1.0f / tanW, 1.0f);
+        float front = dioramaFaceTanW(m, eye, &box, 1);
+        float far = dioramaFaceTanW(m, eye, &box, 0);
+        CHECK_NEAR(front, tanW, 1e-3);
+        CHECK_NEAR(far, tanW, 1e-3);
+        CHECK_NEAR(dioramaPictureTanW(m, eye, &box), tanW, 1e-3);
+        XrFovf fov;
+        CHECK(dioramaTightFovBox(m, eye, wide, &box, DIORAMA_FOV_MARGIN_FIT, &fov));
+        float fovTanW = tanf(fov.angleRight) - tanf(fov.angleLeft);
+        CHECK_NEAR(fovTanW, tanW * (1.0f + 2.0f * DIORAMA_FOV_MARGIN_FIT), 1e-3);
+        // The pixels the nearest face gets do not depend on the far plane
+        int w, h;
+        dioramaRenderSize(fov, view, 2064, dioramaPictureTanW(m, eye, &box), 2560, 1.0f, 2.0f,
+                          2560, 2560, &w, &h);
+        int frontPx = (int)((float)w * front / fovTanW + 0.5f);
+        if (back == 1.0f) {
+            pixelsAt1 = frontPx;
+        }
+        CHECK(abs(frontPx - pixelsAt1) <= 2);
+        // Round 16's box: the model widened by back, the nearest face too.
+        // Its view is back times wider (to the face frame's own limit) and
+        // the nearest face's pixels fall with it - the owner's report
+        float wideM[16];
+        memcpy(wideM, m, sizeof(wideM));
+        for (int k = 0; k < 3; k++) {
+            wideM[k] *= back;
+            wideM[4 + k] *= back;
+        }
+        XrFovf oldFov;
+        CHECK(dioramaTightFov(wideM, eye, wide, box.zBack, box.zFront, DIORAMA_FOV_MARGIN_FIT,
+                              &oldFov));
+        float oldTanW = tanf(oldFov.angleRight) - tanf(oldFov.angleLeft);
+        int ow, oh;
+        dioramaRenderSize(oldFov, view, 2064, oldTanW / (1.0f + 2.0f * DIORAMA_FOV_MARGIN_FIT),
+                          2560, 1.0f, 2.0f, 2560, 2560, &ow, &oh);
+        int oldPx = (int)((float)ow * front / oldTanW + 0.5f);
+        if (back >= 3.0f) {
+            CHECK(oldPx * 2 < frontPx);
+        }
+        if (back == 5.5f) {
+            printf("diorama frustum: far plane 5.5x the nearest, the nearest face gets %d px of a "
+                   "2560 stream (round 16's box: %d)\n", frontPx, oldPx);
+        }
+    }
+    // The relief's cuboid (scales 1) is the box round 16 measured
+    XrPosef at = { { 0, 0, 0, 1 }, { -0.03f, 1.5f, 1.8f } };
+    DioramaBox cuboid = dioramaBoxOf(-0.3f, 1.0f, 0.0f, 1.0f);
+    XrFovf a, b;
+    CHECK(dioramaTightFovBox(m, at, wide, &cuboid, 0.03f, &a));
+    CHECK(dioramaTightFov(m, at, wide, -0.3f, 0.0f, 0.03f, &b));
+    CHECK(memcmp(&a, &b, sizeof(a)) == 0);
+    CHECK(dioramaBoxPlaneBox(m, at, &cuboid) == dioramaBoxPlane(m, at, -0.3f, 0.0f));
+    CHECK(dioramaBoxSpreadBox(m, at, &cuboid) == dioramaBoxSpread(m, at, -0.3f, 0.0f));
+    // Every corner of the frustum inside its tight view, seen from aside
+    DioramaBox fr = dioramaBoxOf(-4.0f / tanW, 4.0f, -1.0f / tanW, 1.0f);
+    XrPosef aside = { { 0, 0, 0, 1 }, { 0.3f, 1.7f, 0.2f } };
+    XrFovf t;
+    CHECK(dioramaTightFovBox(m, aside, wide, &fr, 0.0f, &t));
+    for (int i = 0; i < 8; i++) {
+        XrVector3f c = dioramaBoxCorner(m, &fr, i);
+        float ex = c.x - aside.position.x, ey = c.y - aside.position.y, ez = c.z - aside.position.z;
+        CHECK(ex / -ez >= tanf(t.angleLeft) - 1e-4f && ex / -ez <= tanf(t.angleRight) + 1e-4f);
+        CHECK(ey / -ez >= tanf(t.angleDown) - 1e-4f && ey / -ez <= tanf(t.angleUp) + 1e-4f);
+    }
+    // A face reaching behind the eye has no width
+    DioramaBox atEyes = dioramaBoxOf(-0.3f, 1.0f, 0.0f, 1.0f);
+    CHECK(dioramaFaceTanW(m, eye, &atEyes, 1) == 0.0f);
+    CHECK(dioramaPictureTanW(m, eye, &atEyes) > 0.0f);
+}
+
+// Round 17: a quad only where the eye stands clearly in front of it, and the
+// held rectangle and plane follow a real change at once, not a sway
+static void testQuadGuards(void) {
+    XrPosef eye = { { 0, 0, 0, 1 }, { 0.0f, 1.6f, 0.0f } };
+    XrFovf fov = { -0.5f, 0.5f, 0.3f, -0.3f };
+    XrPosef quad;
+    float w, h;
+    dioramaQuadFor(eye, fov, 1.5f, &quad, &w, &h);
+    CHECK(dioramaQuadClear(quad, eye.position, 1.5f));
+    // An eye that has leant through it, or a quad hung centimetres off the
+    // eye (the relief's front at the eyes: nearest 1 cm, farthest 60 cm)
+    CHECK(!dioramaQuadClear(quad, (XrVector3f){ 0.0f, 1.6f, -1.4f }, 1.5f));
+    float nearPlane = 2.0f * 0.01f * 0.6f / 0.61f;
+    dioramaQuadFor(eye, fov, nearPlane, &quad, &w, &h);
+    CHECK(!dioramaQuadClear(quad, eye.position, nearPlane));
+    // That box: its nearest corner centimetres from the eye
+    float m[16];
+    XrPosef pose = { { 0, 0, 0, 1 }, { 0.0f, 1.6f, -0.01f } };
+    dioramaModelMatrix(pose, 1.96f, 1.1f, m);
+    DioramaBox box = dioramaBoxOf(-0.3f, 1.0f, 0.0f, 1.0f);
+    CHECK_NEAR(dioramaBoxNearest(m, eye, &box), 0.01f, 1e-4);
+    CHECK(dioramaBoxPlaneBox(m, eye, &box) < DIORAMA_QUAD_MIN_M);
+    // Size: a sway of 2 % keeps the rectangle, a new stream size (2560 to
+    // 1920) or a resolution step of 10 % takes it anew
+    CHECK(dioramaHeldSizeHolds(2000, 1200, 2030, 1190));
+    CHECK(!dioramaHeldSizeHolds(2000, 1200, 1500, 900));
+    CHECK(!dioramaHeldSizeHolds(2000, 1200, 1800, 1080));
+    CHECK(!dioramaHeldSizeHolds(0, 0, 2000, 1200));
+    // Plane: within 10 % held, a box twice as deep hangs it anew
+    CHECK(dioramaPlaneHolds(2.0f, 2.1f));
+    CHECK(!dioramaPlaneHolds(2.0f, 3.0f));
+    CHECK(!dioramaPlaneHolds(0.0f, 2.0f));
+}
+
 int main(void) {
+    testFrustumBox();
+    testQuadGuards();
     testPictureRate();
     testHeldFrame();
     testSampleCell();

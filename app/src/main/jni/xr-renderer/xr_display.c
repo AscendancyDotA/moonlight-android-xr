@@ -319,12 +319,16 @@ void displayFrameBegun(XrCtx* ctx, const XrFrameState* state) {
             LOGEV("pacing over 10 s at %.0f Hz: %ld of %ld refreshes missed, %ld runs of 2 and "
                   "more, the longest %ld; depth model's OpenCL priority %s; diorama %ld "
                   "pictures, its layer's frame taken anew %ld times, %ld refreshes showed the "
-                  "last picture again",
+                  "last picture again; %ld pictures as quads, %ld switches between quads and a "
+                  "projection; nearest face %.0f px across of a %d px stream (%.0f%%)",
                   1e9 / (double)state->predictedDisplayPeriod, ctx->paceLogMissed,
                   ctx->paceLogFrames + ctx->paceLogMissed, ctx->paceLogRuns, ctx->paceLogWorst,
                   cl != NULL ? cl : "not asked yet", ctx->dio.logDrawn, ctx->dio.logRefits,
-                  ctx->dio.logThinned + ctx->dio.logAgain);
+                  ctx->dio.logThinned + ctx->dio.logAgain, ctx->dio.logQuadPics,
+                  ctx->dio.logSwitches, ctx->dio.frontPx, ctx->videoWidth,
+                  ctx->videoWidth > 0 ? 100.0f * ctx->dio.frontPx / (float)ctx->videoWidth : 0.0f);
             ctx->dio.logDrawn = ctx->dio.logRefits = ctx->dio.logThinned = 0;
+            ctx->dio.logQuadPics = ctx->dio.logSwitches = 0;
             ctx->dio.logAgain = 0;
             ctx->paceLogNs = ctx->frameBeganNs;
             ctx->paceLogFrames = ctx->paceLogMissed = ctx->paceLogRuns = ctx->paceLogWorst = 0;
