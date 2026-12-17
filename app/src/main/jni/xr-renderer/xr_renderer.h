@@ -475,9 +475,9 @@ typedef struct XrCompositionLayerSettingsFB {
 // Makes every thirtieth diorama frame late by this many ms (up to 100), to
 // show what a late frame does to the diorama's layer
 #define PROP_DIO_STALL "debug.moonlight.diostall"
-// Round 16: 1 draws the diorama's picture for every refresh as before, 2 at
-// the stream's frame rate whatever the setting says, 0 leaves it to the
-// setting. Live.
+// Round 16: 1 draws the diorama's picture for every refresh as before, 2
+// shows the last one once more where it can whatever the setting says, 0
+// leaves it to the setting. Live.
 #define PROP_DIO_RATE "debug.moonlight.diorate"
 // Round 16: puts panels up from adb, for counting a frame's layers with
 // nobody at the controllers: 1 the keyboard, 2 the settings panel, 4 that on
@@ -831,10 +831,10 @@ typedef struct {
     int dioThinKnob;
     int dioStallKnob;
     int dioStallFrame;
-    // Round 16: the diorama's picture rate (debug.moonlight.diorate: 0 the
-    // setting, 1 a picture every refresh, 2 at the stream's rate) and the
-    // setting itself; and a count of the frames that drew the stream's
-    // picture anew, which is when what the diorama samples changes
+    // Round 16: the diorama's pictures (debug.moonlight.diorate: 0 the
+    // setting, 1 one every refresh, 2 the last one again where it can be);
+    // and a count of the frames that drew the stream's picture anew, which
+    // is when what the diorama samples changes
     int dioRateKnob;
     unsigned long videoDraws;
     // Round 16: the display rate picked in the 2d settings, 0 for automatic;

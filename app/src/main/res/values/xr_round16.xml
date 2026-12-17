@@ -23,5 +23,5 @@
         <item>120</item>
     </string-array>
     <string name="title_vr_diorama_every_refresh">Diorama: a picture for every refresh</string>
-    <string name="summary_vr_diorama_every_refresh">Off (default): the Diorama is drawn anew whenever the video, the depth or a setting changes, and for head movement alone at the video frame rate (at least 60 times a second); in between the headset keeps the last picture in its place in the room. On a 120 Hz display with 60 FPS video that halves the Diorama\'s GPU work and leaves the time to the depth model. On: drawn for every refresh as before, smoother parallax inside the box on fast head moves, at that cost. Takes effect at the next session.</string>
+    <string name="summary_vr_diorama_every_refresh">Off (default): the Diorama is drawn anew whenever the video, the depth or a setting changes and whenever the head moves; with the head at rest (nothing in the box off by more than a quarter of a pixel) every second refresh shows the picture of the one before, which the headset keeps in its place in the room. On a 120 Hz display with 60 FPS video that halves the Diorama\'s GPU work while you sit still and leaves the time to the depth model. On: drawn for every refresh as before, at that cost. Takes effect at the next session.</string>
 </resources>

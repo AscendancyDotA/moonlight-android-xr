@@ -568,8 +568,8 @@ void displayPrefsTaken(XrCtx* ctx) {
     else {
         LOGEV("display rate setting: automatic, from the stream's frame rate");
     }
-    LOGEV("diorama picture rate: %s", ctx->dio.everyRefresh ? "a picture every refresh"
-          : "the stream's frame rate, at least 60 a second");
+    LOGEV("diorama pictures: %s", ctx->dio.everyRefresh ? "one for every refresh"
+          : "the last one shown once more while nothing changes and the head rests");
 }
 
 void setRefreshKnob(XrCtx* ctx, int hz) {

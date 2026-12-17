@@ -150,16 +150,29 @@ void dioramaQuadFor(XrPosef eye, XrFovf fov, float plane, XrPosef* pose, float* 
 // runs the display at 120 Hz, and drawing the diorama 120 times a second
 // there took the GPU the depth model needs (measured on a Quest 3 in
 // passthrough: one model run 381 ms with a picture every refresh, 48 ms with
-// none drawn). So a picture is drawn when anything it is drawn from has
-// changed, a new frame of the stream above all, and for the eyes alone no
-// more often than the stream's frame rate, or DIORAMA_PICTURE_MIN_HZ where
-// the stream is slower than that.
-#define DIORAMA_PICTURE_MIN_HZ 60.0f
-// Whether the picture drawn sinceNs ago for the display can be shown once
-// more with nothing but the eyes moved: when the refresh after this one is
-// still inside the picture's own period. Never for a display under twice the
-// picture rate, where every refresh has its picture.
-int dioramaShowAgain(int64_t sinceNs, int64_t periodNs, float streamFps);
+// none drawn). So the picture of the refresh before is shown once more when
+// nothing it was drawn from has changed (no new frame of the stream, no new
+// depth map, no setting) and the eyes have moved so little since that no
+// point of the box would sit more than DIORAMA_AGAIN_MAX_PX of the picture's
+// pixels from where a new picture would put it; never twice running, so at
+// least every second refresh has its own picture. A head that moves gets a
+// picture every refresh as before, a head that rests leaves the GPU to the
+// model.
+#define DIORAMA_AGAIN_MAX_PX 0.25f
+// Whether the picture drawn sinceNs ago for the display was drawn for the
+// refresh before this one, which is the only one that may be shown again
+int dioramaShowAgain(int64_t sinceNs, int64_t periodNs);
+// How far the box's nearest and farthest corners are from its plane
+// (dioramaBoxPlane) as seen from eye, in inverse metres: half of one over the
+// nearest less one over the farthest. Times the way an eye has moved it is
+// the angle (its tangent) a corner moves against a flat picture hung at the
+// plane. 0 with a corner at or behind the eye.
+float dioramaBoxSpread(const float model[16], XrPosef eye, float zBack, float zFront);
+// The most a point of the box is off, in pixels of a picture drawn at
+// pixelsPerTan pixels to a tangent of 1, when the picture drawn from one
+// place is shown to an eye at another
+float dioramaAgainError(XrVector3f eyeNow, XrVector3f eyeDrawn, float spread,
+                        float pixelsPerTan);
 
 // The pixels to draw a field of view at: density pixels per stream pixel
 // across the object (objTanW the object's angular width as tangents,

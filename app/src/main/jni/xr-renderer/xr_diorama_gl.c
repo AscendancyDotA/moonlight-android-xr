@@ -771,9 +771,10 @@ void renderDiorama(XrCtx* ctx, const float* texMatrix, XrSpace space, XrPosef po
         ctx->dioLogFrame++;
     }
 
-    // Round 16: the picture's own rate (xr_diorama.h). Everything this
-    // picture would be drawn from but where the eyes are, hashed; the stream's
-    // picture and the depth map only change in a frame that draws them anew.
+    // Round 16: whether the last picture does for this refresh as well
+    // (xr_diorama.h). Everything this picture would be drawn from but where
+    // the eyes are, hashed; the stream's picture and the depth map only
+    // change in a frame that draws them anew.
     uint64_t key = 1469598103934665603ULL;
     #define KEY(v) key = keyBytes(key, &(v), sizeof(v))
     KEY(pose); KEY(width); KEY(height); KEY(scaled); KEY(*persp); KEY(zBack); KEY(zFront);
@@ -789,10 +790,21 @@ void renderDiorama(XrCtx* ctx, const float* texMatrix, XrSpace space, XrPosef po
     }
     #undef KEY
     int everyRefresh = ctx->dioRateKnob == 1 || (ctx->dioRateKnob == 0 && ctx->dio.everyRefresh);
-    if (!everyRefresh && ctx->dio.shown.valid && ctx->dio.shown.key == key
+    // And the eyes still where the last picture was drawn from, near enough
+    // that no point of the box is off by more than a fraction of a pixel
+    int eyesRest = ctx->dio.shown.valid;
+    for (int eye = 0; eye < ROOM_EYES && eyesRest; eye++) {
+        float spread = dioramaBoxSpread(modelWide, ctx->dio.drawPose[eye], zBack, zFront);
+        float tanW = tanf(ctx->dio.fov[eye].angleRight) - tanf(ctx->dio.fov[eye].angleLeft);
+        eyesRest = spread > 0.0f && tanW > 1e-4f
+                && dioramaAgainError(ctx->dio.drawPose[eye].position,
+                                     ctx->dio.shown.drawPose[eye].position, spread,
+                                     (float)ctx->dio.rectW[eye] / tanW) <= DIORAMA_AGAIN_MAX_PX;
+    }
+    if (!everyRefresh && eyesRest && ctx->dio.shown.key == key
             && ctx->dio.drawnChain == ctx->dio.swapchain && !ctx->captureRequested
             && dioramaShowAgain(ctx->predictedDisplayTime - ctx->dio.shown.displayTime,
-                                ctx->displayPeriodNs, (float)ctx->streamFps)) {
+                                ctx->displayPeriodNs)) {
         // The layer as the picture in the swapchain was drawn, not as this
         // frame's eyes would have had it
         memcpy(ctx->dio.drawPose, ctx->dio.shown.drawPose, sizeof(ctx->dio.drawPose));
@@ -1113,7 +1125,7 @@ Java_com_limelight_binding_video_XrRenderer_nativeGetDioramaLine(JNIEnv* env, jo
                  : "a projection, the eye's own every picture",
                  ctx->dio.refits, ctx->dio.drawn, ctx->dio.again + ctx->dio.thinned,
                  ctx->dioRateKnob == 1 || (ctx->dioRateKnob == 0 && ctx->dio.everyRefresh)
-                 ? "a picture every refresh" : "pictures at the stream's rate", world);
+                 ? "a picture every refresh" : "the head at rest", world);
         ctx->dio.refits = 0;
         ctx->dio.drawn = 0;
         ctx->dio.thinned = 0;

@@ -42,37 +42,56 @@ low priority got what was left of the GPU:
 (The picture changed about 10 to 12 times a second, and a map is only made of a new frame: 12 a second is all
 there was to make, whatever the rate asked for.)
 
-**Fix: the diorama's picture at the stream's rate** (`dioramaShowAgain`, xr_diorama.c; the decision in
-`renderDiorama`). Since test 5 the diorama's layer is a quad the compositor places in the room itself every
-refresh, so a picture need not be drawn for a refresh to stand still. A picture is drawn when anything it is drawn
-from has changed (a hash of all of it but the eyes' places; the stream's picture and the depth map only change in a
-frame that draws them anew), and for the eyes alone no more often than the stream's frame rate, at least 60 times a
-second. In between the layer goes up again as the last picture was drawn. On 72, 80 and 90 Hz every refresh still
-has its picture.
+**Fix: the last picture once more while the head rests** (`dioramaShowAgain`, `dioramaBoxSpread`,
+`dioramaAgainError` in xr_diorama.c; the decision in `renderDiorama`). Since test 5 the diorama's layer is a quad
+the compositor places in the room itself every refresh, so a picture need not be drawn for a refresh to stand
+still. The picture of the refresh before is shown once more when nothing it was drawn from has changed (a hash of
+all of it but the eyes' places; the stream's picture and the depth map only change in a frame that draws them
+anew) and the eyes have moved so little since that no point of the box would be more than a quarter of a pixel
+from where a new picture would put it. Never twice running: at least every second refresh has its own picture. A
+head that moves gets a picture every refresh as before.
 
-One session, switched live (`debug.moonlight.diorate`), passthrough, 120 Hz:
+One session, switched live (`debug.moonlight.diorate`, `debug.moonlight.refresh`), passthrough, the owner at his
+desk with the headset on:
 
-| | frames shown | stale a second | GPU | model run | maps a second | diorama pictures in 10 s |
+| display | diorama | frames shown | stale a second | GPU | model run | diorama pictures in 10 s |
 |---|---|---|---|---|---|---|
-| a picture every refresh (test 5) | 120.5 of 120 | 1.5 | 99 % | 353 ms | 2.8 | 1200 |
-| **at the stream's rate (shipped)** | 120.5 of 120 | 0.0 | 94 % | **81 ms** | 11.4 | 627 |
-| the same, the void | 120.7 of 120 | 0.0 | 91 % | **64 ms** | 14.4 | |
-| a picture every refresh, the void | 120.5 of 120 | 0.7 | 98 % | 132 ms | 7.6 | |
+| 120 Hz (automatic) | a picture every refresh (test 5) | 120.5 of 120 | 1.5 | 99 % | 353 ms | 1200 |
+| 120 Hz (automatic) | **as shipped** | 120.6 of 120 | 0.1 | 89 % | **76 ms** (71 to 96 over five runs) | 630 to 690 |
+| 90 Hz | a picture every refresh | 90.5 of 90 | 0.3 | 98 % | 105 ms | 900 |
+| 90 Hz | as shipped | 90.6 of 90 | 0.1 | 75 % | 55 ms | 475 to 590 |
+| 72 Hz | a picture every refresh | 72.6 of 72 | 0.1 | 83 % | 66 ms | 720 |
+| 72 Hz | as shipped | 72.5 of 72 | 0.1 | 67 % | **47 ms** | 425 to 455 |
 
-With it, 120 Hz is as quick for the model as 72 Hz (73 ms there, 101 ms at 90 Hz, same build), so the automatic
-rate stays 120 Hz for a 60 fps stream: each frame twice, no judder. The heartbeat stays away: 15 s recordings,
-`tools/round15/stretch.py`, 0 pulses at the stream's rate and 0 with a picture every refresh; the old projection
-layer in the same minute still showed 5 (0.8 to 1.2 px), so the measure was live.
+In the void at 120 Hz (an earlier build of the round, the rule then tied to the stream's rate, the same on a
+120 Hz display): 64 ms against 132 ms with a picture every refresh.
+
+The automatic rate stays 120 Hz for a 60 fps stream: each frame twice, no judder, and the model at 71 to 96 ms
+instead of 353 to 381. 72 Hz is quicker still for the model (47 ms, about what he had before test 5), at the price
+of 60 fps on 72 Hz: 12 refreshes a second repeat a frame, which can show as judder in pans (arithmetic, not
+looked at). A step down by the frame budget no longer costs the model anything.
+
+While the every refresh variant ran at 120 Hz in his real use (moving the keyboard about), 32 of 241 refreshes
+were missed and the frame budget stepped the display down to 90 Hz; as shipped the same minutes show 0 to 3 of
+1200 missed.
+
+The heartbeat stays away with the head at rest: 15 s recordings, `tools/round15/stretch.py`, 0 and 1 edges over
+0.5 px (0.57, one frame) in two recordings with the head quiet (the picture moved 26 and 37 px in all), 0 with a
+picture every refresh, and the old projection layer in the same minute still showed 5 pulses (0.8 to 1.2 px), so
+the measure was live. With the head moving a lot (460 to 2040 px in 15 s) the measure fires in every variant, a
+picture every refresh most of all (331 edges), since the two sides of a picture do move apart then: it says
+nothing there, and what a moving head sees was not measured otherwise. By the rule a moving head gets a picture
+every refresh, as in test 5.
 
 **And a display rate of his own** (2d settings, *Headset display rate*: Automatic, 72, 80, 90, 120 Hz;
 `nativeSetDisplayPrefs`, `ctx->ratePref`). A rate picked is asked for as it is and never stepped down. Set to 72
-on his headset: `display rate: asking for 72 Hz, picked in the settings`, VrApi FPS=72.6/72, model run 73 ms.
-Live from adb as before: `setprop debug.moonlight.refresh 72` (0 for automatic).
-*Diorama: a picture for every refresh* (2d settings, off by default) gives test 5's drawing back.
+on his headset (the preference written with run-as, taken out again after): `display rate: asking for 72 Hz,
+picked in the settings`, VrApi FPS=72.6/72. Live from adb as before: `setprop debug.moonlight.refresh 72` (0 for
+automatic). *Diorama: a picture for every refresh* (2d settings, off by default) gives test 5's drawing back.
 
-Not measured: 60 fps video in motion (the picture was a desktop; the diorama then draws 60 pictures a second, the
-same as measured, since a still picture already draws that many for the eyes); how the parallax inside the box
-looks on a fast head move at 60 pictures a second; test 5's "50 ms" with the priority off was not run again.
+Not measured: 60 fps video in motion (the picture was a desktop at 10 to 12 new frames a second; with a new frame
+on every second refresh the diorama draws 60 pictures a second at 120 Hz, about what a resting head draws here);
+test 5's "50 ms" with the priority off was not run again.
 
 ## 3: the keyboard's pointers
 

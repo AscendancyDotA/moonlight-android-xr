@@ -921,41 +921,30 @@ static void testHeldFrame(void) {
     CHECK(!dioramaFovHolds(loose, inner, outer));
 }
 
-// Round 16: a picture for the eyes alone no more often than the stream's
-// frames come, and never fewer than 60 a second
+// Round 16: the last picture once more for a head at rest, never twice
+// running
 static void testPictureRate(void) {
-    const int64_t hz120 = 8333333, hz90 = 11111111, hz72 = 13888888, hz144 = 6944444;
-    // 60 fps on 120 Hz: the refresh after a picture shows it again, the next draws
-    CHECK(dioramaShowAgain(hz120, hz120, 60.0f) == 1);
-    CHECK(dioramaShowAgain(2 * hz120, hz120, 60.0f) == 0);
-    // A display that calls itself 119.88
-    CHECK(dioramaShowAgain(8341675, 8341675, 60.0f) == 1);
-    // A late frame, the predicted time a little off a whole refresh
-    CHECK(dioramaShowAgain(hz120 + 900000, hz120, 60.0f) == 1);
-    CHECK(dioramaShowAgain(2 * hz120 - 900000, hz120, 60.0f) == 0);
-    // Under twice the picture rate every refresh has its picture
-    CHECK(dioramaShowAgain(hz90, hz90, 60.0f) == 0);
-    CHECK(dioramaShowAgain(hz72, hz72, 60.0f) == 0);
-    CHECK(dioramaShowAgain(hz120, hz120, 72.0f) == 0);
-    CHECK(dioramaShowAgain(hz120, hz120, 90.0f) == 0);
-    CHECK(dioramaShowAgain(hz120, hz120, 120.0f) == 0);
-    // A slow stream still gets 60 pictures a second for the eyes
-    CHECK(dioramaShowAgain(hz120, hz120, 30.0f) == 1);
-    CHECK(dioramaShowAgain(2 * hz120, hz120, 30.0f) == 0);
-    CHECK(dioramaShowAgain(hz90, hz90, 30.0f) == 0);
-    CHECK(dioramaShowAgain(hz120, hz120, 0.0f) == 1);
-    // 144 Hz: every other refresh, 72 a second
-    CHECK(dioramaShowAgain(hz144, hz144, 60.0f) == 1);
-    CHECK(dioramaShowAgain(2 * hz144, hz144, 60.0f) == 0);
+    const int64_t hz120 = 8333333, hz90 = 11111111, hz72 = 13888888;
+    // The picture of the refresh before may be shown again, an older one not
+    CHECK(dioramaShowAgain(hz120, hz120) == 1);
+    CHECK(dioramaShowAgain(2 * hz120, hz120) == 0);
+    CHECK(dioramaShowAgain(3 * hz120, hz120) == 0);
+    CHECK(dioramaShowAgain(hz90, hz90) == 1);
+    CHECK(dioramaShowAgain(2 * hz90, hz90) == 0);
+    CHECK(dioramaShowAgain(hz72, hz72) == 1);
+    // A display that calls itself 119.88, a predicted time a little off
+    CHECK(dioramaShowAgain(8341675, 8341675) == 1);
+    CHECK(dioramaShowAgain(hz120 + 900000, hz120) == 1);
+    CHECK(dioramaShowAgain(2 * hz120 - 900000, hz120) == 0);
     // Nothing drawn yet, no period known
-    CHECK(dioramaShowAgain(0, hz120, 60.0f) == 0);
-    CHECK(dioramaShowAgain(-hz120, hz120, 60.0f) == 0);
-    CHECK(dioramaShowAgain(hz120, 0, 60.0f) == 0);
-    // Over a run of refreshes: half of them draw
+    CHECK(dioramaShowAgain(0, hz120) == 0);
+    CHECK(dioramaShowAgain(-hz120, hz120) == 0);
+    CHECK(dioramaShowAgain(hz120, 0) == 0);
+    // Over a run of refreshes with nothing new: every second one draws
     int drawn = 0;
     int64_t since = 0;
     for (int i = 0; i < 120; i++) {
-        if (dioramaShowAgain(since, hz120, 60.0f)) {
+        if (dioramaShowAgain(since, hz120)) {
             since += hz120;
         }
         else {
@@ -964,6 +953,48 @@ static void testPictureRate(void) {
         }
     }
     CHECK(drawn == 60);
+    // 60 frames a second on 90 Hz, a new frame on two refreshes of three:
+    // those two draw, the third shows the second's again
+    drawn = 0;
+    since = 0;
+    for (int i = 0; i < 90; i++) {
+        int newFrame = i % 3 != 2;
+        if (!newFrame && dioramaShowAgain(since, hz90)) {
+            since += hz90;
+        }
+        else {
+            drawn++;
+            since = hz90;
+        }
+    }
+    CHECK(drawn == 60);
+
+    // Only for eyes at rest: a box 1 m wide and 0.3 m deep, 2 m off. Its
+    // corners are 1.85 and 2.15 m down the eye's view.
+    float m[16];
+    XrPosef pose = { { 0.0f, 0.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, -2.0f } };
+    dioramaModelMatrix(pose, 1.0f, 0.5625f, m);
+    XrPosef eye = { { 0.0f, 0.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, 0.0f } };
+    float spread = dioramaBoxSpread(m, eye, -0.15f, 0.15f);
+    CHECK_NEAR(spread, 0.5f * (1.0f / 1.85f - 1.0f / 2.15f), 1e-5);
+    // The plane is where both ends are that far off, in inverse distance
+    float plane = dioramaBoxPlane(m, eye, -0.15f, 0.15f);
+    CHECK_NEAR(1.0f / 1.85f - 1.0f / plane, spread, 1e-5);
+    CHECK_NEAR(1.0f / plane - 1.0f / 2.15f, spread, 1e-5);
+    // An eye moved sideways by 1 mm: the nearest corner's direction against
+    // the plane's point behind it, in a picture of 2000 pixels to a tangent
+    // of 1, is the error said
+    XrVector3f moved = { 0.001f, 0.0f, 0.0f };
+    float err = dioramaAgainError(moved, eye.position, spread, 2000.0f);
+    CHECK_NEAR(err, 2000.0f * (0.001f / 1.85f - 0.001f / plane), 1e-4);
+    // A head at rest (1 cm a second, a refresh of 120 Hz) is far under the
+    // limit, a quick move (1 m a second) over it
+    XrVector3f rest = { 0.01f / 120.0f, 0.0f, 0.0f }, quick = { 1.0f / 120.0f, 0.0f, 0.0f };
+    CHECK(dioramaAgainError(rest, eye.position, spread, 2000.0f) < 0.1f * DIORAMA_AGAIN_MAX_PX);
+    CHECK(dioramaAgainError(quick, eye.position, spread, 2000.0f) > DIORAMA_AGAIN_MAX_PX);
+    // Inside the box there is no plane and no showing again
+    XrPosef inside = { { 0.0f, 0.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, -2.0f } };
+    CHECK(dioramaBoxSpread(m, inside, -0.15f, 0.15f) == 0.0f);
 }
 
 int main(void) {
