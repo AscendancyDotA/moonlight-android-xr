@@ -89,6 +89,59 @@ void dioramaBoxLines(float relief, float plane, float out[72]);
 int dioramaTightFov(const float model[16], XrPosef eye, XrFovf view, float zBack,
                     float zFront, float margin, XrFovf* out);
 
+// Round 15: the diorama's layer as a quad an eye, in a frame held still.
+//
+// Until now the layer was a projection: a picture the app draws for a pose
+// and a field of view, which the compositor shows through that same pose and
+// field of view. On a Quest 3 the compositor shows such a layer about a pixel
+// off at one side of the picture whenever it has to show a frame again
+// because the next one came late, for as long as it is late, and puts it back
+// with the next fresh frame (tools/round15/results.md: the same picture
+// handed in again and again still does it, frames made late on purpose do it
+// at their own beat, nothing else on show moves, and why is the compositor's
+// own business). Frames came late with every run of the depth model, so the
+// diorama pulsed with every depth map. A quad does not: the compositor places
+// it in the room itself every refresh, as it does the screen's.
+//
+// So each eye's picture goes up as a quad, hung where the box is
+// (dioramaBoxPlane) and sized to fill exactly the field of view the picture
+// was drawn with (dioramaQuadFor), which seen from where it was drawn is the
+// same picture the projection gave. For the quad to hang still, what
+// describes the picture is held from frame to frame wherever it can be: it
+// looks from each eye's place at the box's centre (the picture's own up), an
+// orientation only taken again when the eyes have moved round the box by more
+// than DIORAMA_FACE_SLACK, so a turn of the head changes nothing in it; and
+// the field of view round the box and the rectangle for it are kept while the
+// box still fits inside with DIORAMA_FOV_MARGIN_IN to spare and is not
+// smaller than DIORAMA_FOV_MARGIN_OUT would allow.
+#define DIORAMA_FACE_SLACK 0.10f
+#define DIORAMA_FOV_MARGIN_IN 0.01f
+#define DIORAMA_FOV_MARGIN_FIT 0.03f
+#define DIORAMA_FOV_MARGIN_OUT 0.07f
+// The widest the held frame looks to each side, as an angle
+#define DIORAMA_FACE_HALF_FOV 1.2f
+
+// The orientation looking from eye at centre, up along up (right standing in
+// where up runs along the line of sight). Looking is down -z, as a view's is.
+XrQuaternionf dioramaFacing(XrVector3f eye, XrVector3f centre, XrVector3f up, XrVector3f right);
+// Whether held still looks from eye at centre to within slack radians
+int dioramaFacingHolds(XrQuaternionf held, XrVector3f eye, XrVector3f centre, float slack);
+// Whether held still does for a box whose tight views with the least and the
+// most margin are inner and outer: every side of held outside inner's and
+// inside outer's
+int dioramaFovHolds(XrFovf held, XrFovf inner, XrFovf outer);
+
+// The distance in front of eye (down its -z) of the plane a flat picture of
+// the box is best hung at: the harmonic middle of its nearest and farthest
+// corner, where a move of the eye shifts the nearest and the farthest part of
+// the box against the flat picture by the same amount, in opposite ways.
+// 0 when a corner is at or behind the eye.
+float dioramaBoxPlane(const float model[16], XrPosef eye, float zBack, float zFront);
+// The quad that shows the picture drawn through eye with fov, hung plane
+// metres in front of it: its pose in the space eye's is in and its size
+void dioramaQuadFor(XrPosef eye, XrFovf fov, float plane, XrPosef* pose, float* width,
+                    float* height);
+
 // The pixels to draw a field of view at: density pixels per stream pixel
 // across the object (objTanW the object's angular width as tangents,
 // streamW its stream pixels), at most maxSuper times the display's own

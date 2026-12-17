@@ -631,6 +631,116 @@ int dioramaTightFov(const float model[16], XrPosef eye, XrFovf view, float zBack
     return 1;
 }
 
+float dioramaBoxPlane(const float model[16], XrPosef eye, float zBack, float zFront) {
+    float nearest = INFINITY, farthest = 0.0f;
+    for (int i = 0; i < 8; i++) {
+        float lx = (i & 1) ? 0.5f : -0.5f;
+        float ly = (i & 2) ? 0.5f : -0.5f;
+        float lz = (i & 4) ? zFront : zBack;
+        XrVector3f w = {
+            model[0] * lx + model[4] * ly + model[8] * lz + model[12],
+            model[1] * lx + model[5] * ly + model[9] * lz + model[13],
+            model[2] * lx + model[6] * ly + model[10] * lz + model[14]
+        };
+        float d = -intoPose(eye, w).z;
+        if (!(d > 1e-3f)) {
+            return 0.0f;
+        }
+        nearest = d < nearest ? d : nearest;
+        farthest = d > farthest ? d : farthest;
+    }
+    return 2.0f * nearest * farthest / (nearest + farthest);
+}
+
+void dioramaQuadFor(XrPosef eye, XrFovf fov, float plane, XrPosef* pose, float* width,
+                    float* height) {
+    float tl = tanf(fov.angleLeft), tr = tanf(fov.angleRight);
+    float td = tanf(fov.angleDown), tu = tanf(fov.angleUp);
+    XrVector3f centre = rotate(eye.orientation, (XrVector3f){ 0.5f * (tl + tr) * plane,
+                                                             0.5f * (td + tu) * plane, -plane });
+    pose->orientation = eye.orientation;
+    pose->position = (XrVector3f){ eye.position.x + centre.x, eye.position.y + centre.y,
+                                   eye.position.z + centre.z };
+    *width = (tr - tl) * plane;
+    *height = (tu - td) * plane;
+}
+
+static XrVector3f unit(XrVector3f v) {
+    float n = sqrtf(v.x * v.x + v.y * v.y + v.z * v.z);
+    if (!(n > 1e-9f)) {
+        return (XrVector3f){ 0.0f, 0.0f, 0.0f };
+    }
+    return (XrVector3f){ v.x / n, v.y / n, v.z / n };
+}
+
+static XrVector3f crossOf(XrVector3f a, XrVector3f b) {
+    return (XrVector3f){ a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x };
+}
+
+XrQuaternionf dioramaFacing(XrVector3f eye, XrVector3f centre, XrVector3f up, XrVector3f right) {
+    // The frame's own z points back at the eye
+    XrVector3f z = unit((XrVector3f){ eye.x - centre.x, eye.y - centre.y, eye.z - centre.z });
+    if (z.x == 0.0f && z.y == 0.0f && z.z == 0.0f) {
+        z = (XrVector3f){ 0.0f, 0.0f, 1.0f };
+    }
+    XrVector3f x = crossOf(up, z);
+    if (x.x * x.x + x.y * x.y + x.z * x.z < 1e-6f) {
+        // Looking along the picture's up: its right is square to that
+        x = crossOf(crossOf(z, right), z);
+    }
+    x = unit(x);
+    XrVector3f y = crossOf(z, x);
+    // The rotation with these columns, as a quaternion
+    float m00 = x.x, m01 = y.x, m02 = z.x;
+    float m10 = x.y, m11 = y.y, m12 = z.y;
+    float m20 = x.z, m21 = y.z, m22 = z.z;
+    float trace = m00 + m11 + m22;
+    XrQuaternionf q;
+    if (trace > 0.0f) {
+        float s = sqrtf(trace + 1.0f) * 2.0f;
+        q.w = 0.25f * s;
+        q.x = (m21 - m12) / s;
+        q.y = (m02 - m20) / s;
+        q.z = (m10 - m01) / s;
+    }
+    else if (m00 > m11 && m00 > m22) {
+        float s = sqrtf(1.0f + m00 - m11 - m22) * 2.0f;
+        q.w = (m21 - m12) / s;
+        q.x = 0.25f * s;
+        q.y = (m01 + m10) / s;
+        q.z = (m02 + m20) / s;
+    }
+    else if (m11 > m22) {
+        float s = sqrtf(1.0f + m11 - m00 - m22) * 2.0f;
+        q.w = (m02 - m20) / s;
+        q.x = (m01 + m10) / s;
+        q.y = 0.25f * s;
+        q.z = (m12 + m21) / s;
+    }
+    else {
+        float s = sqrtf(1.0f + m22 - m00 - m11) * 2.0f;
+        q.w = (m10 - m01) / s;
+        q.x = (m02 + m20) / s;
+        q.y = (m12 + m21) / s;
+        q.z = 0.25f * s;
+    }
+    return q;
+}
+
+int dioramaFacingHolds(XrQuaternionf held, XrVector3f eye, XrVector3f centre, float slack) {
+    XrVector3f to = unit((XrVector3f){ centre.x - eye.x, centre.y - eye.y, centre.z - eye.z });
+    XrVector3f ahead = rotate(held, (XrVector3f){ 0.0f, 0.0f, -1.0f });
+    float c = to.x * ahead.x + to.y * ahead.y + to.z * ahead.z;
+    return c >= cosf(slack);
+}
+
+int dioramaFovHolds(XrFovf held, XrFovf inner, XrFovf outer) {
+    return held.angleLeft <= inner.angleLeft && held.angleLeft >= outer.angleLeft
+            && held.angleRight >= inner.angleRight && held.angleRight <= outer.angleRight
+            && held.angleDown <= inner.angleDown && held.angleDown >= outer.angleDown
+            && held.angleUp >= inner.angleUp && held.angleUp <= outer.angleUp;
+}
+
 void dioramaRenderSize(XrFovf fov, XrFovf view, int displayW, float objTanW, int streamW,
                        float density, float maxSuper, int maxW, int maxH, int* outW, int* outH) {
     float fw = tanf(fov.angleRight) - tanf(fov.angleLeft);

@@ -727,6 +727,11 @@ static const char* pulseTestName(int mode) {
 
 // The test switched: the range in force now is the one a hold keeps
 void pulseTestSet(XrCtx* ctx) {
+    // The panel sets the value on every frame of a drag: only a change counts
+    if (pulseTestMode(ctx) == ctx->pulseTestWas) {
+        return;
+    }
+    ctx->pulseTestWas = pulseTestMode(ctx);
     ctx->rangeHeld = ctx->rangeOut;
     ctx->rangeHeldValid = ctx->rangeOutValid;
     LOGEV("pulse test: %s", pulseTestName(pulseTestMode(ctx)));

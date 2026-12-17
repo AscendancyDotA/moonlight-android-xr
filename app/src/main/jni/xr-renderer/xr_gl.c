@@ -438,6 +438,10 @@ int initGl(XrCtx* ctx) {
 // re-snaps a depth map that is a few frames old onto the colour edges of the
 // frame it is actually warping.
 static void runUpsample(XrCtx* ctx, const float* texMatrix) {
+    if (ctx->upsampleFreezeKnob && ctx->upsampleRuns > 2) {
+        return;
+    }
+    ctx->upsampleRuns++;
     glBindFramebuffer(GL_FRAMEBUFFER, ctx->upsampleFbo);
     glViewport(0, 0, ctx->upsampleWidth, ctx->upsampleHeight);
     if (ctx->srgbWriteControl) {

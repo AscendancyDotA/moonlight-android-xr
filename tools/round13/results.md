@@ -1,5 +1,7 @@
 # Round 13: the diorama's pulse with every depth map
 
+> Round 15 found the cause on the headset (tools/round15/results.md). This round was right that frames come late behind the model, wrong about the remedy (GL context priority does not reach the model's OpenCL work) and about what is seen.
+
 Owner (Quest 3, round12-test2): in the Diorama the picture pulses out and back once per depth update, also on a
 frozen frame and with every filter off; the Screen view does not.
 

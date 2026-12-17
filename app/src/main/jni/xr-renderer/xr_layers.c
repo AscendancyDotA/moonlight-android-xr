@@ -131,6 +131,8 @@ typedef struct {
     // The diorama, in the picture's place
     XrCompositionLayerProjection diorama;
     XrCompositionLayerProjectionView dioramaViews[ROOM_EYES];
+    // Round 15: or as a quad an eye
+    XrCompositionLayerQuad dioramaQuad[ROOM_EYES];
     XrCompositionLayerQuad toast;
     XrCompositionLayerQuad splashGround;
     XrCompositionLayerQuad splashSheet;
@@ -461,6 +463,26 @@ static void addGlowLayer(XrCtx* ctx, const FrameView* view, FrameLayers* layers)
 // eyes it was drawn from, cleared to nothing round it so passthrough or the
 // room shows through
 static void addDioramaLayer(XrCtx* ctx, FrameLayers* layers) {
+    // Round 15: as a quad an eye, each showing that eye's picture from where
+    // it hangs in the room. Measured on a Quest 3 (tools/round15/results.md):
+    // whenever a frame comes late and the compositor shows the last one
+    // again, it shows a projection layer about a pixel off at the picture's
+    // one side, for as long as the frame is late, and puts it back with the
+    // next fresh one. That was the diorama's pulse with every depth map,
+    // whose model run made the frames late. A quad the compositor places
+    // itself every refresh, as it does the screen's, and it stays put.
+    if (ctx->dio.asQuads) {
+        for (int eye = 0; eye < ROOM_EYES; eye++) {
+            XrCompositionLayerQuad* quad = &layers->dioramaQuad[eye];
+            quadLayerRect(quad, NULL, XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT,
+                          ctx->dio.swapchain, eye * ctx->dio.eyeW, 0, ctx->dio.rectW[eye],
+                          ctx->dio.rectH[eye], ctx->localSpace, ctx->dio.quadPose[eye],
+                          ctx->dio.quadW[eye], ctx->dio.quadH[eye]);
+            quad->eyeVisibility = eye == 0 ? XR_EYE_VISIBILITY_LEFT : XR_EYE_VISIBILITY_RIGHT;
+            pushLayer(ctx, layers, quad);
+        }
+        return;
+    }
     XrCompositionLayerProjection* dio = &layers->diorama;
     memset(dio, 0, sizeof(*dio));
     memset(layers->dioramaViews, 0, sizeof(layers->dioramaViews));
@@ -472,7 +494,9 @@ static void addDioramaLayer(XrCtx* ctx, FrameLayers* layers) {
     for (int eye = 0; eye < ROOM_EYES; eye++) {
         XrCompositionLayerProjectionView* projView = &layers->dioramaViews[eye];
         projView->type = XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW;
-        projView->pose = ctx->dio.views[eye].pose;
+        // Round 15: the pose the picture was drawn for, which is the eye's
+        // place with the held orientation, not the eye's own
+        projView->pose = ctx->dio.drawPose[eye];
         // The field of view each eye was drawn with, tight round the object,
         // and only the part of the swapchain that took it
         projView->fov = ctx->dio.fov[eye];

@@ -271,6 +271,35 @@ void displayFrameBegun(XrCtx* ctx, const XrFrameState* state) {
                     && ctx->frameBeganNs - ctx->lastCaptureNs < DEPTH_PACE_WINDOW_NS) {
                 ctx->paceMissedNearMap += missed;
             }
+            if (missed > ctx->paceWorstRun) {
+                ctx->paceWorstRun = missed;
+            }
+        }
+        // Round 15: the same into the log every ten seconds, so a session's
+        // pacing can be read from the headset without the stats open
+        ctx->paceLogFrames++;
+        if (missed > 0) {
+            ctx->paceLogMissed += missed;
+            ctx->paceLogRuns += missed >= 2;
+            if (missed > ctx->paceLogWorst) {
+                ctx->paceLogWorst = missed;
+            }
+        }
+        if (ctx->paceLogNs == 0) {
+            ctx->paceLogNs = ctx->frameBeganNs;
+        }
+        else if (ctx->frameBeganNs - ctx->paceLogNs >= 10000000000LL) {
+            const char* cl = getenv("MOONLIGHT_CL_PRIORITY_GOT");
+            LOGEV("pacing over 10 s at %.0f Hz: %ld of %ld refreshes missed, %ld runs of 2 and "
+                  "more, the longest %ld; depth model's OpenCL priority %s; diorama %ld "
+                  "pictures, its layer's frame taken anew %ld times, %ld burst frames not drawn",
+                  1e9 / (double)state->predictedDisplayPeriod, ctx->paceLogMissed,
+                  ctx->paceLogFrames + ctx->paceLogMissed, ctx->paceLogRuns, ctx->paceLogWorst,
+                  cl != NULL ? cl : "not asked yet", ctx->dio.logDrawn, ctx->dio.logRefits,
+                  ctx->dio.logThinned);
+            ctx->dio.logDrawn = ctx->dio.logRefits = ctx->dio.logThinned = 0;
+            ctx->paceLogNs = ctx->frameBeganNs;
+            ctx->paceLogFrames = ctx->paceLogMissed = ctx->paceLogRuns = ctx->paceLogWorst = 0;
         }
     }
     ctx->lastDisplayTime = state->predictedDisplayTime;

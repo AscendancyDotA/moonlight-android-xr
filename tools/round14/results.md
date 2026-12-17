@@ -1,5 +1,7 @@
 # Round 14: the diorama's pulse with every depth map, again
 
+> Round 15 found the cause on the headset (tools/round15/results.md): late frames behind the depth model's OpenCL work, which the compositor shows on a projection layer as a 0.8 px stretch. The reasoning below that late frames cannot be seen with the head still is wrong.
+
 Owner (Quest 3, round12-test3): nothing changed. His words: a still frame in the Diorama still pulses with every
 depth update, "into some direction and back, like a heartbeat"; the Screen 3D shows none of it; he ran with the
 filters off and is not sure they do much.

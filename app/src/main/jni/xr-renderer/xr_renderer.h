@@ -459,6 +459,25 @@ typedef struct XrCompositionLayerSettingsFB {
 // Depth maps a second, standing in for a change of the setting mid session,
 // which forgets what the governor learnt; 0 goes back to the setting. Live.
 #define PROP_DEPTH_RATE "debug.moonlight.depthrate"
+// Round 15: the pulse test from adb, 1 Off, 2 Hold all, 3 Model paused,
+// 4 Hold range, 5 Hold map; 0 leaves it to the panel. Live.
+#define PROP_PULSE_TEST "debug.moonlight.pulsetest"
+// Round 15: how the diorama's layer goes up, 0 a quad an eye in the held
+// frame (shipped), 1 round 14's projection, 2 that over the whole view, 3 a
+// projection the eye's way with the field of view held, 4 a projection in
+// the held frame; and 1 to draw no third picture inside 1.7 refreshes. Live.
+#define PROP_DIO_LAYER "debug.moonlight.diolayer"
+#define PROP_DIO_THIN "debug.moonlight.diothin"
+// For telling the app's part of a pulse from the compositor's: diothin 2
+// draws the diorama once and hands that one picture in from then on, and
+// upsamplefreeze 1 keeps the upsampled depth as it is
+#define PROP_UPSAMPLE_FREEZE "debug.moonlight.upsamplefreeze"
+// Makes every thirtieth diorama frame late by this many ms (up to 100), to
+// show what a late frame does to the diorama's layer
+#define PROP_DIO_STALL "debug.moonlight.diostall"
+// 1: a logcat line whenever anything the diorama is drawn from differs from
+// the frame before (what, from, to), and one for every late frame
+#define PROP_DIO_LOG "debug.moonlight.diolog"
 // The CPU and GPU levels asked of the runtime: 0 none, 1 sustained high as
 // shipped, 2 boost. Read at session start and live, though a level once asked
 // for cannot be taken back, so 0 only means nothing at the next session.
@@ -786,6 +805,34 @@ typedef struct {
     int64_t meterLogNs;
     RangeOut rangeHeld;
     int rangeHeldValid;
+    int pulseTestWas;
+    // Round 15's knob for the pulse test: 0 leaves it to the panel, 1..5 are
+    // its modes from Off on
+    int pulseTestKnob;
+    // Round 15's knobs for the diorama's layer: how it goes up (0 a quad an
+    // eye hung in the room, as shipped, 1 a projection the eye's own way every
+    // frame as round 14 had it, 2 that over the whole view, 3 a projection
+    // the eye's way with the field of view held, 4 a projection in the held
+    // frame the quads use) and whether a burst's frames are thinned (1) or
+    // one picture is drawn and kept (2)
+    int dioLayerKnob;
+    int dioThinKnob;
+    int dioStallKnob;
+    int dioStallFrame;
+    int upsampleFreezeKnob;
+    // Round 15's diorama log (debug.moonlight.diolog): what the diorama was
+    // drawn from last frame, to say what changed in this one; and how often
+    // the depth was upsampled, which says a frame that did
+    int dioLogKnob;
+    float dioLogWas[64];
+    int dioLogCount;
+    int64_t dioLogNs;
+    long dioLogFrame;
+    int dioLogBurst;
+    int dioLogEyeSet;
+    XrVector3f dioLogEye0;
+    XrTime dioLogTime;
+    long upsampleRuns;
     // Round 13's pacing probe: display refreshes the frame loop missed since
     // the stats last asked, those within DEPTH_PACE_WINDOW_NS of a depth
     // capture, the frames a new map waited for its upload, the maps taken,
@@ -795,6 +842,12 @@ typedef struct {
     long paceFrames;
     long paceAdoptWaits;
     long paceAdopted;
+    // Round 15: the longest run of refreshes missed in a row since the stats
+    // last asked, and the same over ten seconds for the log: frames, misses,
+    // runs of two and more, the longest
+    long paceWorstRun;
+    long paceLogFrames, paceLogMissed, paceLogRuns, paceLogWorst;
+    int64_t paceLogNs;
     int64_t lastCaptureNs;
     int gpuPriorityMode;
     int framePriorityGot;
@@ -1686,6 +1739,35 @@ typedef struct {
         // frame for the layer
         XrView views[ROOM_EYES];
         int rendered;
+        // Round 15: the pose the layer's picture was drawn for per eye (the
+        // eye's place, the held orientation), what is held (xr_diorama.h):
+        // the orientation, each eye's field of view and rectangle; when the
+        // last two pictures were drawn and into which swapchain, for the
+        // frames of a burst that draw none; and counts for the stats
+        XrPosef drawPose[ROOM_EYES];
+        // Whether the layer goes up as a quad an eye, hung in the room at
+        // the box's own distance, and those quads; and the distance held
+        int asQuads;
+        XrPosef quadPose[ROOM_EYES];
+        float quadW[ROOM_EYES];
+        float quadH[ROOM_EYES];
+        float heldPlane[ROOM_EYES];
+        XrQuaternionf faceQ;
+        int faceValid;
+        XrFovf heldFov[ROOM_EYES];
+        int heldW[ROOM_EYES];
+        int heldH[ROOM_EYES];
+        int heldValid[ROOM_EYES];
+        int heldMode;
+        int64_t drawNs[2];
+        XrSwapchain drawnChain;
+        long refits;
+        long thinned;
+        long drawn;
+        // The same since the log last said
+        long logRefits;
+        long logThinned;
+        long logDrawn;
         // Shown in place of the screen this frame, and what the log said last
         int active;
         int activeSaid;

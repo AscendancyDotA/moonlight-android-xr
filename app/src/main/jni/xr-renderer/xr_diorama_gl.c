@@ -15,6 +15,8 @@
 // Round 6 drew the whole view at the room's eye size, so the picture was
 // resampled twice at about the display's density or below, and text that is
 // sharp on the screen's own layer was not.
+#include <time.h>
+
 #include "xr_renderer.h"
 #include "xr_shaders.h"
 
@@ -478,6 +480,29 @@ void renderDiorama(XrCtx* ctx, const float* texMatrix, XrSpace space, XrPosef po
     if (!ctx->dio.passReady) {
         return;
     }
+    if (ctx->dioStallKnob > 0 && ++ctx->dioStallFrame >= 30) {
+        // Round 15's proof by doing: every thirtieth frame made late on
+        // purpose by this many ms. As a projection the diorama then pulsed
+        // at that beat and for that long, as quads it did not.
+        struct timespec nap = { 0, (long)ctx->dioStallKnob * 1000000L };
+        nanosleep(&nap, NULL);
+        ctx->dioStallFrame = 0;
+    }
+    int64_t drawStartNs = nowNs();
+    // Round 15's knob for telling the app's part of a pulse from the
+    // compositor's: no third picture inside 1.7 refreshes (1), or one picture
+    // drawn and handed in again from then on (2). The pulse stayed with both,
+    // so it is not in what is drawn.
+    if (ctx->dioThinKnob != 0 && ctx->dio.drawnChain == ctx->dio.swapchain
+            && ctx->dio.swapchain != XR_NULL_HANDLE && ctx->displayPeriodNs > 0
+            && (drawStartNs - ctx->dio.drawNs[1] < ctx->displayPeriodNs * 17 / 10
+                || ctx->dioThinKnob == 2)) {
+        ctx->dio.thinned++;
+        ctx->dio.logThinned++;
+        ctx->dio.rendered = 1;
+        ctx->dio.active = 1;
+        return;
+    }
     // Round 10: the perspective and anchor this frame
     DioramaPersp* persp = &ctx->dio.persp;
     dioramaPerspNow(ctx, persp);
@@ -553,31 +578,188 @@ void renderDiorama(XrCtx* ctx, const float* texMatrix, XrSpace space, XrPosef po
     }
     int legacyW, legacyH;
     worldEyeSize(ctx, &legacyW, &legacyH);
+    // Round 9: the eye size asked for, which the diorama's cap of twice the
+    // display's density reads as the display
+    int display = ctx->eyeTargetW > 0 ? ctx->eyeTargetW
+            : ctx->recommendedEyeWidth > 0 ? ctx->recommendedEyeWidth : legacyW;
+    // Round 15: the frame the layer is drawn in, held (xr_diorama.h). The
+    // orientation first, one for both eyes, from between them at the middle
+    // of the box.
+    int layerMode = ctx->dioLayerKnob;
+    if (layerMode != ctx->dio.heldMode) {
+        ctx->dio.heldMode = layerMode;
+        ctx->dio.faceValid = 0;
+        ctx->dio.heldValid[0] = ctx->dio.heldValid[1] = 0;
+    }
+    int facing = (layerMode == 0 || layerMode == 4) && s->density > 0.0f;
+    if (facing) {
+        XrVector3f a = ctx->dio.views[0].pose.position, b = ctx->dio.views[1].pose.position;
+        XrVector3f mid = { 0.5f * (a.x + b.x), 0.5f * (a.y + b.y), 0.5f * (a.z + b.z) };
+        float zMid = 0.5f * (zBack + zFront);
+        XrVector3f centre = { model[8] * zMid + model[12], model[9] * zMid + model[13],
+                              model[10] * zMid + model[14] };
+        if (!ctx->dio.faceValid
+                || !dioramaFacingHolds(ctx->dio.faceQ, mid, centre, DIORAMA_FACE_SLACK)) {
+            ctx->dio.faceQ = dioramaFacing(mid, centre,
+                                           (XrVector3f){ model[4], model[5], model[6] },
+                                           (XrVector3f){ model[0], model[1], model[2] });
+            ctx->dio.faceValid = 1;
+            ctx->dio.heldValid[0] = ctx->dio.heldValid[1] = 0;
+        }
+        // A corner of the box behind either eye in that frame, and the frame
+        // is the eye's own again for this picture
+        const XrFovf wide = { -DIORAMA_FACE_HALF_FOV, DIORAMA_FACE_HALF_FOV,
+                              DIORAMA_FACE_HALF_FOV, -DIORAMA_FACE_HALF_FOV };
+        for (int eye = 0; eye < ROOM_EYES && facing; eye++) {
+            XrPosef p = { ctx->dio.faceQ, ctx->dio.views[eye].pose.position };
+            XrFovf probe;
+            facing = dioramaTightFov(modelWide, p, wide, zBack, zFront, DIORAMA_FOV_MARGIN_OUT,
+                                     &probe);
+        }
+        if (!facing) {
+            ctx->dio.faceValid = 0;
+            ctx->dio.heldValid[0] = ctx->dio.heldValid[1] = 0;
+        }
+    }
+    int holding = facing || (layerMode == 3 && s->density > 0.0f);
     for (int eye = 0; eye < ROOM_EYES; eye++) {
         XrFovf view = ctx->dio.views[eye].fov;
+        XrPosef drawPose = ctx->dio.views[eye].pose;
+        XrFovf bounds = view;
+        if (facing) {
+            drawPose.orientation = ctx->dio.faceQ;
+            bounds = (XrFovf){ -DIORAMA_FACE_HALF_FOV, DIORAMA_FACE_HALF_FOV,
+                               DIORAMA_FACE_HALF_FOV, -DIORAMA_FACE_HALF_FOV };
+        }
         XrFovf fov = view;
-        int tight = s->density > 0.0f
-                && dioramaTightFov(modelWide, ctx->dio.views[eye].pose, view, zBack, zFront,
-                                   DIORAMA_FOV_MARGIN, &fov);
         int rw, rh;
-        if (tight) {
-            float objTanW = (tanf(fov.angleRight) - tanf(fov.angleLeft))
-                    / (1.0f + 2.0f * DIORAMA_FOV_MARGIN);
-            // Round 9: the eye size asked for, which the diorama's cap of twice
-            // the display's density reads as the display
-            int display = ctx->eyeTargetW > 0 ? ctx->eyeTargetW
-                    : ctx->recommendedEyeWidth > 0 ? ctx->recommendedEyeWidth : legacyW;
-            dioramaRenderSize(fov, view, display, objTanW, ctx->videoWidth, s->density,
-                              DIORAMA_MAX_SUPER, ctx->dio.eyeW, ctx->dio.eyeH, &rw, &rh);
+        XrFovf inner, outer;
+        if (holding && dioramaTightFov(modelWide, drawPose, bounds, zBack, zFront,
+                                       DIORAMA_FOV_MARGIN_IN, &inner)
+                && dioramaTightFov(modelWide, drawPose, bounds, zBack, zFront,
+                                   DIORAMA_FOV_MARGIN_OUT, &outer)) {
+            if (!ctx->dio.heldValid[eye]
+                    || !dioramaFovHolds(ctx->dio.heldFov[eye], inner, outer)
+                    || ctx->dio.heldW[eye] > ctx->dio.eyeW || ctx->dio.heldH[eye] > ctx->dio.eyeH) {
+                dioramaTightFov(modelWide, drawPose, bounds, zBack, zFront, DIORAMA_FOV_MARGIN_FIT,
+                                &fov);
+                float objTanW = (tanf(fov.angleRight) - tanf(fov.angleLeft))
+                        / (1.0f + 2.0f * DIORAMA_FOV_MARGIN_FIT);
+                dioramaRenderSize(fov, view, display, objTanW, ctx->videoWidth, s->density,
+                                  DIORAMA_MAX_SUPER, ctx->dio.eyeW, ctx->dio.eyeH, &rw, &rh);
+                ctx->dio.heldFov[eye] = fov;
+                ctx->dio.heldW[eye] = rw;
+                ctx->dio.heldH[eye] = rh;
+                ctx->dio.heldPlane[eye] = dioramaBoxPlane(modelWide, drawPose, zBack, zFront);
+                ctx->dio.heldValid[eye] = 1;
+                ctx->dio.refits++;
+                ctx->dio.logRefits++;
+            }
+            fov = ctx->dio.heldFov[eye];
+            rw = ctx->dio.heldW[eye];
+            rh = ctx->dio.heldH[eye];
         }
         else {
-            fov = view;
-            rw = legacyW < ctx->dio.eyeW ? legacyW : ctx->dio.eyeW;
-            rh = legacyH < ctx->dio.eyeH ? legacyH : ctx->dio.eyeH;
+            ctx->dio.heldValid[eye] = 0;
+            int tight = layerMode != 2 && s->density > 0.0f
+                    && dioramaTightFov(modelWide, drawPose, bounds, zBack, zFront,
+                                       DIORAMA_FOV_MARGIN, &fov);
+            if (tight) {
+                float objTanW = (tanf(fov.angleRight) - tanf(fov.angleLeft))
+                        / (1.0f + 2.0f * DIORAMA_FOV_MARGIN);
+                dioramaRenderSize(fov, view, display, objTanW, ctx->videoWidth, s->density,
+                                  DIORAMA_MAX_SUPER, ctx->dio.eyeW, ctx->dio.eyeH, &rw, &rh);
+            }
+            else {
+                fov = view;
+                rw = legacyW < ctx->dio.eyeW ? legacyW : ctx->dio.eyeW;
+                rh = legacyH < ctx->dio.eyeH ? legacyH : ctx->dio.eyeH;
+            }
         }
+        ctx->dio.drawPose[eye] = drawPose;
         ctx->dio.fov[eye] = fov;
         ctx->dio.rectW[eye] = rw;
         ctx->dio.rectH[eye] = rh;
+    }
+    // The layer as a quad an eye, hung in the room where the box is: the
+    // picture just as the projection would show it from where it was drawn,
+    // and placed by the compositor itself every refresh like the screen is
+    ctx->dio.asQuads = facing && layerMode == 0 && ctx->dio.heldValid[0] && ctx->dio.heldValid[1]
+            && ctx->dio.heldPlane[0] > 0.0f && ctx->dio.heldPlane[1] > 0.0f;
+    for (int eye = 0; eye < ROOM_EYES && ctx->dio.asQuads; eye++) {
+        dioramaQuadFor(ctx->dio.drawPose[eye], ctx->dio.fov[eye], ctx->dio.heldPlane[eye],
+                       &ctx->dio.quadPose[eye], &ctx->dio.quadW[eye], &ctx->dio.quadH[eye]);
+    }
+
+    if (ctx->dioLogKnob) {
+        // Round 15: everything this picture is drawn from, against the last
+        // one's. A line for what differs, and one for a frame that came late.
+        static const char* const NAMES[] = {
+            "poseX", "poseY", "poseZ", "width", "height", "holdOff", "relief", "plane", "mob0",
+            "mob1", "mob2", "mob3", "capR", "farR", "frontR", "refR", "tanW", "strength", "gap",
+            "zBack", "zFront", "backScale", "slot", "mapW", "mapH", "upsampled", "rampT",
+            "tex0", "tex5", "tex12", "tex13", "fovL0", "fovR0", "fovU0", "fovD0", "rectW0",
+            "rectH0", "fovL1", "fovR1", "rectW1", "faceX", "faceY", "faceZ", "faceW", "cut",
+            "filter", "upsampleRuns",
+        };
+        float now[] = {
+            pose.position.x, pose.position.y, pose.position.z, width, height, ctx->dio.placeOff,
+            s->relief, s->plane, persp->mob[0], persp->mob[1], persp->mob[2], persp->mob[3],
+            persp->capR, persp->farR, persp->frontR, persp->refR, persp->tanW, persp->strength,
+            persp->gap, zBack, zFront, backScale, (float)read, (float)mapW, (float)mapH,
+            (float)(ctx->upsampleEnabled && ctx->upsampleTexture != 0), ctx->depthRampT,
+            texMatrix[0], texMatrix[5], texMatrix[12], texMatrix[13],
+            ctx->dio.fov[0].angleLeft, ctx->dio.fov[0].angleRight, ctx->dio.fov[0].angleUp,
+            ctx->dio.fov[0].angleDown, (float)ctx->dio.rectW[0], (float)ctx->dio.rectH[0],
+            ctx->dio.fov[1].angleLeft, ctx->dio.fov[1].angleRight, (float)ctx->dio.rectW[1],
+            ctx->dio.drawPose[0].orientation.x, ctx->dio.drawPose[0].orientation.y,
+            ctx->dio.drawPose[0].orientation.z, ctx->dio.drawPose[0].orientation.w, s->cut,
+            s->filter, (float)ctx->upsampleRuns,
+        };
+        int count = (int)(sizeof(now) / sizeof(now[0]));
+        char said[900];
+        int n = 0;
+        said[0] = '\0';
+        if (ctx->dioLogCount == count) {
+            for (int i = 0; i < count && n < (int)sizeof(said) - 60; i++) {
+                float was = ctx->dioLogWas[i];
+                if (fabsf(now[i] - was) > 1e-6f * fmaxf(1.0f, fabsf(was))) {
+                    n += snprintf(said + n, sizeof(said) - (size_t)n, " %s %.6g->%.6g", NAMES[i],
+                                  was, now[i]);
+                }
+            }
+        }
+        float gapMs = ctx->dioLogNs != 0 ? (float)(drawStartNs - ctx->dioLogNs) / 1e6f : 0.0f;
+        float periodMs = (float)ctx->displayPeriodNs / 1e6f;
+        int late = periodMs > 0.0f && gapMs > 1.6f * periodMs;
+        if (late) {
+            ctx->dioLogBurst = 8;
+        }
+        if (n > 0 || late || ctx->dioLogBurst > 0) {
+            // The left eye's place in mm against where the log began, the step
+            // of the predicted display time in refreshes, and how far ahead of
+            // now that time is
+            XrVector3f e = ctx->dio.views[0].pose.position;
+            if (ctx->dioLogFrame == 0 || ctx->dioLogEyeSet == 0) {
+                ctx->dioLogEye0 = e;
+                ctx->dioLogEyeSet = 1;
+            }
+            double stepR = ctx->dioLogTime != 0 && ctx->displayPeriodNs > 0
+                    ? (double)(ctx->predictedDisplayTime - ctx->dioLogTime)
+                      / (double)ctx->displayPeriodNs : 0.0;
+            LOGI("dio %ld gap %.1f ms, time step %.2f refreshes, eye %.2f %.2f %.2f mm:%s",
+                 ctx->dioLogFrame, gapMs, stepR, (e.x - ctx->dioLogEye0.x) * 1000.0f,
+                 (e.y - ctx->dioLogEye0.y) * 1000.0f, (e.z - ctx->dioLogEye0.z) * 1000.0f,
+                 n > 0 ? said : " nothing changed");
+            if (ctx->dioLogBurst > 0) {
+                ctx->dioLogBurst--;
+            }
+        }
+        ctx->dioLogTime = ctx->predictedDisplayTime;
+        memcpy(ctx->dioLogWas, now, sizeof(now));
+        ctx->dioLogCount = count;
+        ctx->dioLogNs = drawStartNs;
+        ctx->dioLogFrame++;
     }
 
     uint32_t index = 0;
@@ -645,7 +827,7 @@ void renderDiorama(XrCtx* ctx, const float* texMatrix, XrSpace space, XrPosef po
         float view[16];
         float viewProj[16];
         projectionFromFov(proj, ctx->dio.fov[eye], ROOM_NEAR_M, DIORAMA_FAR_M);
-        viewFromPose(view, ctx->dio.views[eye].pose);
+        viewFromPose(view, ctx->dio.drawPose[eye]);
         matMul(viewProj, proj, view);
 
         // The relief, from the grid in its buffers
@@ -722,6 +904,11 @@ void renderDiorama(XrCtx* ctx, const float* texMatrix, XrSpace space, XrPosef po
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     XrSwapchainImageReleaseInfo release = { XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO };
     xrReleaseSwapchainImage(ctx->dio.swapchain, &release);
+    ctx->dio.drawNs[1] = ctx->dio.drawNs[0];
+    ctx->dio.drawNs[0] = drawStartNs;
+    ctx->dio.drawnChain = ctx->dio.swapchain;
+    ctx->dio.drawn++;
+    ctx->dio.logDrawn++;
     ctx->dio.rendered = 1;
     ctx->dio.active = 1;
     sayActive(ctx, 1);
@@ -776,14 +963,17 @@ Java_com_limelight_binding_video_XrRenderer_nativeGetDioramaLine(JNIEnv* env, jo
         // every map when frames miss the display around a model run
         n = strlen(range);
         snprintf(range + n, sizeof(range) - n,
-                 "Pacing: %ld of %ld refreshes missed (%ld within %d ms of a depth capture); "
-                 "%ld maps taken, %ld frames waited for an upload; GPU priority %s (frame %s, "
-                 "model %s)\n",
+                 "Pacing: %ld of %ld refreshes missed (%ld within %d ms of a depth capture), "
+                 "longest run %ld; %ld maps taken, %ld frames waited for an upload; GPU priority "
+                 "%s (frame %s, model's OpenCL %s)\n",
                  ctx->paceMissed, ctx->paceFrames + ctx->paceMissed, ctx->paceMissedNearMap,
-                 (int)(DEPTH_PACE_WINDOW_NS / 1000000), ctx->paceAdopted, ctx->paceAdoptWaits,
-                 gpuPriorityName(ctx->gpuPriorityMode), eglPriorityName(ctx->framePriorityGot),
-                 eglPriorityName(ctx->depthPriorityGot));
+                 (int)(DEPTH_PACE_WINDOW_NS / 1000000), ctx->paceWorstRun, ctx->paceAdopted,
+                 ctx->paceAdoptWaits, gpuPriorityName(ctx->gpuPriorityMode),
+                 eglPriorityName(ctx->framePriorityGot),
+                 getenv("MOONLIGHT_CL_PRIORITY_GOT") != NULL ? getenv("MOONLIGHT_CL_PRIORITY_GOT")
+                 : "not asked yet");
         ctx->paceMissed = 0;
+        ctx->paceWorstRun = 0;
         ctx->paceMissedNearMap = 0;
         ctx->paceFrames = 0;
         ctx->paceAdopted = 0;
@@ -810,7 +1000,7 @@ Java_com_limelight_binding_video_XrRenderer_nativeGetDioramaLine(JNIEnv* env, jo
         ctx->dio.gpuTotalNs = 0;
         ctx->dio.gpuSamples = 0;
     }
-    char line[800];
+    char line[1100];
     const DioramaSettings* s = &ctx->dio.set;
     if (!ctx->dio.active) {
         snprintf(line, sizeof(line), "Diorama: not shown (%s)",
@@ -851,13 +1041,22 @@ Java_com_limelight_binding_video_XrRenderer_nativeGetDioramaLine(JNIEnv* env, jo
                  up != s->uiPlace ? " (asked otherwise, not possible now)" : "");
         snprintf(line, sizeof(line),
                  "Diorama: grid %dx%d, %d k triangles, GPU %.2f ms, drawn %dx%d of %dx%d per eye, "
-                 "relief %.0f%%, plane %.0f%%, depth filters %.1f ms, %s\n%s",
+                 "relief %.0f%%, plane %.0f%%, depth filters %.1f ms, %s; layer %s, its frame taken "
+                 "anew %ld times in %ld pictures, %ld not drawn\n%s",
                  ctx->dio.cols, ctx->dio.rows, (int)(ctx->dio.indexCount / 3000),
                  ctx->dio.gpuMs, ctx->dio.rectW[0], ctx->dio.rectH[0], ctx->dio.eyeW,
                  ctx->dio.eyeH, s->relief * 100.0f, s->plane * 100.0f, ctx->depthFilterMs,
-                 ctx->depthStill.frozen ? "depth frozen (still picture)" : "depth live", world);
+                 ctx->depthStill.frozen ? "depth frozen (still picture)" : "depth live",
+                 ctx->dio.asQuads ? "a quad an eye in the room, held"
+                 : ctx->dio.faceValid ? "a projection, held facing the box"
+                 : ctx->dio.heldValid[0] ? "a projection, held the eye's way"
+                 : "a projection, the eye's own every picture",
+                 ctx->dio.refits, ctx->dio.drawn, ctx->dio.thinned, world);
+        ctx->dio.refits = 0;
+        ctx->dio.drawn = 0;
+        ctx->dio.thinned = 0;
     }
-    char both[3500];
+    char both[3900];
     snprintf(both, sizeof(both), "%s%s", range, line);
     return (*env)->NewStringUTF(env, both);
 }

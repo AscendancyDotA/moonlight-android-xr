@@ -76,7 +76,8 @@ static Frame fullFrame(Tab t, int help) {
         push(&f, K_VIDEO, 2);
     }
     else {
-        push(&f, K_DIORAMA, 1);
+        // Round 15: a quad an eye
+        push(&f, K_DIORAMA, 2);
     }
     push(&f, K_STATS, 1);
     push(&f, K_COG_BUTTON, 1);
@@ -130,7 +131,7 @@ static void checkHelpFrame(const char* name, Tab t) {
     CHECK(keptOf(&f, keep, K_HELP) == 1);
     // What is never dropped: the picture, the panels, the main ray
     CHECK(keptOf(&f, keep, K_VIDEO) == (t.diorama ? 0 : 2));
-    CHECK(keptOf(&f, keep, K_DIORAMA) == t.diorama);
+    CHECK(keptOf(&f, keep, K_DIORAMA) == 2 * t.diorama);
     CHECK(keptOf(&f, keep, K_ROOM) == t.room);
     CHECK(keptOf(&f, keep, K_COG_PANEL) == 1);
     CHECK(keptOf(&f, keep, K_KB_PANEL) == 1);

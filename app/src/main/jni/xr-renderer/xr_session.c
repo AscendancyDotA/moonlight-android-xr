@@ -156,6 +156,11 @@ Java_com_limelight_binding_video_XrRenderer_nativeSetGpuPriority(JNIEnv* env, jc
                                                                  jint mode) {
     gpuPriorityPref = mode >= GPU_PRIORITY_OFF && mode <= GPU_PRIORITY_FRAME_FIRST
             ? mode : GPU_PRIORITY_DEFAULT;
+    // Round 15: the depth model's OpenCL context, which LiteRT makes itself,
+    // is asked for at low priority through cl-priority's library, which reads
+    // this as the context is made. It is the model's own GPU work that has to
+    // give way; the contexts of round 13 never carried any of it.
+    setenv("MOONLIGHT_CL_PRIORITY", gpuPriorityPref == GPU_PRIORITY_OFF ? "default" : "low", 1);
 }
 
 static int initEgl(XrCtx* ctx) {

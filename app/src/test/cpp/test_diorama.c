@@ -830,7 +830,99 @@ static void testDistance(void) {
     CHECK(tuneLiveNeeds(TUNE_POINTER_DIST, tune, 1) == TUNE_UI_PLACE);
 }
 
+// Round 15: the layer's frame, held. It looks from the eyes at the box, a
+// turn of the head is not in it at all, a small move of the eyes keeps the
+// orientation and the field of view, a larger one takes them anew.
+static XrVector3f qrot(XrQuaternionf q, XrVector3f v) {
+    XrVector3f u = { q.x, q.y, q.z };
+    XrVector3f c1 = { u.y * v.z - u.z * v.y, u.z * v.x - u.x * v.z, u.x * v.y - u.y * v.x };
+    XrVector3f c2 = { u.y * c1.z - u.z * c1.y, u.z * c1.x - u.x * c1.z, u.x * c1.y - u.y * c1.x };
+    return (XrVector3f){ v.x + 2.0f * (q.w * c1.x + c2.x), v.y + 2.0f * (q.w * c1.y + c2.y),
+                         v.z + 2.0f * (q.w * c1.z + c2.z) };
+}
+
+static void testHeldFrame(void) {
+    XrVector3f eye = { -0.03f, 1.4f, 0.0f };
+    XrVector3f centre = { 0.2f, 1.1f, -1.6f };
+    XrVector3f up = { 0.0f, 0.675f, 0.0f }, right = { 1.2f, 0.0f, 0.0f };
+    XrQuaternionf q = dioramaFacing(eye, centre, up, right);
+    CHECK_NEAR(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w, 1.0f, 1e-5);
+    // Ahead is the way to the box, the frame's right is level, its up is up
+    XrVector3f ahead = qrot(q, (XrVector3f){ 0.0f, 0.0f, -1.0f });
+    float dx = centre.x - eye.x, dy = centre.y - eye.y, dz = centre.z - eye.z;
+    float len = sqrtf(dx * dx + dy * dy + dz * dz);
+    CHECK_NEAR(ahead.x, dx / len, 1e-5);
+    CHECK_NEAR(ahead.y, dy / len, 1e-5);
+    CHECK_NEAR(ahead.z, dz / len, 1e-5);
+    CHECK_NEAR(qrot(q, (XrVector3f){ 1.0f, 0.0f, 0.0f }).y, 0.0f, 1e-5);
+    CHECK(qrot(q, (XrVector3f){ 0.0f, 1.0f, 0.0f }).y > 0.9f);
+    // Held for the same eyes and for a sway of a centimetre, not for a step
+    CHECK(dioramaFacingHolds(q, eye, centre, DIORAMA_FACE_SLACK));
+    CHECK(dioramaFacingHolds(q, (XrVector3f){ eye.x + 0.01f, eye.y, eye.z + 0.01f }, centre,
+                             DIORAMA_FACE_SLACK));
+    CHECK(!dioramaFacingHolds(q, (XrVector3f){ eye.x + 0.4f, eye.y, eye.z }, centre,
+                              DIORAMA_FACE_SLACK));
+    // Looking straight down the picture's up still gives a rotation
+    XrQuaternionf down = dioramaFacing((XrVector3f){ 0.2f, 3.0f, -1.6f }, centre, up, right);
+    CHECK_NEAR(down.x * down.x + down.y * down.y + down.z * down.z + down.w * down.w, 1.0f, 1e-5);
+    CHECK_NEAR(qrot(down, (XrVector3f){ 0.0f, 0.0f, -1.0f }).y, -1.0f, 1e-5);
+    CHECK_NEAR(qrot(down, (XrVector3f){ 1.0f, 0.0f, 0.0f }).x, 1.0f, 1e-5);
+
+    // The field of view in that frame: the fit holds between the least and
+    // the most margin, through a sway of two millimetres, and no longer once
+    // the eye has moved five centimetres
+    XrPosef pose = { { 0, 0, 0, 1 }, { centre.x, centre.y, centre.z } };
+    float m[16];
+    dioramaModelMatrix(pose, 1.2f, 0.675f, m);
+    const XrFovf wide = { -DIORAMA_FACE_HALF_FOV, DIORAMA_FACE_HALF_FOV, DIORAMA_FACE_HALF_FOV,
+                          -DIORAMA_FACE_HALF_FOV };
+    XrPosef at = { q, eye };
+    XrFovf fit, inner, outer;
+    CHECK(dioramaTightFov(m, at, wide, -0.15f, 0.15f, DIORAMA_FOV_MARGIN_FIT, &fit));
+    CHECK(dioramaTightFov(m, at, wide, -0.15f, 0.15f, DIORAMA_FOV_MARGIN_IN, &inner));
+    CHECK(dioramaTightFov(m, at, wide, -0.15f, 0.15f, DIORAMA_FOV_MARGIN_OUT, &outer));
+    CHECK(dioramaFovHolds(fit, inner, outer));
+    XrPosef sway = { q, { eye.x + 0.002f, eye.y - 0.002f, eye.z + 0.002f } };
+    CHECK(dioramaTightFov(m, sway, wide, -0.15f, 0.15f, DIORAMA_FOV_MARGIN_IN, &inner));
+    CHECK(dioramaTightFov(m, sway, wide, -0.15f, 0.15f, DIORAMA_FOV_MARGIN_OUT, &outer));
+    CHECK(dioramaFovHolds(fit, inner, outer));
+    XrPosef moved = { q, { eye.x + 0.05f, eye.y, eye.z } };
+    CHECK(dioramaTightFov(m, moved, wide, -0.15f, 0.15f, DIORAMA_FOV_MARGIN_IN, &inner));
+    CHECK(dioramaTightFov(m, moved, wide, -0.15f, 0.15f, DIORAMA_FOV_MARGIN_OUT, &outer));
+    CHECK(!dioramaFovHolds(fit, inner, outer));
+    // The quad for that picture: seen from the eye it fills exactly the
+    // field of view it was drawn with, at the plane's distance
+    float plane = dioramaBoxPlane(m, at, -0.15f, 0.15f);
+    CHECK(plane > 1.4f && plane < 1.9f);
+    XrPosef quadPose;
+    float quadW, quadH;
+    dioramaQuadFor(at, fit, plane, &quadPose, &quadW, &quadH);
+    for (int corner = 0; corner < 4; corner++) {
+        XrVector3f local = { (corner & 1) ? 0.5f * quadW : -0.5f * quadW,
+                             (corner & 2) ? 0.5f * quadH : -0.5f * quadH, 0.0f };
+        XrVector3f w = qrot(quadPose.orientation, local);
+        XrVector3f d = { w.x + quadPose.position.x - eye.x, w.y + quadPose.position.y - eye.y,
+                         w.z + quadPose.position.z - eye.z };
+        XrQuaternionf inv = { -q.x, -q.y, -q.z, q.w };
+        XrVector3f e = qrot(inv, d);
+        CHECK_NEAR(-e.z, plane, 1e-4);
+        CHECK_NEAR(e.x / -e.z, tanf((corner & 1) ? fit.angleRight : fit.angleLeft), 1e-4);
+        CHECK_NEAR(e.y / -e.z, tanf((corner & 2) ? fit.angleUp : fit.angleDown), 1e-4);
+    }
+    // The plane is between the nearest and the farthest corner, nearer the
+    // nearest, and there is none with a corner behind the eye
+    XrPosef inside = { q, { centre.x, centre.y, centre.z } };
+    CHECK(dioramaBoxPlane(m, inside, -0.15f, 0.15f) == 0.0f);
+    // A field of view too large for the box is let go as well
+    XrFovf loose = { fit.angleLeft - 0.2f, fit.angleRight + 0.2f, fit.angleUp + 0.2f,
+                     fit.angleDown - 0.2f };
+    CHECK(dioramaTightFov(m, at, wide, -0.15f, 0.15f, DIORAMA_FOV_MARGIN_IN, &inner));
+    CHECK(dioramaTightFov(m, at, wide, -0.15f, 0.15f, DIORAMA_FOV_MARGIN_OUT, &outer));
+    CHECK(!dioramaFovHolds(loose, inner, outer));
+}
+
 int main(void) {
+    testHeldFrame();
     testSampleCell();
     testDistance();
     testGridFollowsTheMap();

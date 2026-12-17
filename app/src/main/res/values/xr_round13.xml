@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Round 13: GPU priority of the picture against the depth model -->
 <resources>
-    <string name="title_vr_gpu_priority">GPU priority (diorama pulse)</string>
-    <string name="summary_vr_gpu_priority">How the picture and the depth model share the GPU. Frame first (default): the picture\'s frames go ahead of a model run and a new depth map is only taken once it is uploaded, so the diorama does not jump with every map. Model low: only the model steps back. Off: as round 12, for an A/B. Takes effect at the next session; the stats line Pacing shows missed refreshes and the priorities granted.</string>
+    <string name="title_vr_gpu_priority">GPU priority (frames or depth model first)</string>
+    <string name="summary_vr_gpu_priority">How the picture and the depth model share the GPU. Frame first (default): the depth model runs at low GPU priority (its OpenCL work gives way), so the headset\'s frames are not held up by a model run; the model takes the GPU time that is left, so with a busy GPU a map takes longer. Model low: the same without raising the picture\'s own priority. Off: both as equals as in round 12, quicker maps and missed frames with each one. Takes effect at the next session; the stats line Pacing shows missed refreshes and the priorities granted.</string>
     <string name="vr_gpu_priority_frame">Frame first</string>
     <string name="vr_gpu_priority_model">Model low</string>
     <string name="vr_gpu_priority_off">Off (round 12)</string>

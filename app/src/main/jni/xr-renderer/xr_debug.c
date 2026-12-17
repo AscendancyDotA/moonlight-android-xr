@@ -132,6 +132,21 @@ void pollCaptureRequest(XrCtx* ctx) {
     if (perf != ctx->perfLevel) {
         setPerfLevel(ctx, perf);
     }
+    propIntEvent(PROP_DIO_LAYER, &ctx->dioLayerKnob, 4, "diorama layer frame");
+    propIntEvent(PROP_DIO_THIN, &ctx->dioThinKnob, 2, "diorama burst frames drawn");
+    propIntEvent(PROP_UPSAMPLE_FREEZE, &ctx->upsampleFreezeKnob, 1, "upsample frozen");
+    propIntEvent(PROP_DIO_LOG, &ctx->dioLogKnob, 1, "diorama log");
+    propIntEvent(PROP_DIO_STALL, &ctx->dioStallKnob, 100, "diorama stall ms");
+    // Round 15: the pulse test, 0 for the panel's
+    int pulse = ctx->pulseTestKnob;
+    propInt(PROP_PULSE_TEST, &pulse, PULSE_TEST_HOLD_MAP + 1);
+    if (pulse != ctx->pulseTestKnob) {
+        ctx->pulseTestKnob = pulse;
+        if (pulse > 0) {
+            ctx->tune[TUNE_PULSE_TEST] = pulse - 1;
+            pulseTestSet(ctx);
+        }
+    }
 
     readFadeKnob(ctx);
     // Milliseconds, 0 for none. The stage thread reads them at its next map.
