@@ -1120,7 +1120,35 @@ static void testQuadGuards(void) {
     CHECK(!dioramaPlaneHolds(0.0f, 2.0f));
 }
 
+// Round 18: the flat screen that stands for the diorama
+static void testRealScreen(void) {
+    DioramaPersp p;
+    dioramaPerspNone(&p);
+    RealScreen r;
+    // No relief: the placed picture itself, no depth in it
+    CHECK(dioramaRealScreen(&p, 0.0f, 0.5f, 3.0f, 2.0f, 0.063f, &r));
+    CHECK(near(r.dist, 2.0f, 1e-4f) && near(r.width, 3.0f, 1e-4f) && near(r.sep, 0.0f, 1e-6f));
+    // A relief 0.6 m deep about a plane 2 m off: 1.7 to 2.3 m
+    CHECK(dioramaRealScreen(&p, 0.2f, 0.5f, 3.0f, 2.0f, 0.063f, &r));
+    CHECK(near(r.dist, 2.0f, 1e-3f) && near(r.width, 3.0f, 1e-3f));
+    // The warp's shift between the eyes on the screen, in metres, is the one
+    // of a point at that distance: ipd (dist / z - 1)
+    float shiftNear = 2.0f * r.sep * (1.0f - r.conv) * r.width;
+    float shiftFar = 2.0f * r.sep * (0.0f - r.conv) * r.width;
+    CHECK(near(shiftNear, 0.063f * (2.0f / 1.7f - 1.0f), 2e-4f));
+    CHECK(near(shiftFar, 0.063f * (2.0f / 2.3f - 1.0f), 2e-4f));
+    // Too close for a flat screen: moved out, the same angle and the same depth
+    RealScreen c;
+    CHECK(dioramaRealScreen(&p, 0.2f, 0.5f, 0.75f, 0.5f, 0.063f, &c));
+    CHECK(near(c.dist, REAL_SCREEN_MIN_M, 1e-4f) && near(c.width / c.dist, 1.5f, 1e-3f));
+    // Nearest at the eyes: a shift with an end; behind them: no screen
+    CHECK(dioramaRealScreen(&p, 1.2f, 0.5f, 3.0f, 1.0f, 0.063f, &c));
+    CHECK(c.sep <= REAL_SCREEN_SEP_MAX && c.conv >= 0.0f && c.conv <= 1.0f);
+    CHECK(!dioramaRealScreen(&p, 0.2f, 0.5f, 3.0f, -1.0f, 0.063f, &c));
+}
+
 int main(void) {
+    testRealScreen();
     testFrustumBox();
     testQuadGuards();
     testPictureRate();

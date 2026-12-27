@@ -53,7 +53,7 @@
     <string name="xr_help_reset_3d">Zurücksetzen\nSetzt die 3D-Werte auf Standard.</string>
     <string name="xr_help_reset_picture">Zurücksetzen\nBild wie gestreamt.</string>
     <string name="xr_help_reset_room">Raum zurücksetzen\nSetzt diesen Raum auf seinen Originalzustand.</string>
-    <string name="xr_help_tune_view">Ansicht\nBildschirm oder Diorama. Graut die Zeilen der anderen Ansicht aus.</string>
+    <string name="xr_help_tune_view">Ansicht\nBildschirm, Diorama oder echte Größe: der flache 3D-Bildschirm so groß und so weit weg wie die Szene des Dioramas, mit der Tiefe, die deine Augen dort sähen; Abstand, Echte Größe und Sichtfeld stellen ihn ein. Graut die Zeilen der anderen Ansicht aus.</string>
     <string name="xr_help_tune_grid">Gitter\nGitterpunkte quer. Üblich 192–384. Mehr = feinere Kanten, mehr GPU.</string>
     <string name="xr_help_tune_relief">Relief\nWie tief das Relief ist, % der Breite. Üblich 20–40. Größer zeigt Zittern stärker (Seite Ruhig).</string>
     <string name="xr_help_tune_plane">Ebene\nWelche Tiefe am Rahmen liegt. Üblich 50.</string>

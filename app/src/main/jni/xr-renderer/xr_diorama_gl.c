@@ -361,11 +361,11 @@ static int dioramaGrid(XrCtx* ctx, int mapW, int mapH) {
     return 1;
 }
 
-static int locateDioramaViews(XrCtx* ctx) {
+static int locateDioramaViews(XrCtx* ctx, XrSpace space) {
     XrViewLocateInfo locateInfo = { XR_TYPE_VIEW_LOCATE_INFO };
     locateInfo.viewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
     locateInfo.displayTime = ctx->predictedDisplayTime;
-    locateInfo.space = ctx->localSpace;
+    locateInfo.space = space;
     XrViewState state = { XR_TYPE_VIEW_STATE };
     XrView views[ROOM_EYES];
     for (int eye = 0; eye < ROOM_EYES; eye++) {
@@ -454,6 +454,171 @@ static uint64_t keyBytes(uint64_t key, const void* data, size_t size) {
     return key;
 }
 
+// Where the scene stands this frame and how wide: the placed picture moved so
+// the scene starts at its distance. scaled are the settings with the range
+// mode's share of the relief.
+static void placeScene(XrCtx* ctx, DioramaPersp* persp, XrSpace space, XrPosef* pose, float* width,
+                       float* height, DioramaSettings* scaled) {
+    // Round 11: Abstand and the true size. The width the hold has now sets
+    // the relief's share (as the placed width did), the targets follow
+    const DioramaSettings* set = &ctx->dio.set;
+    int placing = set->distance >= 0.0f;
+    float placedW = *width;
+    float aspectH = *width > 1e-6f ? *height / *width : 0.5625f;
+    float targetW = placing ? dioramaPlaceWidth(placedW, dioramaTrueWidth(persp, nearMetresNow(ctx)),
+                                                set->trueScale) : placedW;
+    float drawW = placing && ctx->dio.hold.valid ? dioramaHoldWidth(&ctx->dio.hold) : targetW;
+    // Round 8: the range mode's share of the relief, for a relief this deep
+    // in metres (relief is in widths of the object)
+    *scaled = ctx->dio.set;
+    scaled->relief *= depthReliefShare(ctx, ctx->dio.set.relief * drawW);
+    ctx->dio.reliefNow = scaled->relief;
+    Vec3 n = quatRotate(pose->orientation, (Vec3){ 0.0f, 0.0f, 1.0f });
+    XrVector3f v = ctx->viewer;
+    if (!ctx->viewerValid || space != ctx->localSpace) {
+        // Locked to the head, or nothing measured yet: the eyes now
+        XrVector3f a = ctx->dio.views[0].pose.position, b = ctx->dio.views[1].pose.position;
+        v = (XrVector3f){ 0.5f * (a.x + b.x), 0.5f * (a.y + b.y), 0.5f * (a.z + b.z) };
+    }
+    float along = (v.x - pose->position.x) * n.x + (v.y - pose->position.y) * n.y
+            + (v.z - pose->position.z) * n.z;
+    if (placing) {
+        float anchorZ = dioramaPerspAnchorZ(persp, scaled->relief, scaled->plane);
+        float targetOff = dioramaPlaceOffset(along, set->distance, anchorZ, targetW);
+        float dt = ctx->dio.holdTime != 0
+                ? (float)(ctx->predictedDisplayTime - ctx->dio.holdTime) / 1e9f : 0.0f;
+        ctx->dio.holdTime = ctx->predictedDisplayTime;
+        dioramaHoldStep(&ctx->dio.hold, targetOff, targetW, dt, set->follow, 0);
+        float off = ctx->dio.hold.off;
+        *width = dioramaHoldWidth(&ctx->dio.hold);
+        *height = *width * aspectH;
+        pose->position.x += n.x * off;
+        pose->position.y += n.y * off;
+        pose->position.z += n.z * off;
+        ctx->dio.placeOff = off;
+        ctx->dio.placeEyeM = along - off;
+        ctx->dio.placeW = *width;
+        // Where the start stands from the eyes this frame
+        ctx->dio.placeFrontM = along - off - anchorZ * *width;
+        if (!ctx->dio.placeLogged) {
+            ctx->dio.placeLogged = 1;
+            LOGEV("diorama distance: start held %.2f m from the eyes (now %.2f m), %.2f m wide "
+                  "(placed %.2f, true size %.0f%%), moved %.2f m along the picture's facing",
+                  set->distance, ctx->dio.placeFrontM, *width, placedW, set->trueScale * 100.0f, off);
+        }
+    }
+    else {
+        ctx->dio.hold.valid = 0;
+        ctx->dio.holdTime = 0;
+        ctx->dio.placeOff = 0.0f;
+        ctx->dio.placeEyeM = along;
+        ctx->dio.placeW = *width;
+    }
+}
+
+// Round 18: the flat screen as large and as far as the diorama's scene. Like a
+// room (applyRoomPlacement) it takes the placed screen's place while it is on
+// and gives it back after, so the pointer, the bar and the grab all have it.
+void applyRealScreen(XrCtx* ctx, XrSpace space, int roomOn, float aspect, int reseeded) {
+    XrPosef* at = &ctx->screenPose;
+    int on = ctx->realSize && !roomOn && ctx->stereoMode == DEPTH_MODE_MODEL && ctx->stereoLive;
+    if (!on) {
+        if (ctx->real.holding) {
+            ctx->real.holding = 0;
+            // (a room has put the real screen aside as the placement: it gets the placed one)
+            XrPosef* back = ctx->roomHoldingScreen ? &ctx->savedScreenPose : at;
+            *back = ctx->real.basePose;
+            *(ctx->roomHoldingScreen ? &ctx->savedScreenWidth : &ctx->screenWidth) =
+                    ctx->real.baseWidth;
+            *(ctx->roomHoldingScreen ? &ctx->savedScreenRadius : &ctx->screenRadius) =
+                    ctx->real.baseRadius;
+        }
+        ctx->real.valid = 0;
+        return;
+    }
+    if (!ctx->real.holding || reseeded) {
+        ctx->real.holding = 1;
+        ctx->real.basePose = *at;
+        ctx->real.baseWidth = ctx->screenWidth;
+        ctx->real.baseRadius = ctx->screenRadius;
+        ctx->real.hold.valid = 0;
+        ctx->real.scale = 0.0f;
+    }
+    else if (memcmp(at, &ctx->real.put, sizeof(*at)) != 0 || ctx->screenWidth != ctx->real.width) {
+        // Moved, turned or resized by a grab, a slider or a recentre since
+        // it was put here: the placed screen goes the same way
+        Vec3 n = quatRotate(at->orientation, (Vec3){ 0.0f, 0.0f, 1.0f });
+        ctx->real.basePose.orientation = at->orientation;
+        ctx->real.basePose.position.x = at->position.x - n.x * ctx->real.shift;
+        ctx->real.basePose.position.y = at->position.y - n.y * ctx->real.shift;
+        ctx->real.basePose.position.z = at->position.z - n.z * ctx->real.shift;
+        if (ctx->real.width > 0.01f) {
+            float grown = ctx->screenWidth / ctx->real.width;
+            ctx->real.baseWidth *= grown;
+            ctx->real.baseRadius *= grown;
+        }
+    }
+    if (ctx->grabMode != GRAB_NONE) {
+        // In the hand: it stays where the hand has it until it is let go
+        ctx->real.width = ctx->screenWidth;
+        ctx->real.put = *at;
+        return;
+    }
+    if (!locateDioramaViews(ctx, space)) {
+        return;
+    }
+    DioramaPersp persp;
+    dioramaPerspNow(ctx, &persp);
+    XrPosef pose = ctx->real.basePose;
+    float width = ctx->real.baseWidth;
+    float height = width * aspect;
+    DioramaSettings scaled;
+    placeScene(ctx, &persp, space, &pose, &width, &height, &scaled);
+    XrVector3f l = ctx->dio.views[0].pose.position, r = ctx->dio.views[1].pose.position;
+    float ipd = sqrtf((l.x - r.x) * (l.x - r.x) + (l.y - r.y) * (l.y - r.y)
+                      + (l.z - r.z) * (l.z - r.z));
+    RealScreen real;
+    if (!dioramaRealScreen(&persp, scaled.relief, scaled.plane, width, ctx->dio.placeEyeM, ipd,
+                           &real)) {
+        return;
+    }
+    // The range behind it breathes with the scene. A flat screen must not:
+    // a new size is only taken when it is clearly another one, and glided to
+    float scale = real.width / ctx->real.baseWidth;
+    if (!(ctx->real.scale > 0.0f) || fabsf(scale / ctx->real.scale - 1.0f) > REAL_SCREEN_SLACK
+            || fabsf(real.dist / ctx->real.dist - 1.0f) > REAL_SCREEN_SLACK) {
+        ctx->real.scale = scale;
+        ctx->real.dist = real.dist;
+        LOGEV("real size screen: %.2f m wide at %.2f m (placed %.2f m), separation %.4f, "
+              "convergence %.2f, eyes %.1f mm apart", real.width, real.dist, ctx->real.baseWidth,
+              real.sep, real.conv, ipd * 1000.0f);
+    }
+    float along = ctx->dio.placeEyeM + ctx->dio.placeOff;
+    float dt = ctx->real.time != 0
+            ? (float)(ctx->predictedDisplayTime - ctx->real.time) / 1e9f : 0.0f;
+    ctx->real.time = ctx->predictedDisplayTime;
+    dioramaHoldStep(&ctx->real.hold, along - ctx->real.dist,
+                    ctx->real.baseWidth * ctx->real.scale, dt, REAL_SCREEN_GLIDE_S, 0);
+    ctx->real.shift = ctx->real.hold.off;
+    ctx->real.width = dioramaHoldWidth(&ctx->real.hold);
+    Vec3 n = quatRotate(ctx->real.basePose.orientation, (Vec3){ 0.0f, 0.0f, 1.0f });
+    *at = ctx->real.basePose;
+    at->position.x += n.x * ctx->real.shift;
+    at->position.y += n.y * ctx->real.shift;
+    at->position.z += n.z * ctx->real.shift;
+    ctx->real.put = *at;
+    ctx->screenWidth = ctx->real.width;
+    ctx->screenRadius = ctx->real.baseRadius * ctx->real.width / ctx->real.baseWidth;
+    if (!ctx->real.valid || fabsf(real.sep - ctx->real.sep) > 0.0004f
+            || fabsf(real.conv - ctx->real.conv) > 0.01f) {
+        // A picture standing still is warped again for the new depth
+        ctx->real.sep = real.sep;
+        ctx->real.conv = real.conv;
+        ctx->real.valid = 1;
+        ctx->warpRedraw = 1;
+    }
+}
+
 void renderDiorama(XrCtx* ctx, const float* texMatrix, XrSpace space, XrPosef pose,
                    float width, float height) {
     if (ctx->dio.passReady && ctx->timerSupported) {
@@ -466,18 +631,17 @@ void renderDiorama(XrCtx* ctx, const float* texMatrix, XrSpace space, XrPosef po
         sayActive(ctx, 0);
         return;
     }
-    if (!locateDioramaViews(ctx)) {
+    if (!locateDioramaViews(ctx, space)) {
         return;
     }
-    // A screen locked to the head is placed on it: the relief goes where the
-    // head puts it this frame, in the room's space its layer is drawn in
-    if (space != ctx->localSpace) {
-        XrSpaceLocation loc = { XR_TYPE_SPACE_LOCATION };
-        if (XR_FAILED(xrLocateSpace(space, ctx->localSpace, ctx->predictedDisplayTime, &loc))
-                || !(loc.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT)) {
-            return;
-        }
-        pose = dioramaPoseIn(loc.pose, pose);
+    // Round 18: a screen locked to the head has its diorama in the head's own
+    // space, eyes, layer and all, so it stands as still before them as the
+    // screen does instead of following a frame behind
+    if (space != ctx->dio.space) {
+        ctx->dio.space = space;
+        ctx->dio.faceValid = 0;
+        ctx->dio.heldValid[0] = ctx->dio.heldValid[1] = 0;
+        ctx->dio.shown.valid = 0;
     }
     int read = ctx->depthReadIndex;
     int mapW = ctx->depthSlotW[read];
@@ -515,60 +679,9 @@ void renderDiorama(XrCtx* ctx, const float* texMatrix, XrSpace space, XrPosef po
     // Round 10: the perspective and anchor this frame
     DioramaPersp* persp = &ctx->dio.persp;
     dioramaPerspNow(ctx, persp);
-    // Round 11: Abstand and the true size. The width the hold has now sets
-    // the relief's share (as the placed width did), the targets follow
-    const DioramaSettings* set = &ctx->dio.set;
-    int placing = set->distance >= 0.0f;
-    float placedW = width;
-    float aspectH = width > 1e-6f ? height / width : 0.5625f;
-    float targetW = placing ? dioramaPlaceWidth(placedW, dioramaTrueWidth(persp, nearMetresNow(ctx)),
-                                                set->trueScale) : placedW;
-    float drawW = placing && ctx->dio.hold.valid ? dioramaHoldWidth(&ctx->dio.hold) : targetW;
-    // Round 8: the range mode's share of the relief, for a relief this deep
-    // in metres (relief is in widths of the object)
-    DioramaSettings scaled = ctx->dio.set;
-    scaled.relief *= depthReliefShare(ctx, ctx->dio.set.relief * drawW);
-    ctx->dio.reliefNow = scaled.relief;
+    DioramaSettings scaled;
+    placeScene(ctx, persp, space, &pose, &width, &height, &scaled);
     const DioramaSettings* s = &scaled;
-    if (placing) {
-        Vec3 n = quatRotate(pose.orientation, (Vec3){ 0.0f, 0.0f, 1.0f });
-        XrVector3f v = ctx->viewer;
-        if (!ctx->viewerValid || space != ctx->localSpace) {
-            // Locked to the head, or nothing measured yet: the eyes now
-            XrVector3f a = ctx->dio.views[0].pose.position, b = ctx->dio.views[1].pose.position;
-            v = (XrVector3f){ 0.5f * (a.x + b.x), 0.5f * (a.y + b.y), 0.5f * (a.z + b.z) };
-        }
-        float along = (v.x - pose.position.x) * n.x + (v.y - pose.position.y) * n.y
-                + (v.z - pose.position.z) * n.z;
-        float anchorZ = dioramaPerspAnchorZ(persp, s->relief, s->plane);
-        float targetOff = dioramaPlaceOffset(along, set->distance, anchorZ, targetW);
-        float dt = ctx->dio.holdTime != 0
-                ? (float)(ctx->predictedDisplayTime - ctx->dio.holdTime) / 1e9f : 0.0f;
-        ctx->dio.holdTime = ctx->predictedDisplayTime;
-        dioramaHoldStep(&ctx->dio.hold, targetOff, targetW, dt, set->follow, 0);
-        float off = ctx->dio.hold.off;
-        width = dioramaHoldWidth(&ctx->dio.hold);
-        height = width * aspectH;
-        pose.position.x += n.x * off;
-        pose.position.y += n.y * off;
-        pose.position.z += n.z * off;
-        ctx->dio.placeOff = off;
-        ctx->dio.placeW = width;
-        // Where the start stands from the eyes this frame
-        ctx->dio.placeFrontM = along - off - anchorZ * width;
-        if (!ctx->dio.placeLogged) {
-            ctx->dio.placeLogged = 1;
-            LOGEV("diorama distance: start held %.2f m from the eyes (now %.2f m), %.2f m wide "
-                  "(placed %.2f, true size %.0f%%), moved %.2f m along the picture's facing",
-                  set->distance, ctx->dio.placeFrontM, width, placedW, set->trueScale * 100.0f, off);
-        }
-    }
-    else {
-        ctx->dio.hold.valid = 0;
-        ctx->dio.holdTime = 0;
-        ctx->dio.placeOff = 0.0f;
-        ctx->dio.placeW = width;
-    }
     float backScale = dioramaPerspBackScale(persp);
     float frontScale = dioramaPerspFrontScale(persp);
     float model[16];

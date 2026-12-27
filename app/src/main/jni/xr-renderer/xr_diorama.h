@@ -366,6 +366,26 @@ void dioramaHoldStep(DioramaHold* h, float targetOff, float targetW, float dtSec
                      int reset);
 float dioramaHoldWidth(const DioramaHold* h);
 
+// Round 18: the diorama as a flat 3D screen. The one plane that stands for the
+// scene is its middle depth: as far and as wide as the diorama draws that
+// depth, so the picture takes the same part of the view. Closer than
+// REAL_SCREEN_MIN_M it is moved out along the eyes' own rays, which keeps the
+// angle. The warp's shift is linear in the map, and so is the shift between two
+// eyes in one over the distance: sep (a share of the width, each eye) and conv
+// (the map value on the screen) give the nearest and the farthest depth the
+// shift the diorama's own distances have for eyes ipd metres apart.
+#define REAL_SCREEN_MIN_M 1.0f
+#define REAL_SCREEN_SEP_MAX 0.08f
+typedef struct {
+    // Metres from the eyes, and wide
+    float dist, width;
+    float sep, conv;
+} RealScreen;
+// eyeDist: from the eyes to the placed plane the scene is drawn about, width
+// the object's. 0 when there is no such screen.
+int dioramaRealScreen(const DioramaPersp* p, float relief, float plane, float width,
+                      float eyeDist, float ipd, RealScreen* out);
+
 // The box as a frustum: its back ±backScale/2 at zBack, its front
 // ±frontScale/2 at zFront, 24 points of three floats
 void dioramaFrustumLines(float zBack, float backScale, float zFront, float frontScale,

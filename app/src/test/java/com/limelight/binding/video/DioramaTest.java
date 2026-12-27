@@ -37,9 +37,13 @@ public class DioramaTest {
         }
         // Round 7: the backdrop starts blurred, not as a sharp dark copy
         assertEquals(XrShared.DIORAMA_BACK_BLUR, Diorama.parseBack(null));
-        assertTrue(Diorama.parseMode(Diorama.modeValue(true)));
-        assertFalse(Diorama.parseMode(Diorama.modeValue(false)));
-        assertFalse(Diorama.parseMode(null));
+        Diorama.Settings s = new Diorama.Settings();
+        for (int v = XrShared.TUNE_VIEW_MIN; v <= XrShared.TUNE_VIEW_MAX; v++) {
+            assertEquals(v, Diorama.parseMode(Diorama.modeValue(v)));
+            s.setView(v);
+            assertEquals(v, s.view());
+        }
+        assertEquals(XrShared.VIEW_SCREEN, Diorama.parseMode(null));
     }
 
     @Test
@@ -96,10 +100,12 @@ public class DioramaTest {
 
     @Test
     public void theRowHasACellForEach() {
-        String[] w = Diorama.cellWords("Screen", "Diorama", "Grid", "Relief", "Cut", "Curve");
+        String[] w = Diorama.cellWords("Screen", "Diorama", "Grid", "Relief", "Cut", "Curve",
+                "Real size");
         assertEquals(XrShared.DIORAMA_CELLS, w.length);
         assertArrayEquals(new String[] { "Screen", "Diorama" },
                 new String[] { w[XrShared.DIORAMA_CELL_SCREEN], w[XrShared.DIORAMA_CELL_DIORAMA] });
         assertEquals("Curve", w[XrShared.DIORAMA_CELL_CURVE]);
+        assertEquals("Real size", w[XrShared.DIORAMA_CELL_REAL]);
     }
 }

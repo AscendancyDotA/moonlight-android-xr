@@ -978,6 +978,8 @@ typedef struct {
     int depthCubic;
     int seamInset;
     float convergence;
+    // The one the warp draws with: the setting, or the real size screen's own
+    float convergenceNow;
     float separationOverride;
     float distanceOverride;
     float screenOverride;
@@ -1687,6 +1689,10 @@ typedef struct {
         float placeOff;
         float placeW;
         float placeFrontM;
+        // Round 18: from the eyes to the plane the scene is drawn about, and
+        // the space it stands in (the head's own while locked to it)
+        float placeEyeM;
+        XrSpace space;
         int placeLogged;
         int passReady;
         int passFailed;
@@ -2048,6 +2054,30 @@ typedef struct {
     // The head lock preference as the last frame handed it down, for the
     // display tab's marks
     int headLockedPref;
+    // Round 18: where the screen stood in the room before it was locked to the
+    // head, for when it is let go of again
+    int headLockSeen;
+    int roomPoseValid;
+    XrPosef roomPose;
+    // The third view (VIEW_REAL): the flat screen where the diorama puts its
+    // scene and as large. The placed screen is kept aside (base), shift and
+    // width are what is on show, sep and conv the warp's (RealScreen)
+    int realSize;
+    // A frame latched while nothing could be drawn (from upstream 0.5): the
+    // decoder sends no second one while the picture stands still
+    int videoFramePending;
+    struct {
+        int holding;
+        int valid;
+        XrPosef basePose;
+        float baseWidth, baseRadius;
+        XrPosef put;
+        float shift, width;
+        float scale, dist;
+        float sep, conv;
+        DioramaHold hold;
+        XrTime time;
+    } real;
     // The row under the ray, and on the display tab the cell within it, and
     // on a track which step button, -1 or 1, or 0 for the run or none
     int cogHoverSlider;
@@ -2400,12 +2430,16 @@ void renderControllerModels(XrCtx* ctx);
 // The diorama (xr_diorama_gl.c): whether it shows in place of the screen this
 // frame, its pass for the frame, and its share of the teardown
 int dioramaWanted(XrCtx* ctx);
+// A clearly different size or distance, and how long the glide to it takes
+#define REAL_SCREEN_SLACK 0.08f
+#define REAL_SCREEN_GLIDE_S 0.8f
+void applyRealScreen(XrCtx* ctx, XrSpace space, int roomOn, float aspect, int reseeded);
 void renderDiorama(XrCtx* ctx, const float* texMatrix, XrSpace space, XrPosef pose,
                    float width, float height);
 void releaseDiorama(XrCtx* ctx);
 // The Diorama tab's values (xr_ui.c): the view kept in step with its value,
 // a value as in force, one put in force, all of them, and the A/B button
-void setDioramaOn(XrCtx* ctx, int on);
+void setView(XrCtx* ctx, int view);
 int tuneGet(XrCtx* ctx, int id);
 void tuneSet(XrCtx* ctx, int id, int units);
 void tuneSetAll(XrCtx* ctx, const int* units);

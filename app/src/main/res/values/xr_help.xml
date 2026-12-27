@@ -53,7 +53,7 @@
     <string name="xr_help_reset_3d">Reset\nPuts the 3D values back to their defaults.</string>
     <string name="xr_help_reset_picture">Reset\nPuts the picture as streamed.</string>
     <string name="xr_help_reset_room">Reset room\nPuts this room back to how it was baked.</string>
-    <string name="xr_help_tune_view">View\nScreen or Diorama. Greys the other view\'s rows.</string>
+    <string name="xr_help_tune_view">View\nScreen, Diorama, or Real size: the flat 3D screen as large and as far as the diorama\'s scene, with the depth your eyes would see there; Distance, True size and Field of view set it. Greys the other view\'s rows.</string>
     <string name="xr_help_tune_grid">Grid\nMesh vertices across. Typical 192–384. More = finer edges, more GPU.</string>
     <string name="xr_help_tune_relief">Relief\nHow deep the relief is, % of its width. Typical 20–40. Larger shows tremble more (Steady page).</string>
     <string name="xr_help_tune_plane">Plane\nWhich depth sits at the frame. Typical 50.</string>

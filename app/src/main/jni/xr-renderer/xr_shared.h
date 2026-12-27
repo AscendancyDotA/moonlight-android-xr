@@ -288,9 +288,14 @@
 // The lanes, in whole units: min, max, default, and the units one step of
 // the track's buttons moves. The view: 0 screen, 1 diorama.
 #define TUNE_VIEW_MIN 0
-#define TUNE_VIEW_MAX 1
+#define TUNE_VIEW_MAX 2
 #define TUNE_VIEW_DEF 0
 #define TUNE_VIEW_STEP 1
+// Round 18: the third is the flat 3D screen where the diorama puts its scene and
+// as large, with the depth its eyes would see (dioramaRealScreen)
+#define VIEW_SCREEN 0
+#define VIEW_DIORAMA 1
+#define VIEW_REAL 2
 // Vertices along the long side
 #define TUNE_GRID_MIN 16
 #define TUNE_GRID_MAX 1024
@@ -656,6 +661,7 @@
 #define STEREO_BUTTON_OFF 0
 #define STEREO_BUTTON_3D 1
 #define STEREO_BUTTON_DIO 2
+#define STEREO_BUTTON_REAL 3
 
 // Round 9's help sheet beside the settings panel: drawn in Java for the row
 // under the ray once it has stayed there HELP_DWELL_NS, a quad of its own
@@ -1237,7 +1243,8 @@
 #define DIORAMA_CELL_RELIEF 3
 #define DIORAMA_CELL_CUT 4
 #define DIORAMA_CELL_CURVE 5
-#define DIORAMA_CELLS 6
+#define DIORAMA_CELL_REAL 6
+#define DIORAMA_CELLS 7
 // The inpaint network row's cells: its short side down and up a step, its
 // rate back to one pair with every depth map, and its rate down and up
 #define NET_CELL_SIDE_DOWN 0

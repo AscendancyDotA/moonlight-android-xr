@@ -2838,7 +2838,8 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
             // Off, 3D or Dio from the bar: the view is stored, the switch
             // stays this session's
             if (value != STEREO_BUTTON_OFF && prefConfig != null) {
-                setTuneValue(TUNE_VIEW * TUNE_PACK + (value == STEREO_BUTTON_DIO ? 1 : 0)
+                setTuneValue(TUNE_VIEW * TUNE_PACK + (value == STEREO_BUTTON_DIO ? VIEW_DIORAMA
+                        : value == STEREO_BUTTON_REAL ? VIEW_REAL : VIEW_SCREEN)
                         + TUNE_PACK / 2, false);
             }
         }
@@ -3260,7 +3261,7 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
         storeTune(id, units);
         Diorama.Settings d = prefConfig.vrDiorama;
         switch (id) {
-            case TUNE_VIEW: d.on = units != 0; break;
+            case TUNE_VIEW: d.setView(units); break;
             case TUNE_GRID: d.grid = units; break;
             case TUNE_RELIEF: d.relief = units / 100.0f; break;
             case TUNE_CUT: d.cut = units / 1000.0f; break;
@@ -3324,18 +3325,18 @@ public class XrRenderer implements SurfaceTexture.OnFrameAvailableListener {
             return;
         }
         // A step of a value shows it, so it brings the diorama up too
-        if (cell != DIORAMA_CELL_SCREEN) {
-            d.on = true;
+        if (cell != DIORAMA_CELL_SCREEN && cell != DIORAMA_CELL_REAL) {
+            d.setView(VIEW_DIORAMA);
         }
         int[] t = prefConfig.vrTune;
-        t[TUNE_VIEW] = d.on ? 1 : 0;
+        t[TUNE_VIEW] = d.view();
         t[TUNE_GRID] = Tune.clamp(TUNE_GRID, d.grid);
         t[TUNE_RELIEF] = Tune.clamp(TUNE_RELIEF, Math.round(d.relief * 100.0f));
         t[TUNE_CUT] = Tune.clamp(TUNE_CUT, Math.round(d.cut * 1000.0f));
         t[TUNE_CURVE] = Tune.clamp(TUNE_CURVE, Math.round(d.curve * 100.0f));
         applyDiorama();
         PreferenceManager.getDefaultSharedPreferences(prefsContext).edit()
-                .putString(PreferenceConfiguration.VR_VIEW_MODE_PREF_STRING, Diorama.modeValue(d.on))
+                .putString(PreferenceConfiguration.VR_VIEW_MODE_PREF_STRING, Diorama.modeValue(d.view()))
                 .putString(PreferenceConfiguration.VR_DIORAMA_GRID_PREF_STRING,
                         Integer.toString(d.grid))
                 .putString(PreferenceConfiguration.VR_DIORAMA_RELIEF_PREF_STRING,

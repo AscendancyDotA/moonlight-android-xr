@@ -224,6 +224,15 @@ int tuneLiveNeeds(int id, const int* tune, int dioramaOn) {
     int learned = tune[TUNE_RANGE_MODE] == RANGE_MODE_LEARNED
             || tune[TUNE_RANGE_MODE] == RANGE_MODE_LEARNED_R11;
     int persp = tune[TUNE_PROJECTION] == DIORAMA_PROJ_PERSPECTIVE && tune[TUNE_PERSP] > 0;
+    // Round 18: the real size screen stands where these put the diorama's
+    // scene, so they are live with it as well
+    if (tune[TUNE_VIEW] == VIEW_REAL
+            && (id == TUNE_RELIEF || id == TUNE_PLANE || id == TUNE_PROJECTION || id == TUNE_PERSP
+                || id == TUNE_FOV || id == TUNE_PERSP_SIZE || id == TUNE_ANCHOR
+                || id == TUNE_DEPTH_RATIO || id == TUNE_DISTANCE || id == TUNE_TRUE_SCALE
+                || id == TUNE_DIST_FOLLOW)) {
+        dioramaOn = 1;
+    }
     switch (id) {
         // Round 10: the relief's depth has no say in a full perspective,
         // whose depth is the camera's (Field of view sets it)

@@ -1228,7 +1228,8 @@ int cogCellInForce(XrCtx* ctx, int face, int row) {
         return atomic_load_explicit(&ctx->net.cell, memory_order_relaxed);
     }
     if (face == COG_TAB_3D && row == COG_ROW3D_VIEW) {
-        return ctx->dio.set.on ? DIORAMA_CELL_DIORAMA : DIORAMA_CELL_SCREEN;
+        return ctx->dio.set.on ? DIORAMA_CELL_DIORAMA
+                : ctx->realSize ? DIORAMA_CELL_REAL : DIORAMA_CELL_SCREEN;
     }
     return -1;
 }
@@ -1285,8 +1286,10 @@ static void cogApply3dCell(XrCtx* ctx, int row, int cell, float* out) {
     // The mode is in force here at once and Java stores it; the steps of the
     // grid, relief, cut and curve are Java's, which hands the values back
     if (row == COG_ROW3D_VIEW && cell >= 0 && cell < DIORAMA_CELLS) {
-        if (cell == DIORAMA_CELL_SCREEN || cell == DIORAMA_CELL_DIORAMA) {
-            setDioramaOn(ctx, cell == DIORAMA_CELL_DIORAMA);
+        if (cell == DIORAMA_CELL_SCREEN || cell == DIORAMA_CELL_DIORAMA
+                || cell == DIORAMA_CELL_REAL) {
+            setView(ctx, cell == DIORAMA_CELL_DIORAMA ? VIEW_DIORAMA
+                    : cell == DIORAMA_CELL_REAL ? VIEW_REAL : VIEW_SCREEN);
         }
         out[IN_SETTING] = (float)SETTING_DIORAMA;
         out[IN_SETTING_VALUE] = (float)cell;
@@ -1696,11 +1699,13 @@ Java_com_limelight_binding_video_XrRenderer_nativeSetPicture(JNIEnv* env, jobjec
 
 // The view, kept in step with the tab's first value, and the screen's warp
 // drawn again at once so a still picture shows the switch
-void setDioramaOn(XrCtx* ctx, int on) {
-    on = on ? 1 : 0;
-    ctx->tune[TUNE_VIEW] = on;
-    if (on != ctx->dio.set.on) {
+void setView(XrCtx* ctx, int view) {
+    int on = view == VIEW_DIORAMA;
+    int real = view == VIEW_REAL;
+    ctx->tune[TUNE_VIEW] = view;
+    if (on != ctx->dio.set.on || real != ctx->realSize) {
         ctx->dio.set.on = on;
+        ctx->realSize = real;
         ctx->warpRedraw = 1;
     }
 }
@@ -1709,7 +1714,7 @@ void setDioramaOn(XrCtx* ctx, int on) {
 // as well are read where they live
 int tuneGet(XrCtx* ctx, int id) {
     switch (id) {
-        case TUNE_VIEW: return ctx->dio.set.on;
+        case TUNE_VIEW: return ctx->tune[TUNE_VIEW];
         case TUNE_HOLES: return ctx->holeFill;
         case TUNE_MERGE: return ctx->holeMerge;
         case TUNE_DILATION: return ctx->edgeDilation;
@@ -1758,7 +1763,7 @@ void tuneSet(XrCtx* ctx, int id, int units) {
     }
     switch (id) {
         case TUNE_VIEW:
-            setDioramaOn(ctx, units);
+            setView(ctx, units);
             return;
         case TUNE_HOLES:
             ctx->holeFill = units;
@@ -1795,7 +1800,7 @@ void tuneSetAll(XrCtx* ctx, const int* units) {
     int on = ctx->tune[TUNE_VIEW];
     dioramaSettingsFromTune(ctx->tune, &ctx->dio.set);
     ctx->dio.set.on = 0;
-    setDioramaOn(ctx, on);
+    setView(ctx, on);
     ctx->holeFill = ctx->tune[TUNE_HOLES];
     ctx->holeMerge = ctx->tune[TUNE_MERGE];
     ctx->edgeDilation = ctx->tune[TUNE_DILATION];

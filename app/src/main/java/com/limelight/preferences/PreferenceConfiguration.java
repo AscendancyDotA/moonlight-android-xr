@@ -1588,7 +1588,7 @@ public class PreferenceConfiguration {
                 prefs.getBoolean(VR_DIORAMA_EVERY_REFRESH_PREF_STRING, false);
         config.vrInpaintNetRate = InpaintNet.parseRate(
                 prefs.getString(VR_INPAINT_NET_RATE_PREF_STRING, null), InpaintNet.RATE_DEPTH);
-        config.vrDiorama.on = Diorama.parseMode(prefs.getString(VR_VIEW_MODE_PREF_STRING, null));
+        config.vrDiorama.setView(Diorama.parseMode(prefs.getString(VR_VIEW_MODE_PREF_STRING, null)));
         config.vrDiorama.grid = Diorama.parseGrid(prefs.getString(VR_DIORAMA_GRID_PREF_STRING, null));
         config.vrDiorama.relief = Diorama.parseRelief(
                 prefs.getString(VR_DIORAMA_RELIEF_PREF_STRING, null));

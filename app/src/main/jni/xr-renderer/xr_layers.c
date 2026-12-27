@@ -492,7 +492,7 @@ static void addDioramaLayer(XrCtx* ctx, FrameLayers* layers) {
             XrCompositionLayerQuad* quad = &layers->dioramaQuad[eye];
             quadLayerRect(quad, NULL, XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT,
                           ctx->dio.swapchain, eye * ctx->dio.eyeW, 0, ctx->dio.rectW[eye],
-                          ctx->dio.rectH[eye], ctx->localSpace, ctx->dio.quadPose[eye],
+                          ctx->dio.rectH[eye], ctx->dio.space, ctx->dio.quadPose[eye],
                           ctx->dio.quadW[eye], ctx->dio.quadH[eye]);
             quad->eyeVisibility = eye == 0 ? XR_EYE_VISIBILITY_LEFT : XR_EYE_VISIBILITY_RIGHT;
             pushLayer(ctx, layers, quad);
@@ -504,7 +504,7 @@ static void addDioramaLayer(XrCtx* ctx, FrameLayers* layers) {
     memset(layers->dioramaViews, 0, sizeof(layers->dioramaViews));
     dio->type = XR_TYPE_COMPOSITION_LAYER_PROJECTION;
     dio->layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
-    dio->space = ctx->localSpace;
+    dio->space = ctx->dio.space;
     dio->viewCount = ROOM_EYES;
     dio->views = layers->dioramaViews;
     for (int eye = 0; eye < ROOM_EYES; eye++) {
@@ -1748,7 +1748,10 @@ Java_com_limelight_binding_video_XrRenderer_nativeEndFrame(JNIEnv* env, jobject 
     // A switch of the 3D redraws the frame already latched, since the decoder
     // sends nothing while the picture stands still
     int redraw = ctx->warpRedraw && ctx->everRendered;
-    if ((newFrame || redraw) && ctx->shouldRender) {
+    if (newFrame) {
+        ctx->videoFramePending = 1;
+    }
+    if ((ctx->videoFramePending || redraw) && ctx->shouldRender) {
         int64_t startNs = nowNs();
 
         float rawMatrix[16], texMatrix[16];
@@ -1758,7 +1761,10 @@ Java_com_limelight_binding_video_XrRenderer_nativeEndFrame(JNIEnv* env, jobject 
         // as the diorama's would be on a screen this wide
         ctx->rangeScreenWidth = quadWidth;
         float share = depthReliefShare(ctx, ctx->dio.set.relief * quadWidth);
-        renderVideoFrame(ctx, texMatrix, separation * share);
+        // Round 18: at the diorama's size the depth is the one its eyes see
+        int real = ctx->real.valid && ctx->stereoMode == DEPTH_MODE_MODEL;
+        ctx->convergenceNow = real ? ctx->real.conv : ctx->convergence;
+        renderVideoFrame(ctx, texMatrix, real ? ctx->real.sep : separation * share);
         // Round 16: what the diorama samples has changed
         ctx->videoDraws++;
 
@@ -1805,6 +1811,7 @@ Java_com_limelight_binding_video_XrRenderer_nativeEndFrame(JNIEnv* env, jobject 
     // Then the wall has the last word on where the picture is, and a picture
     // flat on a wall is flat
     applyRoomPlacement(ctx, roomStyle, view.aspect, reseeded);
+    applyRealScreen(ctx, view.space, view.roomOn, view.aspect, reseeded);
     if (view.roomOn) {
         view.curve = 0.0f;
     }

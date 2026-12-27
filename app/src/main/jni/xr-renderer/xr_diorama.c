@@ -339,6 +339,37 @@ void dioramaPerspPoint(const DioramaPersp* p, float u, float v, float curved, fl
     out[2] += s * ((perspPlaneR(p, plane) - zr) * perspK(p) - out[2]);
 }
 
+int dioramaRealScreen(const DioramaPersp* p, float relief, float plane, float width,
+                      float eyeDist, float ipd, RealScreen* out) {
+    float mid[3], near[3], far[3];
+    dioramaPerspPoint(p, 1.0f, 0.5f, 0.5f, relief, plane, mid);
+    dioramaPerspPoint(p, 1.0f, 0.5f, 1.0f, relief, plane, near);
+    dioramaPerspPoint(p, 1.0f, 0.5f, 0.0f, relief, plane, far);
+    float dist = eyeDist - mid[2] * width;
+    float wide = 2.0f * mid[0] * width;
+    if (!(dist > 0.05f) || !(wide > 0.01f)) {
+        return 0;
+    }
+    if (dist < REAL_SCREEN_MIN_M) {
+        wide *= REAL_SCREEN_MIN_M / dist;
+        dist = REAL_SCREEN_MIN_M;
+    }
+    // A depth at the eyes would ask for an endless shift
+    float zn = eyeDist - near[2] * width;
+    zn = zn > 0.1f ? zn : 0.1f;
+    float zf = eyeDist - far[2] * width;
+    zf = zf > zn ? zf : zn;
+    float atNear = dist / zn;
+    float atFar = dist / zf;
+    float sep = 0.5f * ipd * (atNear - atFar) / wide;
+    out->dist = dist;
+    out->width = wide;
+    out->sep = sep > REAL_SCREEN_SEP_MAX ? REAL_SCREEN_SEP_MAX : sep;
+    out->conv = atNear - atFar > 1e-4f ? (1.0f - atFar) / (atNear - atFar) : 0.5f;
+    out->conv = out->conv < 0.0f ? 0.0f : out->conv > 1.0f ? 1.0f : out->conv;
+    return 1;
+}
+
 float dioramaPerspBackZ(const DioramaPersp* p, float relief, float plane) {
     float r = -plane * (1.0f + p->gap) * relief;
     float q = (perspPlaneR(p, plane) - p->farR) * perspK(p);
@@ -552,7 +583,7 @@ void dioramaSettingsClamp(DioramaSettings* s) {
 }
 
 void dioramaSettingsFromTune(const int tune[TUNE_COUNT], DioramaSettings* s) {
-    s->on = tune[TUNE_VIEW] != 0;
+    s->on = tune[TUNE_VIEW] == VIEW_DIORAMA;
     s->gridLong = tune[TUNE_GRID];
     s->relief = (float)tune[TUNE_RELIEF] / 100.0f;
     s->plane = (float)tune[TUNE_PLANE] / 100.0f;

@@ -970,6 +970,13 @@ static void destroyCtx(JNIEnv* env, XrCtx* ctx) {
         eglMakeCurrent(ctx->eglDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
         // The stage thread destroys its own context as it ends, so these are
         // only left when the model never loaded and it never started
+        // (the depth thread's likewise when its setup failed half way)
+        if (ctx->depthPbuffer != EGL_NO_SURFACE) {
+            eglDestroySurface(ctx->eglDisplay, ctx->depthPbuffer);
+        }
+        if (ctx->depthContext != EGL_NO_CONTEXT) {
+            eglDestroyContext(ctx->eglDisplay, ctx->depthContext);
+        }
         if (ctx->depthStagePbuffer != EGL_NO_SURFACE) {
             eglDestroySurface(ctx->eglDisplay, ctx->depthStagePbuffer);
         }

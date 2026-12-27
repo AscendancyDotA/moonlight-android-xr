@@ -27,6 +27,19 @@ public final class Diorama {
     /** The values one session runs with. */
     public static final class Settings {
         public boolean on;
+        /** The flat 3D screen at the size and place of the diorama's scene. */
+        public boolean real;
+
+        /** VIEW_, as TUNE_VIEW has it. */
+        public int view() {
+            return on ? XrShared.VIEW_DIORAMA : real ? XrShared.VIEW_REAL : XrShared.VIEW_SCREEN;
+        }
+
+        public void setView(int view) {
+            on = view == XrShared.VIEW_DIORAMA;
+            real = view == XrShared.VIEW_REAL;
+        }
+
         public int grid = XrShared.DIORAMA_GRID_DEFAULT;
         public float relief = XrShared.DIORAMA_RELIEF_DEFAULT;
         public float cut = XrShared.DIORAMA_CUT_DEFAULT;
@@ -114,12 +127,14 @@ public final class Diorama {
     }
 
     /** The view mode as stored. */
-    public static boolean parseMode(String value) {
-        return "diorama".equals(value);
+    public static int parseMode(String value) {
+        return "diorama".equals(value) ? XrShared.VIEW_DIORAMA
+                : "real".equals(value) ? XrShared.VIEW_REAL : XrShared.VIEW_SCREEN;
     }
 
-    public static String modeValue(boolean diorama) {
-        return diorama ? "diorama" : "screen";
+    public static String modeValue(int view) {
+        return view == XrShared.VIEW_DIORAMA ? "diorama"
+                : view == XrShared.VIEW_REAL ? "real" : "screen";
     }
 
     /** The next step above a value, round to the first past the last. */
@@ -149,10 +164,13 @@ public final class Diorama {
     public static boolean applyCell(Settings s, int cell) {
         switch (cell) {
             case XrShared.DIORAMA_CELL_SCREEN:
-                s.on = false;
+                s.setView(XrShared.VIEW_SCREEN);
+                return true;
+            case XrShared.DIORAMA_CELL_REAL:
+                s.setView(XrShared.VIEW_REAL);
                 return true;
             case XrShared.DIORAMA_CELL_DIORAMA:
-                s.on = true;
+                s.setView(XrShared.VIEW_DIORAMA);
                 return true;
             case XrShared.DIORAMA_CELL_GRID:
                 s.grid = nextGrid(s.grid);
@@ -188,6 +206,8 @@ public final class Diorama {
         switch (cell) {
             case XrShared.DIORAMA_CELL_SCREEN:
                 return "3D on the screen";
+            case XrShared.DIORAMA_CELL_REAL:
+                return "3D on the screen, size and depth of the diorama";
             case XrShared.DIORAMA_CELL_DIORAMA:
                 return String.format(Locale.US, "Diorama: grid %d, relief %s%%, cut %s",
                         s.grid, percent(s.relief), cutName(s.cut));
@@ -210,7 +230,7 @@ public final class Diorama {
 
     /** The view row's words, DIORAMA_CELL_ order. */
     public static String[] cellWords(String screen, String diorama, String grid, String relief,
-                                     String cut, String curve) {
-        return new String[] { screen, diorama, grid, relief, cut, curve };
+                                     String cut, String curve, String real) {
+        return new String[] { screen, diorama, grid, relief, cut, curve, real };
     }
 }

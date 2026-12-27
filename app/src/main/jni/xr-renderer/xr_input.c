@@ -796,6 +796,40 @@ void recentreScreen(XrCtx* ctx) {
           ctx->headLockedPref);
 }
 
+// Round 18: locked to the head the screen stands straight ahead, as far and as
+// large as it was; where it hung in the room means nothing there and could be
+// out of sight. Let go of, it goes back to its place in the room.
+static void headLockTurned(XrCtx* ctx, int on) {
+    if (!ctx->placementValid) {
+        return;
+    }
+    ctx->grabMode = GRAB_NONE;
+    ctx->viewerValid = 0;
+    // The placed screen, not what the room or the real size makes of it
+    XrPosef* pose = ctx->real.holding ? &ctx->real.basePose
+            : ctx->roomHoldingScreen ? &ctx->savedScreenPose : &ctx->screenPose;
+    if (on) {
+        XrVector3f p = pose->position;
+        float dx = p.x - ctx->headPos.x, dy = p.y - ctx->headPos.y, dz = p.z - ctx->headPos.z;
+        float dist = sqrtf(dx * dx + dy * dy + dz * dz);
+        ctx->roomPose = *pose;
+        ctx->roomPoseValid = 1;
+        memset(pose, 0, sizeof(*pose));
+        pose->orientation.w = 1.0f;
+        pose->position.z = -(dist > 0.3f ? dist : 2.0f);
+    }
+    else if (ctx->roomPoseValid) {
+        *pose = ctx->roomPose;
+        ctx->roomPoseValid = 0;
+    }
+    if (pose == &ctx->real.basePose) {
+        ctx->screenPose = *pose;
+        ctx->screenWidth = ctx->real.baseWidth;
+        ctx->screenRadius = ctx->real.baseRadius;
+        ctx->real.holding = 0;
+    }
+}
+
 // Handed back only when a grab ends, so preferences are written once per move
 // rather than every frame of it
 static void writeInputPose(XrCtx* ctx, float* out) {
@@ -803,16 +837,19 @@ static void writeInputPose(XrCtx* ctx, float* out) {
         return;
     }
     ctx->poseDirty = 0;
+    // The real size screen is worked out anew, what is kept is the placed one
+    int real = ctx->real.holding;
+    const XrPosef* at = real ? &ctx->real.basePose : &ctx->screenPose;
     out[IN_POSE_DIRTY] = 1.0f;
-    out[IN_POSE + 0] = ctx->screenPose.position.x;
-    out[IN_POSE + 1] = ctx->screenPose.position.y;
-    out[IN_POSE + 2] = ctx->screenPose.position.z;
-    out[IN_POSE + 3] = ctx->screenPose.orientation.x;
-    out[IN_POSE + 4] = ctx->screenPose.orientation.y;
-    out[IN_POSE + 5] = ctx->screenPose.orientation.z;
-    out[IN_POSE + 6] = ctx->screenPose.orientation.w;
-    out[IN_POSE + 7] = ctx->screenWidth;
-    out[IN_POSE + 8] = ctx->screenRadius;
+    out[IN_POSE + 0] = at->position.x;
+    out[IN_POSE + 1] = at->position.y;
+    out[IN_POSE + 2] = at->position.z;
+    out[IN_POSE + 3] = at->orientation.x;
+    out[IN_POSE + 4] = at->orientation.y;
+    out[IN_POSE + 5] = at->orientation.z;
+    out[IN_POSE + 6] = at->orientation.w;
+    out[IN_POSE + 7] = (real ? ctx->real.baseWidth : ctx->screenWidth);
+    out[IN_POSE + 8] = (real ? ctx->real.baseRadius : ctx->screenRadius);
     out[IN_POSE + 9] = ctx->panelCurve;
 }
 
@@ -3297,27 +3334,31 @@ static void updateKofiSheet(XrCtx* ctx, InputFrame* f) {
 
 // Lights whichever piece of furniture the ray is on, and acts on a press there.
 // A press on any of them, a key included, ticks.
-// The bar's 3D button and the left Y: off, 3D on the screen, the diorama,
-// round again; the diorama only where the depth model runs. The view goes to
+// The bar's 3D button and the left Y: off, 3D on the screen, the same at the
+// diorama's size, the diorama, round again; the last two only where the depth model runs. The view goes to
 // Java to be stored, the switch is this session's as before.
 static void cycleStereo(XrCtx* ctx, float* out, const char* by) {
     int state = !ctx->stereoLive ? STEREO_BUTTON_OFF
-            : ctx->dio.set.on ? STEREO_BUTTON_DIO : STEREO_BUTTON_3D;
+            : ctx->dio.set.on ? STEREO_BUTTON_DIO
+            : ctx->realSize ? STEREO_BUTTON_REAL : STEREO_BUTTON_3D;
     int canDio = ctx->stereoMode == DEPTH_MODE_MODEL;
     int next = state == STEREO_BUTTON_OFF ? STEREO_BUTTON_3D
-            : state == STEREO_BUTTON_3D && canDio ? STEREO_BUTTON_DIO
+            : state == STEREO_BUTTON_3D && canDio ? STEREO_BUTTON_REAL
+            : state == STEREO_BUTTON_REAL ? STEREO_BUTTON_DIO
             : STEREO_BUTTON_OFF;
     if (next == STEREO_BUTTON_OFF) {
         setStereoLive(ctx, 0, by);
-        setDioramaOn(ctx, 0);
+        setView(ctx, VIEW_SCREEN);
     }
     else {
-        setDioramaOn(ctx, next == STEREO_BUTTON_DIO);
+        setView(ctx, next == STEREO_BUTTON_DIO ? VIEW_DIORAMA
+                : next == STEREO_BUTTON_REAL ? VIEW_REAL : VIEW_SCREEN);
         setStereoLive(ctx, 1, by);
     }
     out[IN_SETTING] = (float)SETTING_STEREO_BUTTON;
     out[IN_SETTING_VALUE] = (float)next;
     LOGEV("3d view from %s: %s", by, next == STEREO_BUTTON_DIO ? "diorama"
+          : next == STEREO_BUTTON_REAL ? "3d on the screen at the diorama's size"
           : next == STEREO_BUTTON_3D ? "3d on the screen" : "off");
     // The 3D tab rings its switch, but from the bar the only sign
     // is the picture going flat, which is easy to miss
@@ -4275,6 +4316,10 @@ Java_com_limelight_binding_video_XrRenderer_nativeUpdateInput(JNIEnv* env, jobje
     if (ctx != NULL) {
         ctx->gazeEnabled = gazeEnabled;
         ctx->pointerSleepOn = pointerSleep;
+        if (ctx->headLockSeen && headLocked != ctx->headLockedPref) {
+            headLockTurned(ctx, headLocked);
+        }
+        ctx->headLockSeen = 1;
         ctx->headLockedPref = headLocked;
         // Before anything asks who is pointing, off the last frame's clocks and
         // gaze, which are the only ones there are until the sources are read

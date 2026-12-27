@@ -276,7 +276,7 @@ public final class Tune {
     public static int[] fromSettings(Diorama.Settings d, int holeFill, boolean holeMerge,
                                      int edgeDilation, Map<String, ?> stored) {
         int[] t = defaults();
-        t[XrShared.TUNE_VIEW] = d.on ? 1 : 0;
+        t[XrShared.TUNE_VIEW] = d.view();
         t[XrShared.TUNE_GRID] = d.grid;
         t[XrShared.TUNE_RELIEF] = Math.round(d.relief * 100.0f);
         t[XrShared.TUNE_CUT] = Math.round(d.cut * 1000.0f);
@@ -328,7 +328,7 @@ public final class Tune {
         units = clamp(id, units);
         switch (id) {
             case XrShared.TUNE_VIEW:
-                return one("list_vr_view_mode", Diorama.modeValue(units != 0));
+                return one("list_vr_view_mode", Diorama.modeValue(units));
             case XrShared.TUNE_GRID:
                 return one("edit_vr_diorama_grid", Integer.toString(units));
             case XrShared.TUNE_RELIEF:
@@ -361,7 +361,7 @@ public final class Tune {
     }
 
     private static final String[] BACKDROPS = { "Off", "Dark", "Blurred" };
-    private static final String[] VIEWS = { "Screen", "Diorama" };
+    private static final String[] VIEWS = { "Screen", "Diorama", "Real size" };
     // Round 12: the learned range's default is round 12's network (Depth
     // Anything 3 Metric teacher, picture aware), round 11's is kept beside it
     static final String[] RANGE_MODES = { "Normalized", "Max", "Fixed scale", "Learned (R12)",

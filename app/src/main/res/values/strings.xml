@@ -331,7 +331,7 @@
     <string name="title_vr_sharpening">Screen sharpening</string>
     <string name="summary_vr_sharpening">Sharpen the virtual screen in the headset compositor. Costs nothing on supported headsets and is ignored on runtimes without the extension.</string>
     <string name="title_vr_supersampling">Screen supersampling</string>
-    <string name="summary_vr_supersampling">Supersample the virtual screen in the headset compositor, which steadies fine detail that shimmers when the screen is shown smaller than the stream. Uses some compositor GPU time and is ignored on runtimes without the extension.</string>
+    <string name="summary_vr_supersampling">Supersample the virtual screen in the headset compositor, which steadies fine detail that shimmers when the screen is shown smaller than the stream, but makes small text clearly softer and switches the sharpening off. Uses some compositor GPU time and is ignored on runtimes without the extension.</string>
     <string name="title_vr_depth_debug">Show depth map</string>
     <string name="summary_vr_depth_debug">Render the depth map as grayscale instead of the video, for checking depth quality</string>
     <string name="title_vr_eye_swap">Swap eyes</string>
@@ -593,8 +593,9 @@
     <string name="vr_panel_view_relief">Relief</string>
     <string name="vr_panel_view_cut">Cut</string>
     <string name="vr_panel_view_curve">Curve</string>
+    <string name="vr_panel_view_real">Real size</string>
     <string name="title_vr_view_mode">3D view</string>
-    <string name="summary_vr_view_mode">Screen warps the picture for each eye on a flat screen. Diorama shows the picture and its depth map as a 3D relief standing where the screen is: move your head or walk round it a little for real parallax; grab and resize it like the screen. Needs the depth model; also on the 3D tab.</string>
+    <string name="summary_vr_view_mode">Screen warps the picture for each eye on a flat screen. Real size is that screen as large and as far as the diorama\'s scene, with its depth. Diorama shows the picture and its depth map as a 3D relief standing where the screen is: move your head or walk round it a little for real parallax; grab and resize it like the screen. Needs the depth model; also on the 3D tab.</string>
     <string name="title_vr_diorama_grid">Diorama grid</string>
     <string name="summary_vr_diorama_grid">Vertices along the picture\'s long side, 16 to 1024, the short side follows the picture (256 gives 256x144). More is finer edges and costs more GPU. Empty keeps 256.</string>
     <string name="title_vr_diorama_relief">Diorama relief, percent of its width</string>

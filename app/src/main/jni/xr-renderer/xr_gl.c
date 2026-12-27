@@ -500,7 +500,7 @@ static void runOffsetSearch(XrCtx* ctx, float separation) {
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, ctx->upsampleTexture);
     glUniform1f(ctx->offsetDispUniform, separation * ctx->upsampleWidth);
-    glUniform1f(ctx->offsetConvUniform, ctx->convergence);
+    glUniform1f(ctx->offsetConvUniform, ctx->convergenceNow);
 
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 16, VERTEX_DATA);
     glEnableVertexAttribArray(0);
@@ -672,7 +672,7 @@ void renderVideoFrame(XrCtx* ctx, const float* texMatrix, float separation) {
     glUniform1i(ctx->inpaintLevelsUniform, ctx->inpaintLevels);
     glUniformMatrix4fv(ctx->texMatrixUniform, 1, GL_FALSE, texMatrix);
     glUniform1f(ctx->occlusionUniform, occluding ? 1.0f : 0.0f);
-    glUniform1f(ctx->convergenceUniform, ctx->convergence);
+    glUniform1f(ctx->convergenceUniform, ctx->convergenceNow);
     glUniform1f(ctx->dispTexelsUniform, separation * ctx->upsampleWidth);
     glUniform1f(ctx->lowResWidthUniform, (float)ctx->upsampleWidth);
     glUniform1f(ctx->frameWidthUniform, (float)ctx->videoWidth);
@@ -942,6 +942,7 @@ void renderVideoFrame(XrCtx* ctx, const float* texMatrix, float separation) {
         }
     }
 
+    ctx->videoFramePending = 0;
     ctx->everRendered = 1;
 }
 

@@ -259,10 +259,12 @@
     </string-array>
     <string-array name="vr_view_mode_names">
         <item>Screen (stereo warp)</item>
+        <item>Screen, real size (as large, far and deep as the diorama)</item>
         <item>Diorama (3D relief in the room)</item>
     </string-array>
     <string-array name="vr_view_mode_values" translatable="false">
         <item>screen</item>
+        <item>real</item>
         <item>diorama</item>
     </string-array>
     <string-array name="vr_diorama_back_names">

@@ -272,7 +272,8 @@ final class XrPanels {
                 context.getString(R.string.vr_panel_view_grid),
                 context.getString(R.string.vr_panel_view_relief),
                 context.getString(R.string.vr_panel_view_cut),
-                context.getString(R.string.vr_panel_view_curve));
+                context.getString(R.string.vr_panel_view_curve),
+                context.getString(R.string.vr_panel_view_real));
         cropRow = context.getString(COG_CROP_ROW);
         cropCells = words(COG_CROP_CELLS);
         rateRow = context.getString(COG_RATE_ROW);
